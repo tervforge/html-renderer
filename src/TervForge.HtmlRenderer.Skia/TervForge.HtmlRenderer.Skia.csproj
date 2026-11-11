@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>TervForge.HtmlRenderer.Skia</AssemblyName>
+    <RootNamespace>TervForge.HtmlRenderer.Skia</RootNamespace>
+    <PackageId>TervForge.HtmlRenderer.Skia</PackageId>
+    <Title>TervForge HTML Renderer for Skia</Title>
+    <Description>Standalone HTML and CSS rasterization with SkiaSharp, including PNG output, SVG and text shaping.</Description>
+    <PackageTags>html;css;renderer;skia;dotnet</PackageTags>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\docs\skia.md" Pack="true" PackagePath="README.md" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SkiaSharp" Version="3.119.4" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="3.119.4" />
+    <PackageReference Include="SkiaSharp.HarfBuzz" Version="3.119.4" />
+    <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" Version="8.3.1.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\TervForge.HtmlRenderer\TervForge.HtmlRenderer.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\Fonts\*.ttf">
+      <LogicalName>TervForge.HtmlRenderer.Resources.Fonts.%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+    <None Include="Resources\Fonts\*-OFL.txt;Resources\Fonts\DejaVu-LICENSE.txt" Pack="true" PackagePath="licenses\" />
+  </ItemGroup>
+</Project>

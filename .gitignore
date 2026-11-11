@@ -1,0 +1,10 @@
+**/bin/
+**/obj/
+**/artifacts/
+*.user
+*.suo
+.idea/
+.vs/
+TestResults/
+*.trx
+**/rendered-cases/*.png

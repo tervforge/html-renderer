@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>TervForge.HtmlRenderer</AssemblyName>
+    <RootNamespace>TervForge.HtmlRenderer</RootNamespace>
+    <PackageId>TervForge.HtmlRenderer</PackageId>
+    <Title>TervForge HTML Renderer</Title>
+    <Description>Backend-neutral HTML and CSS layout and display lists for .NET 10.</Description>
+    <TargetFramework>net10.0</TargetFramework>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <PropertyGroup Label="Packaging">
+    <PackageTags>html;html5;css;css3;dom;rendering;canvas;dotnet;avalonia</PackageTags>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <AngleSharpVersion Condition=" '$(AngleSharpVersion)' == '' ">1.10.0</AngleSharpVersion>
+    <AngleSharpCssVersion Condition=" '$(AngleSharpCssVersion)' == '' ">1.4.1</AngleSharpCssVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="README.md" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="1.0.0" PrivateAssets="All" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="AngleSharp" Version="[$(AngleSharpVersion),2.0.0)" />
+    <PackageReference Include="AngleSharp.Css" Version="[$(AngleSharpCssVersion),2.0.0)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.InteropServices.ComVisibleAttribute">
+      <_Parameter1>false</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+  <PropertyGroup Condition=" '$(OS)' == 'Windows_NT' ">
+    <DelaySign>false</DelaySign>
+  </PropertyGroup>
+</Project>
+
+
+
+
+

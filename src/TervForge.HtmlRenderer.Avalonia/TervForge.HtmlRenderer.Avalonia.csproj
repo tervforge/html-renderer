@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>TervForge.HtmlRenderer.Avalonia</AssemblyName>
+    <RootNamespace>TervForge.HtmlRenderer.Avalonia</RootNamespace>
+    <PackageId>TervForge.HtmlRenderer.Avalonia</PackageId>
+    <Title>TervForge HTML Renderer for Avalonia</Title>
+    <Description>Avalonia controls for rendering HTML and CSS with the Avalonia Skia compositor.</Description>
+    <PackageTags>html;css;renderer;avalonia;dotnet</PackageTags>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\docs\avalonia.md" Pack="true" PackagePath="README.md" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.1.6" />
+    <PackageReference Include="Avalonia.Skia" Version="12.1.6" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\TervForge.HtmlRenderer.Skia\TervForge.HtmlRenderer.Skia.csproj" />
+    <ProjectReference Include="..\TervForge.HtmlRenderer\TervForge.HtmlRenderer.csproj" />
+  </ItemGroup>
+</Project>
+
+
+
+
+

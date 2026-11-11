@@ -1,0 +1,98 @@
+using AngleSharp.Dom;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
+
+namespace TervForge.HtmlRenderer.Avalonia;
+
+public sealed partial class AvaloniaHtmlRenderer
+{
+    private IDocument? _parsedDocument;
+    private IDomHarness? _interaction;
+    private Point? _pressedAt;
+    private bool _dragged;
+
+    internal event EventHandler<HtmlLinkClickedEventArgs>? LinkActivated;
+    internal string SelectedText => _interaction?.SelectedText ?? string.Empty;
+
+    internal void SelectAll()
+    {
+        _interaction?.SelectAllText();
+        RefreshDocument();
+    }
+
+    internal void ClearSelection()
+    {
+        _interaction?.ClearTextSelection();
+        RefreshDocument();
+    }
+
+    internal async Task CopySelectionAsync()
+    {
+        if (SelectedText is { Length: > 0 } text && TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
+            await clipboard.SetTextAsync(text);
+    }
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        if (_interaction is not { } harness || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+            return;
+
+        Focus();
+        var point = e.GetPosition(this);
+        _pressedAt = point;
+        _dragged = false;
+        harness.BeginTextSelection(point.X, point.Y, e.ClickCount, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+        e.Pointer.Capture(this);
+        RefreshDocument();
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        if (_pressedAt is not { } start || _interaction is not { } harness)
+            return;
+
+        var point = e.GetPosition(this);
+        _dragged |= Math.Abs(point.X - start.X) > 3 || Math.Abs(point.Y - start.Y) > 3;
+        if (_dragged && harness.IsSelectingText)
+        {
+            harness.ExtendTextSelection(point.X, point.Y);
+            RefreshDocument();
+        }
+    }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        base.OnPointerReleased(e);
+        if (_pressedAt is null || _interaction is not { } harness)
+            return;
+
+        var point = e.GetPosition(this);
+        var activate = !_dragged && e.InitialPressMouseButton == MouseButton.Left;
+        _pressedAt = null;
+        harness.EndTextSelection();
+        e.Pointer.Capture(null);
+        if (!activate)
+            return;
+
+        harness.MousePosition = (point.X, point.Y);
+        for (var element = harness.HoveredElement; element is not null; element = element.ParentElement)
+        {
+            if (element.LocalName == "a" && element.GetAttribute("href") is { Length: > 0 } href)
+            {
+                LinkActivated?.Invoke(this, new HtmlLinkClickedEventArgs(href));
+                break;
+            }
+        }
+    }
+
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        _pressedAt = null;
+        _interaction?.EndTextSelection();
+    }
+}

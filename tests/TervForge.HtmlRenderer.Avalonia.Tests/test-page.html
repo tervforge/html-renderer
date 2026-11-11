@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kadoty — HTML Renderer Showcase</title>
+  <style>
+    :root {
+      --ink: #eef2ff;
+      --muted: #9ca8c7;
+      --surface: #11182b;
+      --surface-2: #18223b;
+      --line: #2a385a;
+      --purple: #8b7cff;
+      --cyan: #46d9e8;
+      --green: #58d68d;
+      --orange: #ffb86b;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 28px;
+      color: var(--ink);
+      background: #080d1b;
+      font-family: Arial, sans-serif;
+      line-height: 1.5;
+    }
+
+    .shell { max-width: 1120px; margin: 0 auto; }
+    .topbar, .panel, .card, .table-wrap, .notice {
+      border: 1px solid var(--line);
+      background: var(--surface);
+      border-radius: 18px;
+      box-shadow: 0 18px 50px rgba(0, 0, 0, .22);
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-width: 0;
+      padding: 18px 22px;
+      margin-bottom: 20px;
+    }
+    .brand { min-width: 0; flex-shrink: 1; font-size: 20px; font-weight: bold; letter-spacing: .5px; white-space: nowrap; }
+    .brand span { color: var(--cyan); }
+    .nav { min-width: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px 18px; }
+    .nav a { color: var(--muted); margin-left: 0; text-decoration: none; white-space: nowrap; }
+
+    .hero {
+      display: grid;
+      grid-template-columns: 1.05fr .95fr;
+      gap: 26px;
+      align-items: center;
+      padding: 34px;
+      margin-bottom: 20px;
+      border-radius: 22px;
+      background: linear-gradient(135deg, #1d2752, #10182e 65%, #123b4b);
+      border: 1px solid #394b86;
+    }
+    .hero > div, .hero > img { min-width: 0; max-width: 100%; }
+    .eyebrow { color: var(--cyan); font-size: 12px; font-weight: bold; letter-spacing: 2px; }
+    h1 { margin: 12px 0; font-size: 46px; line-height: 1.04; }
+    h1 span { color: var(--purple); }
+    h2 { margin: 0 0 12px; font-size: 25px; }
+    h3 { margin: 10px 0 7px; }
+    p { color: var(--muted); }
+    .hero p { max-width: 560px; font-size: 17px; }
+    .hero-image { display: block; width: 100%; max-width: 100%; height: 230px; object-fit: cover; border-radius: 16px; border: 1px solid #5570a8; }
+
+    .actions { margin-top: 22px; }
+    button { border: 0; border-radius: 10px; padding: 12px 18px; margin-right: 8px; color: white; font-weight: bold; font-size: 14px; }
+    .primary { background: var(--purple); }
+    .secondary { background: #273654; border: 1px solid #49618d; }
+    .success { background: #168b61; }
+    .warning { background: #9b6426; }
+
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 20px; }
+    .card { padding: 22px; }
+    .icon { width: 42px; height: 42px; padding-top: 8px; text-align: center; border-radius: 12px; font-size: 21px; background: #2a285c; color: var(--purple); }
+    .icon.cyan { background: #123f4c; color: var(--cyan); }
+    .icon.green { background: #153e35; color: var(--green); }
+    .tag { display: inline-block; padding: 4px 9px; border-radius: 99px; background: #273656; color: var(--cyan); font-size: 12px; }
+
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px; }
+    .panel { padding: 26px; }
+    pre { overflow-x: auto; margin: 18px 0 0; padding: 18px; border-radius: 12px; background: #080d18; border: 1px solid #263454; color: #c9d5f4; font-family: Consolas, monospace; font-size: 13px; }
+    .kw { color: #c792ea; }
+    .str { color: #c3e88d; }
+    .prop { color: #82aaff; }
+    .comment { color: #637397; }
+
+    .table-wrap { overflow: hidden; margin-bottom: 20px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 15px 18px; border-bottom: 1px solid var(--line); text-align: left; }
+    th { color: var(--cyan); background: var(--surface-2); font-size: 13px; }
+    tr:last-child td { border-bottom: 0; }
+    .status { color: var(--green); font-weight: bold; }
+
+    .media { display: grid; grid-template-columns: 1fr 180px; gap: 20px; align-items: center; }
+    .check-image { width: 180px; height: 130px; object-fit: cover; border-radius: 14px; border: 1px solid #52668e; }
+    .notice { padding: 17px 20px; margin-bottom: 20px; border-color: #3d6390; background: #11263d; }
+    .notice strong { color: var(--cyan); }
+    .position-stage { position: relative; min-height: 230px; overflow: hidden; margin-bottom: 20px; background: linear-gradient(135deg, #151d35, #202b4d); }
+    .position-stage h2 { position: relative; z-index: 2; }
+    .absolute-box { position: absolute; padding: 10px 14px; border-radius: 10px; background: var(--purple); color: white; font-size: 13px; font-weight: bold; }
+    .absolute-top-left { top: 22px; left: 22px; }
+    .absolute-top-right { top: 22px; right: 22px; background: var(--cyan); color: #09202a; }
+    .absolute-bottom-left { bottom: 22px; left: 22px; background: var(--green); color: #09261a; }
+    .absolute-bottom-right { right: 22px; bottom: 22px; background: var(--orange); color: #34200d; }
+    .absolute-center { top: 50%; left: 50%; transform: translate(-50%, -50%); padding: 22px 28px; border: 2px solid white; background: #10172c; }
+    footer { padding: 22px 4px; color: #7180a3; text-align: center; }
+
+    @media (max-width: 760px) {
+      body { padding: 14px; }
+      .hero, .two-col, .grid-3, .media { grid-template-columns: 1fr; }
+      h1 { font-size: 36px; }
+      .topbar { align-items: flex-start; gap: 10px; flex-direction: column; }
+      .nav a { margin: 0 14px 0 0; }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand">KADOTY <span>/ RENDERER</span></div>
+      <nav class="nav"><a href="#features">Возможности</a><a href="#code">Код</a><a href="#table">Таблица</a></nav>
+    </header>
+
+    <section class="hero">
+      <div>
+        <div class="eyebrow">HTML + CSS · C# · SKIA</div>
+        <h1>Страница, нарисованная <span>с нуля</span></h1>
+        <p>Showcase-страница для проверки DOM, CSS layout, текста, кнопок, таблиц, карточек и изображений в Kadoty.</p>
+        <div class="actions"><button class="primary">Запустить рендер</button><button class="secondary">Посмотреть код</button></div>
+      </div>
+      <img class="hero-image" src="kadoty-landscape.png" alt="Пейзаж Kadoty">
+    </section>
+
+    <section id="features" class="grid-3">
+      <article class="card"><div class="icon">✦</div><h3>DOM структура</h3><p>Вложенные секции, карточки и семантические элементы.</p><span class="tag">HTML</span></article>
+      <article class="card"><div class="icon cyan">◈</div><h3>CSS Layout</h3><p>Grid, flex-подобные блоки, отступы, границы и адаптивность.</p><span class="tag">CSS</span></article>
+      <article class="card"><div class="icon green">✓</div><h3>Skia output</h3><p>PNG и JPG проходят через единый графический backend.</p><span class="tag">SKIA</span></article>
+    </section>
+
+    <div class="notice"><strong>Готово к тестированию.</strong> Эта страница не использует JavaScript — только HTML и CSS.</div>
+
+    <section class="panel position-stage">
+      <h2>Тест абсолютного позиционирования</h2>
+      <p>Контейнер имеет <code>position: relative</code>, а цветные элементы позиционируются через <code>position: absolute</code>.</p>
+      <div class="absolute-box absolute-top-left">top · left</div>
+      <div class="absolute-box absolute-top-right">top · right</div>
+      <div class="absolute-box absolute-center">absolute center</div>
+      <div class="absolute-box absolute-bottom-left">bottom · left</div>
+      <div class="absolute-box absolute-bottom-right">bottom · right</div>
+    </section>
+
+    <section id="code" class="two-col">
+      <article class="panel">
+        <h2>HTML-фрагмент</h2>
+        <p>Компоненты собираются в обычное DOM-дерево.</p>
+        <pre><code><span class="kw">&lt;section</span> <span class="prop">class</span>=<span class="str">"card"</span><span class="kw">&gt;</span>
+  <span class="kw">&lt;h3&gt;</span>DOM tree<span class="kw">&lt;/h3&gt;</span>
+  <span class="kw">&lt;p&gt;</span>Rendered by Kadoty<span class="kw">&lt;/p&gt;</span>
+<span class="kw">&lt;/section&gt;</span></code></pre>
+      </article>
+      <article class="panel">
+        <h2>CSS-фрагмент</h2>
+        <p>Стили проверяют цвета, размеры и оформление блоков.</p>
+        <pre><code><span class="prop">.card</span> {
+  <span class="prop">display</span>: grid;
+  <span class="prop">gap</span>: 16px;
+  <span class="prop">border-radius</span>: 18px;
+  <span class="prop">background</span>: <span class="str">#11182b</span>;
+}</code></pre>
+      </article>
+    </section>
+
+    <section id="table" class="table-wrap">
+      <table>
+        <thead><tr><th>Модуль</th><th>Назначение</th><th>Состояние</th><th>Backend</th></tr></thead>
+        <tbody>
+          <tr><td>HTML parser</td><td>Построение DOM</td><td class="status">Готово</td><td>AngleSharp</td></tr>
+          <tr><td>CSS layout</td><td>Размеры и позиции</td><td class="status">Готово</td><td>Renderer core</td></tr>
+          <tr><td>Image pipeline</td><td>PNG / JPG</td><td class="status">Готово</td><td>SkiaSharp</td></tr>
+          <tr><td>Avalonia host</td><td>Вывод результата</td><td class="status">Готово</td><td>Avalonia</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="panel media">
+      <div><h2>Изображения и кнопки</h2><p>Проверка растровых ресурсов, выравнивания и разных стилей кнопок.</p><button class="success">Успешно</button><button class="warning">Внимание</button></div>
+      <img class="check-image" src="kadoty-check.jpg" alt="Галочка Kadoty">
+    </section>
+
+    <footer>Kadoty HTML Renderer · чистый HTML + CSS</footer>
+  </main>
+</body>
+</html>

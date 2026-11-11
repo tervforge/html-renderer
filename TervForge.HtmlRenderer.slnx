@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/TervForge.HtmlRenderer.Avalonia/TervForge.HtmlRenderer.Avalonia.csproj" />
+    <Project Path="src/TervForge.HtmlRenderer.Skia/TervForge.HtmlRenderer.Skia.csproj" />
+    <Project Path="src/TervForge.HtmlRenderer/TervForge.HtmlRenderer.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/TervForge.HtmlRenderer.Avalonia.Tests/TervForge.HtmlRenderer.Avalonia.Tests.csproj" />
+    <Project Path="tests/TervForge.HtmlRenderer.Tests/TervForge.HtmlRenderer.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tests/renderer/" />
+</Solution>
+
