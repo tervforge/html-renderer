@@ -2,6 +2,8 @@
 
 HTML and CSS layout and rendering for .NET 10.
 
+TervForge HTML Renderer is a fork of [AngleSharp.Renderer](https://github.com/AngleSharp/AngleSharp.Renderer). The original copyright and MIT license are preserved in [LICENSE](LICENSE).
+
 | Package | Use |
 | --- | --- |
 | `TervForge.HtmlRenderer` | HTML/CSS layout and backend-neutral display lists |
