@@ -478,6 +478,24 @@ public sealed partial class HtmlRenderer
         return displayList;
     }
 
+    /// <summary>
+    /// The list from <see cref="BuildFullPageLayoutWithoutSelection"/> with the current selection of
+    /// the document painted; the list itself when nothing is selected.
+    /// </summary>
+    public static DisplayList WithSelection(IDocument document, DisplayList displayList)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(displayList);
+
+        if (ShouldRecordTextFragments(document) && Selection.TryGet(document) is { Range: { IsCollapsed: false } range })
+        {
+            var map = new TextMap(displayList, 0, document);
+            return PaintSelection(displayList, map, map.Resolve(range));
+        }
+
+        return displayList;
+    }
+
     /// <summary>Gets if layouts of the document are to record where their text comes from.</summary>
     private static bool ShouldRecordTextFragments(IDocument document) =>
         document.Context is { } browsingContext && browsingContext.TryGetDomHarness(out var harness) &&

@@ -609,7 +609,15 @@ internal static class SvgFilterBuilder
 
         try
         {
-            return SKImage.FromEncodedData(Convert.FromBase64String(href[(comma + 1)..]));
+            var image = SKImage.FromEncodedData(Convert.FromBase64String(href[(comma + 1)..]));
+
+            if (image is not null && (long)image.Width * image.Height > SkiaRenderAssetLoader.MaxImagePixels)
+            {
+                image.Dispose();
+                return null;
+            }
+
+            return image;
         }
         catch (FormatException)
         {

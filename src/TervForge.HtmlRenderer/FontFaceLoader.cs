@@ -23,7 +23,7 @@ internal static class FontFaceLoader
 
     // The fonts of a document are fetched and decoded once, not for every frame painted. The
     // stable payloads also let the backend keep the typefaces it creates from them.
-    private static readonly ConditionalWeakTable<IDocument, Dictionary<string, byte[]?>> s_fontDataByDocument = new();
+    private static readonly ConditionalWeakTable<IDocument, Dictionary<string, Lazy<byte[]?>>> s_fontDataByDocument = new();
 
     public static FontFaceSet Load(IDocument document)
     {
@@ -137,18 +137,22 @@ internal static class FontFaceLoader
 
     private static bool TryLoadFontData(IDocument document, string url, out byte[] data)
     {
-        var cache = s_fontDataByDocument.GetValue(document, static _ => new Dictionary<string, byte[]?>(StringComparer.Ordinal));
-        byte[]? cached;
+        var cache = s_fontDataByDocument.GetValue(document, static _ => new Dictionary<string, Lazy<byte[]?>>(StringComparer.Ordinal));
+        Lazy<byte[]?>? entry;
 
+        // The lock only guards the dictionary: the fetch runs outside it, so a slow font does not
+        // hold up the other fonts of the document. Lazy makes the layouts that ask for the same
+        // URL at once wait for the one fetch.
         lock (cache)
         {
-            if (!cache.TryGetValue(url, out cached))
+            if (!cache.TryGetValue(url, out entry))
             {
-                cached = FetchFontData(document, url, out var fetched) ? fetched : null;
-                cache[url] = cached;
+                entry = new Lazy<byte[]?>(() => FetchFontData(document, url, out var fetched) ? fetched : null);
+                cache[url] = entry;
             }
         }
 
+        var cached = entry.Value;
         data = cached ?? [];
         return cached is not null;
     }

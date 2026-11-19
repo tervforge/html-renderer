@@ -35,6 +35,16 @@ internal sealed class SvgRenderContext
     /// </summary>
     public HashSet<IElement> ActivePatterns { get; } = new();
 
+    /// <summary>
+    /// How many elements one rasterization renders at most. `&lt;use&gt;` copies of copies grow
+    /// exponentially without a cycle (ten uses of ten uses of ... are 10^n elements from a few
+    /// lines of markup), so the cycle guards alone do not bound the work.
+    /// </summary>
+    public const int MaxRenderedElements = 100_000;
+
+    /// <summary>The elements rendered so far, see <see cref="MaxRenderedElements"/>.</summary>
+    public int RenderedElements { get; set; }
+
     public static SvgRenderContext Build(IElement svgRoot, SvgPageStyle? pageStyle = null)
     {
         var elementsById = new Dictionary<string, IElement>(StringComparer.Ordinal);

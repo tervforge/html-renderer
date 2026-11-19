@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Threading;
 
 namespace TervForge.HtmlRenderer.Avalonia.Tests;
 
@@ -40,6 +41,38 @@ public sealed class AvaloniaHeadlessRendererTests
         Assert.True(result.Size.Width > 0);
         Assert.True(result.Size.Height > 0);
     }
+
+    [Fact]
+    public void RendererControl_LoadsHtmlOffTheUiThread_AndShowsOnlyTheLatest()
+    {
+        using var session = HeadlessUnitTestSession.StartNew(typeof(HeadlessTestApplication));
+
+        var height = session.Dispatch((Func<Task<double>>)(async () =>
+        {
+            // a height for the control to take in a scroll viewer, which measures it without one
+            var renderer = new AvaloniaHtmlRenderer { MinHeight = 1, Html = Page(100) };
+            var window = new Window { Width = 640, Height = 320, Content = new ScrollViewer { Content = renderer } };
+            window.Show();
+
+            // replaced while the first page may still be loading: that one must not win
+            renderer.Html = Page(700);
+
+            for (var attempt = 0; attempt < 400 && !(Math.Abs(renderer.Height - 700) <= 1); attempt++)
+            {
+                await Task.Delay(25);
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            var result = renderer.Height;
+            window.Close();
+            return result;
+        }), CancellationToken.None).GetAwaiter().GetResult();
+
+        Assert.InRange(height, 699, 701);
+    }
+
+    private static string Page(int height) =>
+        $"<html><body style='margin: 0'><div style='height: {height}px'></div></body></html>";
 
     private sealed class HeadlessTestApplication : Application
     {

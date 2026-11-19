@@ -10,7 +10,7 @@ using SkiaSharp;
 /// <summary>
 /// A minimal 2D canvas context backed by a Skia bitmap.
 /// </summary>
-public sealed class Canvas2DRenderingContext : ICanvasRenderingContext2D
+public sealed class Canvas2DRenderingContext : ICanvasRenderingContext2D, IDisposable
 {
     private SKBitmap _bitmap;
     private SKCanvas _canvas;
@@ -326,9 +326,11 @@ public sealed class Canvas2DRenderingContext : ICanvasRenderingContext2D
         _font = font;
         _translateX = translateX;
         _translateY = translateY;
+        _canvas.Restore();
         Host.Width = width;
         Host.Height = height;
-        _canvas.Restore();
+        // the bitmap has to follow the restored size like it follows the Width/Height setters
+        ResizeBitmap();
     }
 
     /// <inheritdoc/>
@@ -349,9 +351,23 @@ public sealed class Canvas2DRenderingContext : ICanvasRenderingContext2D
         _canvas.Flush();
 
         using var image = SKImage.FromBitmap(_bitmap);
-        using var data = image.Encode(type.Equals("image/png", StringComparison.OrdinalIgnoreCase) ? SKEncodedImageFormat.Png : SKEncodedImageFormat.Png, 100);
+        // like toDataURL, an unsupported type falls back to PNG
+        var format = type?.ToLowerInvariant() switch
+        {
+            "image/jpeg" => SKEncodedImageFormat.Jpeg,
+            "image/webp" => SKEncodedImageFormat.Webp,
+            _ => SKEncodedImageFormat.Png,
+        };
+        using var data = image.Encode(format, 92);
 
         return data is null ? Array.Empty<byte>() : data.ToArray();
+    }
+
+    /// <summary>Releases the native bitmap and canvas of the context.</summary>
+    public void Dispose()
+    {
+        _canvas.Dispose();
+        _bitmap.Dispose();
     }
 
     private void ResizeBitmap()

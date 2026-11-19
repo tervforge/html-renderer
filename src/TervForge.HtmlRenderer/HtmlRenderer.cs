@@ -833,6 +833,17 @@ public sealed partial class HtmlRenderer
     /// <summary>Builds an unscrolled page and measures its intrinsic height in one layout pass.</summary>
     public (DisplayList DisplayList, double ContentHeight) BuildFullPageLayout(IDocument document, IRenderDevice renderDevice)
     {
+        var (displayList, height) = BuildFullPageLayoutWithoutSelection(document, renderDevice);
+        return (WithSelection(document, displayList), height);
+    }
+
+    /// <summary>
+    /// Builds an unscrolled page like <see cref="BuildFullPageLayout"/>, but without the selection
+    /// painted. A host that keeps this list repaints a changed selection with
+    /// <see cref="WithSelection"/>, which only walks the list instead of laying the page out again.
+    /// </summary>
+    public (DisplayList DisplayList, double ContentHeight) BuildFullPageLayoutWithoutSelection(IDocument document, IRenderDevice renderDevice)
+    {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(renderDevice);
 
@@ -845,7 +856,7 @@ public sealed partial class HtmlRenderer
         {
             var displayList = BuildDisplayList(document, viewport, context, renderDevice, measureFullExtent: true);
             var height = GetIntrinsicContentHeight(document, capture.Snapshot(), context.StyleMapCache);
-            return (WithSelectionPainted(document, context, displayList), height);
+            return (displayList, height);
         }
         finally
         {
@@ -1306,6 +1317,13 @@ public sealed partial class HtmlRenderer
         bool mainAxisMarginsPlaced = false,
         bool crossAxisMarginsPlaced = false)
     {
+        // a stack overflow cannot be caught and takes the whole process down; a document nested
+        // deeper than the stack can lay out loses what is that deep instead
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
+        {
+            return;
+        }
+
         // nothing after the last line of a clamped box is laid out
         if (context.LineClampScopes.TryPeek(out var lineClamp) && lineClamp.Remaining <= 0)
         {
