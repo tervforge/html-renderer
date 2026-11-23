@@ -44,8 +44,10 @@ public sealed class VisualSnapshotTests
         using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
         Assert.NotNull(encoded);
 
-        // CoreText rasterizes text differently on macOS, even with the same layout.
-        var snapshotName = OperatingSystem.IsMacOS() ? "table-page.macos.png" : "table-page.png";
+        // The platform text rasterizer changes glyph pixels even with the same layout.
+        var snapshotName = OperatingSystem.IsLinux() ? "table-page.linux.png"
+            : OperatingSystem.IsMacOS() ? "table-page.macos.png"
+            : "table-page.png";
         var snapshotPath = Path.Combine(AppContext.BaseDirectory, "verification-assets", snapshotName);
         if (Environment.GetEnvironmentVariable("KADOTY_UPDATE_SNAPSHOTS") == "1")
         {
