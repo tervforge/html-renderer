@@ -19,13 +19,13 @@ public sealed partial class AvaloniaHtmlRenderer
     internal void SelectAll()
     {
         _interaction?.SelectAllText();
-        RefreshDocument();
+        RepaintSelection();
     }
 
     internal void ClearSelection()
     {
         _interaction?.ClearTextSelection();
-        RefreshDocument();
+        RepaintSelection();
     }
 
     internal async Task CopySelectionAsync()
@@ -60,7 +60,7 @@ public sealed partial class AvaloniaHtmlRenderer
         if (_dragged && harness.IsSelectingText)
         {
             harness.ExtendTextSelection(point.X, point.Y);
-            RefreshDocument();
+            RepaintSelection();
         }
     }
 

@@ -396,6 +396,32 @@ public sealed class SvgStyleAndFilterTests
             $"expected {expected}, got {actual}");
     }
 
+    [Fact]
+    public async Task UseCopiesOfCopies_StopAtTheElementBudget()
+    {
+        // ten copies of ten copies ... of a rect, eight levels deep: 10^8 rects without a budget,
+        // which never finish; what comes before them is painted
+        var levels = """<defs><rect id="l0" width="1" height="1"/>""";
+
+        for (var level = 1; level <= 8; level++)
+        {
+            levels += $"""<g id="l{level}">""";
+
+            for (var copy = 0; copy < 10; copy++)
+            {
+                levels += $"""<use href="#l{level - 1}"/>""";
+            }
+
+            levels += "</g>";
+        }
+
+        var pixel = await SampleAsync($"""
+            <svg width="20" height="20"><rect width="20" height="20" fill="rgb(0, 128, 0)"/>{levels}</defs><use href="#l8"/></svg>
+            """, 10, 10);
+
+        AssertColor(Green, pixel);
+    }
+
     private static async Task<SKColor> SampleAsync(string body, float x, float y) =>
         Sample(await OpenAsync(body), x, y);
 
