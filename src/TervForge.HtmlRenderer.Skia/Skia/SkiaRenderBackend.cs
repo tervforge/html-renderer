@@ -11,7 +11,10 @@ namespace TervForge.HtmlRenderer.Skia.Skia;
 /// The backend also measures text, so a renderer using it lays out against the same advance
 /// widths it paints with.
 /// </remarks>
-public sealed partial class SkiaRenderBackend : IPixelRenderBackend, ITextMeasurer, IFontMetricsMeasurer
+#if !TERVFORGE_SKIA_INTERNAL
+public
+#endif
+sealed partial class SkiaRenderBackend : IPixelRenderBackend, ITextMeasurer, IFontMetricsMeasurer
 {
     private readonly SkiaTextMeasurer _textMeasurer = new();
 

@@ -7,7 +7,10 @@ namespace TervForge.HtmlRenderer.Skia.Skia;
 /// <summary>
 /// Tiled background/mask images, `border-image`, masks and `backdrop-filter`.
 /// </summary>
-public sealed partial class SkiaRenderBackend
+#if !TERVFORGE_SKIA_INTERNAL
+public
+#endif
+sealed partial class SkiaRenderBackend
 {
     private static readonly ConditionalWeakTable<byte[], DecodedImage> s_decodedImages = new();
 

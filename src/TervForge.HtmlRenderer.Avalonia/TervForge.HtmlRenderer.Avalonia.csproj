@@ -9,6 +9,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <DefineConstants>$(DefineConstants);TERVFORGE_SKIA_INTERNAL</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
@@ -21,8 +22,16 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\TervForge.HtmlRenderer.Skia\TervForge.HtmlRenderer.Skia.csproj" />
     <ProjectReference Include="..\TervForge.HtmlRenderer\TervForge.HtmlRenderer.csproj" />
+  </ItemGroup>
+
+  <!-- Reuse the drawing implementation without depending on the standalone package. -->
+  <Import Project="../TervForge.HtmlRenderer.Skia/SkiaImplementation.props" />
+  <ItemGroup>
+    <Compile Include="../TervForge.HtmlRenderer.Skia/*.cs;../TervForge.HtmlRenderer.Skia/Skia/**/*.cs"
+             Exclude="../TervForge.HtmlRenderer.Skia/GlobalUsings.cs"
+             LinkBase="SkiaImplementation" />
+    <InternalsVisibleTo Include="TervForge.HtmlRenderer.Avalonia.Tests" />
   </ItemGroup>
 </Project>
 

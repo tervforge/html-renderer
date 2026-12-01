@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text;
 using SkiaSharp;
 using SkiaSharp.HarfBuzz;
 using TervForge.HtmlRenderer.Rendering;

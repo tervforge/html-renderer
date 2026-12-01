@@ -6,7 +6,10 @@ using AngleSharp.Media.Dom;
 /// <summary>
 /// Registers a simple bitmap-backed 2D rendering context for canvas elements.
 /// </summary>
-public sealed class CanvasRenderingService : IRenderingService
+#if !TERVFORGE_SKIA_INTERNAL
+public
+#endif
+sealed class CanvasRenderingService : IRenderingService
 {
     /// <inheritdoc/>
     public bool IsSupportingContext(string contextId) => string.Equals(contextId, "2d", StringComparison.OrdinalIgnoreCase);

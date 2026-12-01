@@ -33,9 +33,13 @@ jobs:
       - name: Pack release
         run: dotnet pack TervForge.HtmlRenderer.slnx -c Release --no-restore -o artifacts
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
         with:
           name: nuget-packages
-          path: artifacts/
+          path: |
+            artifacts/TervForge.HtmlRenderer*.nupkg
+            artifacts/TervForge.HtmlRenderer*.snupkg
+          retention-days: 1
           if-no-files-found: error
 
   publish:

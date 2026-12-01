@@ -6,7 +6,6 @@ namespace TervForge.HtmlRenderer.Avalonia;
 /// <summary>Registers the Avalonia renderer implementation at the application composition root.</summary>
 public static class AvaloniaRendererComposition
 {
-    public static AvaloniaRenderBackend DirectBackend { get; } = new();
     internal static SkiaRenderBackend SkiaBackend => Backend;
 
     private static readonly SkiaRenderBackend Backend = new();

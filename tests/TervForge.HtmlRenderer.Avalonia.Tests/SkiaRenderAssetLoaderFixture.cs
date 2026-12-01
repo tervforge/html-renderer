@@ -2,7 +2,7 @@ using TervForge.HtmlRenderer.Skia;
 
 namespace TervForge.HtmlRenderer.Avalonia.Tests;
 
-public sealed class SkiaRenderAssetLoaderFixture
+internal sealed class SkiaRenderAssetLoaderFixture
 {
     public SkiaRenderAssetLoader CreateSut() => new();
 

@@ -6,7 +6,10 @@ namespace TervForge.HtmlRenderer.Skia;
 /// <summary>
 /// Configuration extensions for registering canvas rendering services.
 /// </summary>
-public static class RenderingConfigurationExtensions
+#if !TERVFORGE_SKIA_INTERNAL
+public
+#endif
+static class RenderingConfigurationExtensions
 {
     /// <summary>
     /// Registers a canvas rendering service with the configuration.

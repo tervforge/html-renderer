@@ -7,7 +7,10 @@ using TervForge.HtmlRenderer.Skia.Skia.Svg;
 namespace TervForge.HtmlRenderer.Skia;
 
 /// <summary>Skia implementation of the backend-neutral image and SVG asset contract.</summary>
-public sealed class SkiaRenderAssetLoader : IRenderAssetLoader
+#if !TERVFORGE_SKIA_INTERNAL
+public
+#endif
+sealed class SkiaRenderAssetLoader : IRenderAssetLoader
 {
     /// <summary>
     /// The most pixels a raster image may have (100 megapixels, 400 MB decoded). A compressed
