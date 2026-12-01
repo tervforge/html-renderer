@@ -6,7 +6,10 @@ namespace TervForge.HtmlRenderer.Skia.Skia;
 /// <summary>
 /// Measures text with the same typefaces and paint settings <see cref="SkiaRenderBackend"/> paints with.
 /// </summary>
-public sealed class SkiaTextMeasurer : ITextMeasurer, IFontMetricsMeasurer
+#if !TERVFORGE_SKIA_INTERNAL
+public
+#endif
+sealed class SkiaTextMeasurer : ITextMeasurer, IFontMetricsMeasurer
 {
     // Layout measures once per word, so the paints are cached. They are kept per thread because
     // SKPaint is not safe to share across threads, and typeface resolution behind them is already

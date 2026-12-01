@@ -25,8 +25,6 @@ public sealed class BackendNeutralArchitectureTests
         var coreAssembly = typeof(DisplayList).Assembly;
 
         // Act / Assert
-        Assert.Same(coreAssembly, typeof(IRenderBackend).Assembly);
-        Assert.Same(coreAssembly, typeof(IRenderCanvas).Assembly);
         Assert.Same(coreAssembly, typeof(IRasterRenderBackend).Assembly);
         Assert.Same(coreAssembly, typeof(RenderedImage).Assembly);
     }

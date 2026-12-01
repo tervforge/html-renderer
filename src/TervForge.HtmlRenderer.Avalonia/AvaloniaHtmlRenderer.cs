@@ -94,9 +94,6 @@ public sealed partial class AvaloniaHtmlRenderer : Control
 
         if (_displayList is not null)
         {
-            // Avalonia's Skia compositor owns the actual canvas/surface. Complex CSS effects are
-            // replayed there through the backend-neutral display list; the DrawingContext path
-            // remains the fallback for non-Skia Avalonia backends.
             // ICustomDrawOperation.Bounds is local to this control. Visual.Bounds also carries the
             // control's offset in its parent, which becomes wrong as the ScrollViewer translates it.
             context.Custom(new AvaloniaSkiaDisplayListOperation(new Rect(Bounds.Size), _displayList, AvaloniaRendererComposition.SkiaBackend));

@@ -10,7 +10,10 @@ using SkiaSharp;
 /// <summary>
 /// A minimal 2D canvas context backed by a Skia bitmap.
 /// </summary>
-public sealed class Canvas2DRenderingContext : ICanvasRenderingContext2D
+#if !TERVFORGE_SKIA_INTERNAL
+public
+#endif
+sealed class Canvas2DRenderingContext : ICanvasRenderingContext2D
 {
     private SKBitmap _bitmap;
     private SKCanvas _canvas;

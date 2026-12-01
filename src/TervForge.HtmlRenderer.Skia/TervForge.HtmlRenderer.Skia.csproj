@@ -14,21 +14,10 @@
     <None Include="..\..\docs\skia.md" Pack="true" PackagePath="README.md" />
   </ItemGroup>
 
-  <ItemGroup>
-    <PackageReference Include="SkiaSharp" Version="3.119.4" />
-    <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="3.119.4" />
-    <PackageReference Include="SkiaSharp.HarfBuzz" Version="3.119.4" />
-    <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" Version="8.3.1.5" />
-  </ItemGroup>
+  <Import Project="SkiaImplementation.props" />
 
   <ItemGroup>
     <ProjectReference Include="..\TervForge.HtmlRenderer\TervForge.HtmlRenderer.csproj" />
   </ItemGroup>
 
-  <ItemGroup>
-    <EmbeddedResource Include="Resources\Fonts\*.ttf">
-      <LogicalName>TervForge.HtmlRenderer.Resources.Fonts.%(Filename)%(Extension)</LogicalName>
-    </EmbeddedResource>
-    <None Include="Resources\Fonts\*-OFL.txt;Resources\Fonts\DejaVu-LICENSE.txt" Pack="true" PackagePath="licenses\" />
-  </ItemGroup>
 </Project>
