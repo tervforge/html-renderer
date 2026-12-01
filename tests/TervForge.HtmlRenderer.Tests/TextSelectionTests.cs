@@ -656,6 +656,21 @@ public sealed class TextSelectionTests
     private static byte[] Pixel(RenderedPixels pixels, int x, int y) =>
         pixels.Data[(((y * pixels.Width) + x) * 4)..((((y * pixels.Width) + x) * 4) + 4)];
 
+    [Fact]
+    public async Task WithSelection_PaintsTheSelectionOntoAPageLaidOutWithoutIt()
+    {
+        var (document, harness) = await OpenAsync($"""<div style="{Style}">Hello World</div>""");
+        var renderer = new HtmlRenderer();
+        var (unselected, _) = renderer.BuildFullPageLayoutWithoutSelection(document, Device);
+
+        harness.SelectAllText();
+        var repainted = HtmlRenderer.WithSelection(document, unselected);
+        var (laidOut, _) = renderer.BuildFullPageLayout(document, Device);
+
+        Assert.NotEqual(unselected.Commands.Count, repainted.Commands.Count);
+        Assert.Equal(laidOut.Commands.Count, repainted.Commands.Count);
+    }
+
     private static async Task<(IDocument Document, IDomHarness Harness)> OpenAsync(string body, bool createHarness = true, bool withSelectionPseudoElement = false)
     {
         var configuration = Configuration.Default.WithCss().WithRenderDevice(Device);

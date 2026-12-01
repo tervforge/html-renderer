@@ -28,6 +28,31 @@ public static class RendererServices
         }
     }
 
+    /// <summary>
+    /// Registers the services unless the application has registered its own already, the way a
+    /// host control supplies defaults without overriding the composition root.
+    /// </summary>
+    /// <returns><see langword="true"/> if these services were registered.</returns>
+    public static bool TryConfigure(IRasterRenderBackend backend, ITextMeasurer textMeasurer, IRenderAssetLoader assetLoader)
+    {
+        ArgumentNullException.ThrowIfNull(backend);
+        ArgumentNullException.ThrowIfNull(textMeasurer);
+        ArgumentNullException.ThrowIfNull(assetLoader);
+
+        lock (Sync)
+        {
+            if (s_backend is not null)
+            {
+                return false;
+            }
+
+            s_backend = backend;
+            s_textMeasurer = textMeasurer;
+            s_assetLoader = assetLoader;
+            return true;
+        }
+    }
+
     internal static IRasterRenderBackend Backend => s_backend ?? throw new InvalidOperationException(
         "No rendering backend is configured. Configure RendererServices from the application composition root.");
 

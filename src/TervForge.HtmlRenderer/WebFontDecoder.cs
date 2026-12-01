@@ -19,6 +19,11 @@ internal static class WebFontDecoder
     private const uint WoffSignature = 0x774F4646; // wOFF
     private const uint Woff2Signature = 0x774F4632; // wOF2
 
+    // The sizes in a web font's directory are what it claims, not what it has: without a cap a
+    // few bytes ask for gigabytes before decompression finds out that the data is not there.
+    // The largest fonts in use (full CJK families) are a few tens of megabytes.
+    private const long MaxSfntBytes = 64L * 1024 * 1024;
+
     /// <summary>
     /// Returns the font data as sfnt: WOFF and WOFF2 are decoded, anything else is returned as
     /// it is. Returns <see langword="false"/> for a WOFF/WOFF2 file that cannot be decoded.
@@ -60,6 +65,7 @@ internal static class WebFontDecoder
         var flavor = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(4));
         var numTables = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(12));
         var tables = new List<(uint Tag, byte[] Data)>(numTables);
+        var totalLength = 0L;
 
         for (var index = 0; index < numTables; index++)
         {
@@ -68,6 +74,13 @@ internal static class WebFontDecoder
             var offset = (int)BinaryPrimitives.ReadUInt32BigEndian(entry[4..]);
             var compressedLength = (int)BinaryPrimitives.ReadUInt32BigEndian(entry[8..]);
             var originalLength = (int)BinaryPrimitives.ReadUInt32BigEndian(entry[12..]);
+            totalLength += CheckedTableLength(originalLength);
+
+            if (totalLength > MaxSfntBytes)
+            {
+                throw new InvalidDataException("The font is larger than a web font is allowed to be.");
+            }
+
             var stored = data.AsSpan(offset, compressedLength);
 
             if (compressedLength < originalLength)
@@ -86,6 +99,10 @@ internal static class WebFontDecoder
 
         return BuildSfnt(flavor, tables);
     }
+
+    /// <summary>A table length read from a directory; lengths of 2 GiB and more wrap to negative.</summary>
+    private static int CheckedTableLength(int length) =>
+        length >= 0 ? length : throw new InvalidDataException("A table length is out of range.");
 
     // The WOFF2 known-table list, indexed by the 6-bit tag field of a table directory entry.
     private static readonly string[] KnownTags =
@@ -146,7 +163,14 @@ internal static class WebFontDecoder
             directory.Add(table);
         }
 
-        var stream = new byte[directory.Sum(static table => (long)table.StreamLength)];
+        var streamLength = directory.Sum(static table => (long)CheckedTableLength(table.StreamLength));
+
+        if (streamLength > MaxSfntBytes || directory.Sum(static table => (long)CheckedTableLength(table.OriginalLength)) > MaxSfntBytes)
+        {
+            throw new InvalidDataException("The font is larger than a web font is allowed to be.");
+        }
+
+        var stream = new byte[streamLength];
 
         using (var input = new MemoryStream(data, reader.Position, totalCompressedSize))
         using (var brotli = new BrotliStream(input, CompressionMode.Decompress))

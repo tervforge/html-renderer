@@ -12,9 +12,13 @@ public static class AvaloniaRendererComposition
     private static readonly SkiaTextMeasurer TextMeasurer = new();
     private static readonly SkiaRenderAssetLoader AssetLoader = new();
 
+    /// <summary>Registers the Avalonia renderer services, replacing any registered before.</summary>
     public static void Configure()
     {
         RendererServices.Configure(Backend, TextMeasurer, AssetLoader);
     }
+
+    /// <summary>Registers the Avalonia renderer services unless the application has registered its own.</summary>
+    internal static void EnsureConfigured() => RendererServices.TryConfigure(Backend, TextMeasurer, AssetLoader);
 }
 

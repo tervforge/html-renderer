@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using AngleSharp.Dom;
 using SkiaSharp;
 using TervForge.HtmlRenderer.Rendering;
@@ -39,6 +40,12 @@ internal static class SvgElementRenderer
 
     private static void RenderElement(SKCanvas canvas, IElement element, SvgPaintState inheritedState, SvgRenderContext context, SvgViewport viewport)
     {
+        if (++context.RenderedElements > SvgRenderContext.MaxRenderedElements ||
+            !RuntimeHelpers.TryEnsureSufficientExecutionStack())
+        {
+            return;
+        }
+
         var tagName = element.LocalName;
 
         if (NonRenderingTags.Contains(tagName))

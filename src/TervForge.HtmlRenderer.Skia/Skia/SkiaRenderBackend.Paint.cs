@@ -125,7 +125,13 @@ sealed partial class SkiaRenderBackend
         {
             using var data = SKData.CreateCopy(key);
             var decoded = SKImage.FromEncodedData(data);
-            return new DecodedImage(decoded is { Width: > 0, Height: > 0 } ? decoded : null);
+            if (decoded is not { Width: > 0, Height: > 0 } || (long)decoded.Width * decoded.Height > SkiaRenderAssetLoader.MaxImagePixels)
+            {
+                decoded?.Dispose();
+                return new DecodedImage(null);
+            }
+
+            return new DecodedImage(decoded);
         }).Image;
     }
 

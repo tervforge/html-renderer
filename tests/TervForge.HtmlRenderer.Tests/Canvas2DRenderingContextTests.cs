@@ -106,6 +106,31 @@ public sealed class Canvas2DRenderingContextTests
         Assert.True(ContainsColor(bitmap, new SKColor(0, 255, 0, 255)));
     }
 
+    [Fact]
+    public async Task RestoreState_ResizesTheBitmapBackWithTheCanvas()
+    {
+        var context = await CreateContextAsync();
+
+        context.SaveState();
+        context.Width = 120;
+        context.Height = 80;
+        context.RestoreState();
+
+        using var bitmap = SKBitmap.Decode(context.ToImage("image/png"));
+        Assert.Equal(100, bitmap.Width);
+        Assert.Equal(100, bitmap.Height);
+    }
+
+    [Fact]
+    public async Task ToImage_EncodesTheTypeAskedFor_AndPngForOthers()
+    {
+        using var context = await CreateContextAsync();
+
+        Assert.Equal(new byte[] { 0xFF, 0xD8 }, context.ToImage("image/jpeg")[..2]);
+        Assert.Equal("RIFF"u8.ToArray(), context.ToImage("image/webp")[..4]);
+        Assert.Equal(new byte[] { 0x89, 0x50 }, context.ToImage("image/bmp")[..2]);
+    }
+
     private static async Task<Canvas2DRenderingContext> CreateContextAsync()
     {
         var document = await ParseAsync("<html><body><canvas width='100' height='100'></canvas></body></html>");

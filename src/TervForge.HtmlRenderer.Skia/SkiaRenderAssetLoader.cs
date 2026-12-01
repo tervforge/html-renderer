@@ -12,6 +12,13 @@ public
 #endif
 sealed class SkiaRenderAssetLoader : IRenderAssetLoader
 {
+    /// <summary>
+    /// The most pixels a raster image may have (100 megapixels, 400 MB decoded). A compressed
+    /// image is tiny next to its pixels: a few kilobytes of PNG can describe a 30000 x 30000
+    /// image, which would need 3.6 GB once painted. Larger images count as broken.
+    /// </summary>
+    internal const long MaxImagePixels = 100_000_000;
+
     public bool TryDecode(ReadOnlyMemory<byte> bytes, string? mimeType, out RenderedImage image)
     {
         image = null!;
@@ -32,7 +39,7 @@ sealed class SkiaRenderAssetLoader : IRenderAssetLoader
         using var encoded = SKData.CreateCopy(payload);
         using var decoded = SKImage.FromEncodedData(encoded);
 
-        if (decoded is null)
+        if (decoded is null || (long)decoded.Width * decoded.Height > MaxImagePixels)
         {
             return false;
         }

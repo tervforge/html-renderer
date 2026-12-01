@@ -19,7 +19,7 @@ Use a NuGet feed containing the packages or build them locally with `dotnet pack
 </Window>
 ```
 
-`HtmlPanel` provides vertical scrolling. `HtmlLabel` displays HTML without scrollbars. `AvaloniaHtmlRenderer` is the lower-level surface with an `Html` property and a `BaseUri` for relative resources. Give it a viewport through your host layout.
+`HtmlPanel` provides vertical scrolling. `HtmlLabel` displays HTML without scrollbars. `AvaloniaHtmlRenderer` is the lower-level surface with an `Html` property and a `BaseUri` for relative resources. Give it a viewport through your host layout. HTML set through `Text` or `Html` is parsed, and its resources loaded, off the UI thread: the control shows it once it is ready.
 
 For streaming output, set `HtmlPanel.Document` to a parsed `HtmlDocument` and call `RefreshDocument()` after each batch of DOM mutations on the UI thread. Configure the AngleSharp document with CSS and a `DefaultRenderDevice` for selection and link hit testing. Call `ScrollToEnd()` after layout updates the scroll extent. The panel currently builds layout for the full document and Skia skips eligible offscreen paint commands.
 

@@ -106,7 +106,17 @@ public class HtmlControl : Decorator
         else if (e.Key == Key.C)
         {
             e.Handled = true;
-            await CopyAsync();
+
+            // an exception leaving an async void handler takes the application down; a clipboard
+            // that cannot be written to only means nothing is copied
+            try
+            {
+                await CopyAsync();
+            }
+            catch (Exception exception)
+            {
+                System.Diagnostics.Trace.TraceWarning($"TervForge.HtmlRenderer: copying the selection failed: {exception.Message}");
+            }
         }
     }
 
