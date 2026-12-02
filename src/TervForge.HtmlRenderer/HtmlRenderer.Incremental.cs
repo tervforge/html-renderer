@@ -422,6 +422,8 @@ public sealed partial class HtmlRenderer
 
         private LayoutSnapshot(IDocument document, IRenderDevice renderDevice, LayoutContext context, LayoutPass pass, LayoutCapture capture, IReadOnlyDictionary<IElement, ElementLayoutMetrics> metrics, float layoutScrollY, bool isFrameLayout)
         {
+            // the elements change from now on, and their maps are created anew
+            context.StyleSharing?.Stop();
             _pass = pass;
             _isFrameLayout = isFrameLayout;
             _document = document;
