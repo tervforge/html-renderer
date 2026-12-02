@@ -3,6 +3,7 @@
 - Improved the speed of laying out large pages: elements styled alike (e.g. the cells of long tables) share the creation of their style maps
 - `HtmlControl.PrepareDocument` on the document's own render device reuses the layout that measured the page (e.g. its `scrollWidth`) instead of laying it out again
 - Added `HtmlControl.TryPrepareUpdatedDocument`: when blocks were only appended to the body of a prepared document, only the new blocks are laid out, so a growing log or output page stays fast
+- Reduced the memory a laid-out page keeps by about 8%: its boxes are kept once, and the lengths of its style maps in a compact form
 
 # 0.11.3
 

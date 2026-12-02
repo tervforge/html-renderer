@@ -1022,7 +1022,8 @@ public sealed partial class HtmlRenderer
 
                 if (!isFrame && !viewportOnly && scrollOffsetY == 0f && surfaceExtraHeight == 0)
                 {
-                    snapshot._fullPage = (displayList, (Dictionary<IElement, ElementLayoutMetrics>)captured);
+                    // the boxes laid out, kept once: those of anonymous table boxes are not needed for the height
+                    snapshot._fullPage = (displayList, snapshot._metrics);
                 }
 
                 return snapshot;

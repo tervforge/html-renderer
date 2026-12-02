@@ -7641,25 +7641,53 @@ public sealed partial class HtmlRenderer
     /// </summary>
     private sealed class StyleMap : Dictionary<string, string>
     {
-        private Dictionary<string, CssLengthValue>? _rawLengths;
+        // a few lengths per element, kept for every element of the page: an array is a third of a dictionary
+        private (string Name, CssLengthValue Value)[]? _rawLengths;
 
         public StyleMap()
             : base(StringComparer.OrdinalIgnoreCase)
         {
         }
 
-        public void SetRawLength(string propertyName, CssLengthValue value) =>
-            (_rawLengths ??= new Dictionary<string, CssLengthValue>(StringComparer.OrdinalIgnoreCase))[propertyName] = value;
+        public void SetRawLength(string propertyName, CssLengthValue value)
+        {
+            if (IndexOfRawLength(propertyName) is var index and >= 0)
+            {
+                _rawLengths![index].Value = value;
+                return;
+            }
+
+            var count = _rawLengths?.Length ?? 0;
+            Array.Resize(ref _rawLengths, count + 1);
+            _rawLengths[count] = (propertyName, value);
+        }
 
         public bool TryGetRawLength(string propertyName, out CssLengthValue value)
         {
-            if (_rawLengths is not null)
+            if (IndexOfRawLength(propertyName) is var index and >= 0)
             {
-                return _rawLengths.TryGetValue(propertyName, out value);
+                value = _rawLengths![index].Value;
+                return true;
             }
 
             value = default;
             return false;
+        }
+
+        private int IndexOfRawLength(string propertyName)
+        {
+            if (_rawLengths is { } lengths)
+            {
+                for (var i = 0; i < lengths.Length; i++)
+                {
+                    if (ReferenceEquals(lengths[i].Name, propertyName) || string.Equals(lengths[i].Name, propertyName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return i;
+                    }
+                }
+            }
+
+            return -1;
         }
 
         /// <summary>
@@ -7672,7 +7700,13 @@ public sealed partial class HtmlRenderer
         /// <c>BuildDisplayList_HoverTransitionInterpolatesWidthAsANumericLength</c> failing before
         /// this call was added.
         /// </summary>
-        public void ClearRawLength(string propertyName) => _rawLengths?.Remove(propertyName);
+        public void ClearRawLength(string propertyName)
+        {
+            if (IndexOfRawLength(propertyName) is var index and >= 0)
+            {
+                _rawLengths = _rawLengths!.Length == 1 ? null : [.. _rawLengths[..index], .. _rawLengths[(index + 1)..]];
+            }
+        }
 
         public StyleMap Copy()
         {
@@ -7684,10 +7718,7 @@ public sealed partial class HtmlRenderer
                 copy[name] = value;
             }
 
-            if (_rawLengths is not null)
-            {
-                copy._rawLengths = new Dictionary<string, CssLengthValue>(_rawLengths, StringComparer.OrdinalIgnoreCase);
-            }
+            copy._rawLengths = ((string, CssLengthValue)[]?)_rawLengths?.Clone();
 
             return copy;
         }
