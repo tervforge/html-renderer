@@ -46,7 +46,8 @@ public sealed partial class AvaloniaHtmlRenderer
         _dragged = false;
         harness.BeginTextSelection(point.X, point.Y, e.ClickCount, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
         e.Pointer.Capture(this);
-        RefreshDocument();
+        if (HasPreparedLayout) RepaintSelection();
+        else RefreshDocument();
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)

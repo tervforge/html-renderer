@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using AngleSharp;
 using AngleSharp.Css;
 using AngleSharp.Dom;
@@ -34,7 +35,29 @@ public sealed partial class AvaloniaHtmlRenderer : Control
     }
 
     /// <summary>Rebuilds the frame after the host has changed the document.</summary>
-    public void RefreshDocument() => RenderHtml(Html);
+    public void RefreshDocument()
+    {
+        if (Document is { } document) PreparedLayouts.Remove(document);
+        RenderHtml(Html);
+    }
+
+    private sealed record PreparedLayout(DisplayList List, double Height, DefaultRenderDevice? SelectionDevice);
+    private static readonly ConditionalWeakTable<HtmlDocument, PreparedLayout> PreparedLayouts = new();
+
+    internal static HtmlDocument PrepareDocument(IDocument document, DefaultRenderDevice device)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(device);
+        AvaloniaRendererComposition.EnsureConfigured();
+        var interaction = ConfigureInteractionDevice(document, device);
+        var (list, height) = new TervForge.HtmlRenderer.HtmlRenderer().BuildFullPageLayoutWithoutSelection(document, device);
+        var prepared = HtmlDocument.FromAngleSharp(document);
+        var selectionDevice = interaction is { IsTextSelectionEnabled: false } ? device : null;
+        PreparedLayouts.Add(prepared, new PreparedLayout(list, height, selectionDevice));
+        return prepared;
+    }
+
+    private bool HasPreparedLayout => Document is { } document && PreparedLayouts.TryGetValue(document, out _);
 
     private DisplayList? _displayList;
 
@@ -70,7 +93,7 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         // height-only notification feeds the measured height back into layout and makes the page
         // grow on every resize. Width changes are the meaningful layout input because they alter
         // line wrapping, table columns and therefore the document height.
-        if (Math.Abs(e.NewSize.Width - e.PreviousSize.Width) > 0.5)
+        if (!HasPreparedLayout && Math.Abs(e.NewSize.Width - e.PreviousSize.Width) > 0.5)
         {
             RenderHtml(Html);
         }
@@ -121,6 +144,15 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         AvaloniaRendererComposition.EnsureConfigured();
 
         var suppliedDocument = Document;
+        if (suppliedDocument is not null && PreparedLayouts.TryGetValue(suppliedDocument, out var prepared))
+        {
+            var dom = suppliedDocument.Dom;
+            _interaction = dom.Context.GetService<IRenderDevice>() is not null ? dom.Context.GetDomHarness() : null;
+            prepared = WithSelectionGeometry(suppliedDocument, prepared);
+            ApplyLayout(dom, prepared.List, prepared.Height, prepared: true);
+            return;
+        }
+
         if ((suppliedDocument is null && string.IsNullOrWhiteSpace(source)) || Bounds.Width <= 0 || Bounds.Height <= 0)
         {
             _displayList = null;
@@ -150,22 +182,27 @@ public sealed partial class AvaloniaHtmlRenderer : Control
             return;
         }
 
-        if (document.Context.GetService<IRenderDevice>() is DefaultRenderDevice interactiveDevice)
-        {
-            interactiveDevice.ViewPortWidth = device.ViewPortWidth;
-            interactiveDevice.ViewPortHeight = device.ViewPortHeight;
-            _interaction = document.Context.GetDomHarness();
-        }
-        else
-            _interaction = null;
-
+        _interaction = ConfigureInteractionDevice(document, device);
         var renderer = new TervForge.HtmlRenderer.HtmlRenderer();
         var (layoutList, contentHeight) = renderer.BuildFullPageLayoutWithoutSelection(document, device);
+        ApplyLayout(document, layoutList, contentHeight);
+    }
+
+    private static IDomHarness? ConfigureInteractionDevice(IDocument document, DefaultRenderDevice device)
+    {
+        if (document.Context.GetService<IRenderDevice>() is not DefaultRenderDevice interactiveDevice) return null;
+        interactiveDevice.ViewPortWidth = device.ViewPortWidth;
+        interactiveDevice.ViewPortHeight = device.ViewPortHeight;
+        return document.Context.GetDomHarness();
+    }
+
+    private void ApplyLayout(IDocument document, DisplayList layoutList, double contentHeight, bool prepared = false)
+    {
         _layoutList = layoutList;
         _displayList = TervForge.HtmlRenderer.HtmlRenderer.WithSelection(document, layoutList);
         DisposeRetiredDocument();
         // Keep the height equal to the new content height, even when the page shrinks.
-        if (contentHeight > 0 && Math.Abs(contentHeight - Bounds.Height) > 1)
+        if (prepared ? Math.Ceiling(contentHeight) != Height : contentHeight > 0 && Math.Abs(contentHeight - Bounds.Height) > 1)
         {
             SetCurrentValue(HeightProperty, Math.Ceiling(contentHeight));
         }
@@ -298,11 +335,23 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         _retiredDocument = null;
     }
 
+    private static PreparedLayout WithSelectionGeometry(HtmlDocument document, PreparedLayout prepared)
+    {
+        if (prepared.SelectionDevice is not { } device || document.Dom.GetSelection().IsCollapsed) return prepared;
+
+        var renderer = new TervForge.HtmlRenderer.HtmlRenderer();
+        var (list, height) = renderer.BuildFullPageLayoutWithoutSelection(document.Dom, device);
+        var interactiveLayout = new PreparedLayout(list, height, null);
+        PreparedLayouts.Remove(document);
+        PreparedLayouts.Add(document, interactiveLayout);
+        return interactiveLayout;
+    }
+
     /// <summary>
     /// Paints a changed selection onto the page as laid out, which is far cheaper than a layout:
     /// dragging a selection changes it on every pointer move.
     /// </summary>
-    private void RepaintSelection()
+    internal void RepaintSelection()
     {
         var document = Document?.Dom ?? _parsedDocument;
 
@@ -311,6 +360,9 @@ public sealed partial class AvaloniaHtmlRenderer : Control
             RefreshDocument();
             return;
         }
+
+        if (Document is { } supplied && PreparedLayouts.TryGetValue(supplied, out var prepared))
+            _layoutList = WithSelectionGeometry(supplied, prepared).List;
 
         _displayList = TervForge.HtmlRenderer.HtmlRenderer.WithSelection(document, _layoutList);
         InvalidateVisual();
