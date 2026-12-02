@@ -276,6 +276,12 @@ public sealed partial class HtmlRenderer
         /// <summary>Where the not rendered children of a flow would paint, for showing them in a frame (see <see cref="LayoutSnapshot"/>).</summary>
         public Dictionary<IElement, PaintLayer>? Layers { get; init; }
 
+        /// <summary>Where the flow of the body ends, for children appended to it (see <see cref="LayoutSnapshot"/>).</summary>
+        public PaintLayer? BodyFlow { get; set; }
+
+        /// <summary>How the canvas background was painted, for painting it again when the page grows (see <see cref="LayoutSnapshot"/>).</summary>
+        public CanvasPaint? Canvas { get; set; }
+
         /// <summary>The commands of the boxes with <see cref="Entries"/>, for replacing them in a frame (see <see cref="LayoutSnapshot"/>).</summary>
         public Dictionary<IElement, (RenderCommand First, int Count)>? Ranges { get; init; }
 
@@ -885,11 +891,12 @@ public sealed partial class HtmlRenderer
     internal static double GetIntrinsicContentHeight(
         IDocument document,
         IReadOnlyDictionary<IElement, ElementLayoutMetrics> metrics,
-        IReadOnlyDictionary<IElement, Dictionary<string, string>> styleMaps)
+        IReadOnlyDictionary<IElement, Dictionary<string, string>> styleMaps,
+        IEnumerable<IElement>? elements = null)
     {
         var contentBottom = 0f;
 
-        foreach (var (element, elementMetrics) in metrics)
+        foreach (var (element, elementMetrics) in elements?.Select(element => KeyValuePair.Create(element, metrics[element])) ?? metrics)
         {
             // The document element represents the viewport in the page layout. It is deliberately
             // excluded here: an Avalonia host uses this value as the intrinsic height of its child,
@@ -1185,6 +1192,11 @@ public sealed partial class HtmlRenderer
             var canvasHeight = Math.Max(viewport.Height + surfaceExtraHeight + scrollOffsetY, cursorY + scrollOffsetY);
             PaintBoxBackground(canvasBuffer, propagated.StyleMap, propagated.Box, 0f, -scrollOffsetY, viewport.Width, canvasHeight, default, default);
             displayList.InsertRange(1, canvasBuffer.Commands);
+
+            if (s_layoutCapture.Value is { } canvasCapture)
+            {
+                canvasCapture.Canvas = new CanvasPaint(propagated.StyleMap, propagated.Box, viewport.Width, viewport.Height + surfaceExtraHeight + scrollOffsetY, cursorY + scrollOffsetY, scrollOffsetY, [.. canvasBuffer.Commands]);
+            }
         }
 
         // The viewport is the document's scroll container, so the scrolling element (<html>)

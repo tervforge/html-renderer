@@ -187,6 +187,28 @@ public sealed class AvaloniaHeadlessRendererTests
         Assert.InRange(heights.Height, 99, 101);
     }
 
+    [Theory]
+    [InlineData("", true)]
+    // an appended element styles the one before it differently: the page is laid out anew
+    [InlineData("div:last-child { color: red }", false)]
+    public async Task PreparedDocument_PreparesAppendedBlocksOnTheirOwn(string css, bool isUpdated)
+    {
+        var device = new DefaultRenderDevice { ViewPortWidth = 400, ViewPortHeight = 300, FontSize = 16 };
+        using var context = BrowsingContext.New(Configuration.Default.WithCss().WithRenderDevice(device));
+        var document = await context.OpenAsync(request => request.Content(
+            $"<style>body{{margin:0}} div{{height:100px}} {css}</style><div>one</div>"));
+        context.GetDomHarness().IsTextSelectionEnabled = true;
+        _ = document.DocumentElement!.GetScrollWidth();
+        Assert.NotNull(HtmlControl.PrepareDocument(document, device));
+
+        document.Body!.AppendChild(document.CreateElement("div")).TextContent = "two";
+        var updated = HtmlControl.TryPrepareUpdatedDocument(document, device);
+
+        Assert.Equal(isUpdated, updated is not null);
+        // else laid out anew when the page is read
+        Assert.Equal(200, document.Body.GetBoundingClientRect().Height);
+    }
+
     private static string Page(int height) =>
         $"<html><body style='margin: 0'><div style='height: {height}px'></div></body></html>";
 

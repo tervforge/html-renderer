@@ -61,6 +61,23 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         return prepared;
     }
 
+    internal static HtmlDocument? TryPrepareUpdatedDocument(IDocument document, DefaultRenderDevice device)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(device);
+
+        if (!ReferenceEquals(document.Context.GetService<IRenderDevice>(), device) ||
+            ConfigureInteractionDevice(document, device) is not InteractiveHtmlRendererState state ||
+            state.TryUpdateFullPageLayout(document) is not var (list, height))
+        {
+            return null;
+        }
+
+        var prepared = HtmlDocument.FromAngleSharp(document);
+        PreparedLayouts.Add(prepared, new PreparedLayout(list, height, state.IsTextSelectionEnabled ? null : device));
+        return prepared;
+    }
+
     private bool HasPreparedLayout => Document is { } document && PreparedLayouts.TryGetValue(document, out _);
 
     private DisplayList? _displayList;

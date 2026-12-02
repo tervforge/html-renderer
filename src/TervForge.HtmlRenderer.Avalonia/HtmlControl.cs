@@ -39,6 +39,15 @@ public class HtmlControl : Decorator
     public static HtmlDocument PrepareDocument(IDocument document, DefaultRenderDevice device) =>
         AvaloniaHtmlRenderer.PrepareDocument(document, device);
 
+    /// <summary>
+    /// Prepares a document again after the host changed it, if it was prepared on its own render
+    /// device and the changes can be laid out on their own: blocks appended to the end of the body
+    /// (e.g. the output of a script, as it grows) are laid out without the page before them.
+    /// </summary>
+    /// <returns>The prepared document, or null if the page has to be laid out anew (see <see cref="PrepareDocument"/>); then nothing was laid out.</returns>
+    public static HtmlDocument? TryPrepareUpdatedDocument(IDocument document, DefaultRenderDevice device) =>
+        AvaloniaHtmlRenderer.TryPrepareUpdatedDocument(document, device);
+
     public static readonly StyledProperty<string?> BaseStylesheetProperty =
         AvaloniaHtmlRenderer.BaseStylesheetProperty.AddOwner<HtmlControl>();
 

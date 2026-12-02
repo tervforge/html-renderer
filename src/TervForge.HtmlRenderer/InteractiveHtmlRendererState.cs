@@ -654,6 +654,32 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
     internal (DisplayList DisplayList, double ContentHeight)? TakeFullPageLayout(IDocument document) =>
         GetLayoutSnapshot(document).TakeFullPage();
 
+    /// <summary>
+    /// Gets the display list of the whole page and its height from the layout that answers the
+    /// geometry reads (see <see cref="TakeFullPageLayout"/>), if it is kept and the changes since
+    /// can be laid out on their own (e.g. blocks appended to the body); else lays out nothing, and
+    /// the next read lays the page out anew.
+    /// </summary>
+    internal (DisplayList DisplayList, double ContentHeight)? TryUpdateFullPageLayout(IDocument document)
+    {
+        if (_metrics is not { } metrics || !ReferenceEquals(_metricsDocument, document) || _metricsObserver is null ||
+            _metricsViewport != (RenderDevice.ViewPortWidth, RenderDevice.ViewPortHeight))
+        {
+            return null;
+        }
+
+        KeepMutations(_metricsObserver.Flush());
+
+        if ((_pendingMutations.Count > 0 || _pendingRestyles.Count > 0) && !metrics.TryUpdate(_pendingMutations, _pendingRestyles))
+        {
+            _metrics = null;
+        }
+
+        _pendingMutations.Clear();
+        _pendingRestyles.Clear();
+        return _metrics?.TakeFullPage();
+    }
+
     public RenderedFrame? UpdateFrame()
     {
         var frame = UpdateLastFrame();

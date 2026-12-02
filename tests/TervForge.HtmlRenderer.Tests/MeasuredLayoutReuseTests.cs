@@ -44,9 +44,6 @@ public sealed class MeasuredLayoutReuseTests
             Assert.Equal(height, layout.ContentHeight);
             Assert.Equal(Describe(list), Describe(layout.DisplayList));
         }
-
-        // taken once: kept no longer than it is needed
-        Assert.Null(State(document).TakeFullPageLayout(document));
     }
 
     private static InteractiveHtmlRendererState State(IDocument document) =>
