@@ -1,3 +1,5 @@
+using AngleSharp;
+using AngleSharp.Css;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -69,6 +71,38 @@ public sealed class AvaloniaHeadlessRendererTests
         }), CancellationToken.None).GetAwaiter().GetResult();
 
         Assert.InRange(height, 699, 701);
+    }
+
+    [Fact]
+    public async Task PreparedDocument_UsesTheRequestedViewport_UntilTheHostReplacesIt()
+    {
+        var device = new DefaultRenderDevice { ViewPortWidth = 800, ViewPortHeight = 400, FontSize = 16 };
+        using var context = BrowsingContext.New(Configuration.Default.WithCss().WithRenderDevice(device));
+        var document = await context.OpenAsync(request => request.Content(
+            "<style>body{margin:0} div{height:100px} @media(min-width:700px){div{height:600px}}</style><div>Text</div>"));
+        var prepared = HtmlControl.PrepareDocument(document, device);
+        using var session = HeadlessUnitTestSession.StartNew(typeof(HeadlessTestApplication));
+
+        var heights = await session.Dispatch(() =>
+        {
+            var renderer = new AvaloniaHtmlRenderer { Document = prepared };
+            var window = new Window { Width = 400, Height = 300, Content = new ScrollViewer { Content = renderer } };
+            window.Show();
+            try
+            {
+                window.UpdateLayout();
+                var preparedHeight = renderer.Height;
+                renderer.RefreshDocument();
+                return (preparedHeight, renderer.Height);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+
+        Assert.InRange(heights.preparedHeight, 599, 601);
+        Assert.InRange(heights.Height, 99, 101);
     }
 
     private static string Page(int height) =>

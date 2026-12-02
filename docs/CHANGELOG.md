@@ -1,4 +1,8 @@
-# Unreleased
+# 0.11.3
+
+Released on Wednesday, December 2 2026.
+
+- Added off-thread layout preparation for Avalonia hosts that supply a parsed document.
 
 - Added `HtmlRenderer.BuildFullPageLayoutWithoutSelection` and `HtmlRenderer.WithSelection` to paint a changed selection onto a page without laying it out again, and `RendererServices.TryConfigure` to register services unless the application has registered its own
 - Improved the Avalonia controls: HTML is parsed, and its images, style sheets and fonts loaded, off the UI thread, so a slow server no longer freezes the application; dragging a selection repaints the selection instead of laying the page out on every pointer move; the controls no longer replace renderer services the application registered; the browsing context of HTML that was replaced is disposed

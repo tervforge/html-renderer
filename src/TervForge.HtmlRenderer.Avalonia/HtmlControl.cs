@@ -1,3 +1,5 @@
+using AngleSharp.Css;
+using AngleSharp.Dom;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -25,6 +27,17 @@ public class HtmlControl : Decorator
     }
 
     public void RefreshDocument() => _renderer.RefreshDocument();
+
+    /// <summary>Repaints selection after the host has changed the DOM selection.</summary>
+    public void RefreshSelection() => _renderer.RepaintSelection();
+
+    /// <summary>
+    /// Lays out a detached document at the given viewport size. Call on a worker before assigning
+    /// the result to <see cref="Document"/>. Prepare a new document if the viewport or markup changes.
+    /// Keep the document and device unchanged while the layout is in use. The caller owns the document.
+    /// </summary>
+    public static HtmlDocument PrepareDocument(IDocument document, DefaultRenderDevice device) =>
+        AvaloniaHtmlRenderer.PrepareDocument(document, device);
 
     public static readonly StyledProperty<string?> BaseStylesheetProperty =
         AvaloniaHtmlRenderer.BaseStylesheetProperty.AddOwner<HtmlControl>();
