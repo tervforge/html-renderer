@@ -1,4 +1,6 @@
-# Unreleased
+# 0.11.3
+
+Released on Wednesday, December 2 2026.
 
 - Added off-thread layout preparation for Avalonia hosts that supply a parsed document.
 

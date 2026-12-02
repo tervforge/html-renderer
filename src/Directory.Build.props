@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <!-- Keep the package version aligned with docs/CHANGELOG.md. -->
-    <Version>0.11.2</Version>
+    <Version>0.11.3</Version>
     <Authors>TervForge</Authors>
     <PackageProjectUrl>https://github.com/tervforge/html-renderer</PackageProjectUrl>
     <RepositoryUrl>$(PackageProjectUrl)</RepositoryUrl>
