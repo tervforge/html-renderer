@@ -50,7 +50,11 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         ArgumentNullException.ThrowIfNull(device);
         AvaloniaRendererComposition.EnsureConfigured();
         var interaction = ConfigureInteractionDevice(document, device);
-        var (list, height) = new TervForge.HtmlRenderer.HtmlRenderer().BuildFullPageLayoutWithoutSelection(document, device);
+        // the layout that measured the page (e.g. its scroll width) on the document's own device, if nothing changed since
+        var measured = interaction is InteractiveHtmlRendererState state && ReferenceEquals(document.Context.GetService<IRenderDevice>(), device)
+            ? state.TakeFullPageLayout(document)
+            : null;
+        var (list, height) = measured ?? new TervForge.HtmlRenderer.HtmlRenderer().BuildFullPageLayoutWithoutSelection(document, device);
         var prepared = HtmlDocument.FromAngleSharp(document);
         var selectionDevice = interaction is { IsTextSelectionEnabled: false } ? device : null;
         PreparedLayouts.Add(prepared, new PreparedLayout(list, height, selectionDevice));

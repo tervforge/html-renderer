@@ -1,6 +1,7 @@
 # Unreleased
 
 - Improved the speed of laying out large pages: elements styled alike (e.g. the cells of long tables) share the creation of their style maps
+- `HtmlControl.PrepareDocument` on the document's own render device reuses the layout that measured the page (e.g. its `scrollWidth`) instead of laying it out again
 
 # 0.11.3
 

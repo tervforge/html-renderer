@@ -419,6 +419,24 @@ public sealed partial class HtmlRenderer
         private SiblingSelectors? _siblingSelectors;
         // the elements each compound with `:has()` matched as laid out (null if it cannot be matched)
         private readonly List<(string Compound, HashSet<IElement>? Matches)> _relationalMatches;
+        // the page as this layout painted it, until something changes it (see TakeFullPage)
+        private (DisplayList List, IReadOnlyDictionary<IElement, ElementLayoutMetrics> Captured)? _fullPage;
+
+        /// <summary>
+        /// Takes the display list of the whole page and its height, as laid out to read geometry
+        /// (unscrolled, without a selection), if nothing changed since: preparing the page to show
+        /// right after reading its size then needs no second layout.
+        /// </summary>
+        public (DisplayList DisplayList, double ContentHeight)? TakeFullPage()
+        {
+            if (_fullPage is not var (list, captured))
+            {
+                return null;
+            }
+
+            _fullPage = null;
+            return (list, GetIntrinsicContentHeight(_document, captured, _context.StyleMapCache));
+        }
 
         private LayoutSnapshot(IDocument document, IRenderDevice renderDevice, LayoutContext context, LayoutPass pass, LayoutCapture capture, IReadOnlyDictionary<IElement, ElementLayoutMetrics> metrics, float layoutScrollY, bool isFrameLayout)
         {
@@ -979,9 +997,17 @@ public sealed partial class HtmlRenderer
             {
                 displayList = BuildDisplayList(document, viewport, context, renderDevice, scrollOffsetY, measureFullExtent: !viewportOnly, surfaceExtraHeight: surfaceExtraHeight, pass: pass);
                 var hitTestingStart = RenderMetricsRecorder.Now;
-                var metrics = AddHitTestLayers(capture.Snapshot(), context);
+                var captured = capture.Snapshot();
+                var metrics = AddHitTestLayers(captured, context);
                 pass.Metrics.HitTesting += RenderMetricsRecorder.Since(hitTestingStart);
-                return new LayoutSnapshot(document, renderDevice, context, pass, capture, metrics, scrollOffsetY, isFrame);
+                var snapshot = new LayoutSnapshot(document, renderDevice, context, pass, capture, metrics, scrollOffsetY, isFrame);
+
+                if (!isFrame && !viewportOnly && scrollOffsetY == 0f && surfaceExtraHeight == 0)
+                {
+                    snapshot._fullPage = (displayList, captured);
+                }
+
+                return snapshot;
             }
             finally
             {
@@ -1061,6 +1087,8 @@ public sealed partial class HtmlRenderer
             const int MaxEscalations = 3;
             // how many elements are not worth a full layout, whatever the size of the document
             const int MinElementsLaidOutAnyway = 200;
+
+            _fullPage = null;
 
             // what is below the viewport was never laid out
             if (IsPartial || _document.DefaultView is not { } window)

@@ -646,6 +646,14 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
         return metrics;
     }
 
+    /// <summary>
+    /// Gets the display list of the whole page and its height from the layout that answers the
+    /// geometry reads (see <see cref="GetLayoutSnapshot"/>), if that is a layout of the page
+    /// as a whole: a host that read the size of the page gets it without laying it out again.
+    /// </summary>
+    internal (DisplayList DisplayList, double ContentHeight)? TakeFullPageLayout(IDocument document) =>
+        GetLayoutSnapshot(document).TakeFullPage();
+
     public RenderedFrame? UpdateFrame()
     {
         var frame = UpdateLastFrame();
