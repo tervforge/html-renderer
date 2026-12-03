@@ -39,41 +39,41 @@ public sealed class PaintCullingTests
         var backend = new SkiaRenderBackend();
         Assert.True(height > 1000);
 
-        // the whole page on one canvas, where nothing is off-screen
-        using var pageSurface = SKSurface.Create(new SKImageInfo(500, (int)Math.Ceiling(height), SKColorType.Rgba8888, SKAlphaType.Premul))!;
-        pageSurface.Canvas.Clear(SKColors.Transparent);
-        backend.RenderToCanvas(list, pageSurface.Canvas, pageSurface);
-        using var pageImage = pageSurface.Snapshot();
-        using var page = pageImage.PeekPixels();
-
-        // windows of the page, as a scrolled host hands the canvas over: translated and clipped
+        // Both passes use the same clip and surface dimensions so Skia rasterizes edges identically.
+        var info = new SKImageInfo(300, 300, SKColorType.Rgba8888, SKAlphaType.Premul);
         foreach (var (left, top) in new[] { (0, 0), (0, 157), (40, 333), (0, 777), (0, (int)height - 300) })
         {
-            using var surface = SKSurface.Create(new SKImageInfo(300, 300, SKColorType.Rgba8888, SKAlphaType.Premul))!;
-            surface.Canvas.Clear(SKColors.Transparent);
-            surface.Canvas.ClipRect(new SKRect(0, 0, 300, 300));
-            surface.Canvas.Translate(-left, -top);
-            backend.RenderToCanvas(list, surface.Canvas, surface);
-            using var image = surface.Snapshot();
-            using var pixels = image.PeekPixels();
+            using var expectedSurface = SKSurface.Create(info)!;
+            using var actualSurface = SKSurface.Create(info)!;
+            PrepareCanvas(expectedSurface.Canvas, left, top);
+            PrepareCanvas(actualSurface.Canvas, left, top);
+            backend.RenderToCanvas(list, expectedSurface.Canvas, expectedSurface, cull: false);
+            backend.RenderToCanvas(list, actualSurface.Canvas, actualSurface);
 
-            var differing = 0;
-            for (var y = 0; y < 300; y++)
+            using var expectedImage = expectedSurface.Snapshot();
+            using var actualImage = actualSurface.Snapshot();
+            using var expected = expectedImage.PeekPixels();
+            using var actual = actualImage.PeekPixels();
+
+            for (var y = 0; y < info.Height; y++)
             {
-                for (var x = 0; x < 300; x++)
+                for (var x = 0; x < info.Width; x++)
                 {
-                    // a smaller canvas anti-aliases a few slanted edge pixels differently
-                    var (actual, expected) = (pixels.GetPixelColor(x, y), page.GetPixelColor(left + x, top + y));
-                    if (Math.Abs(actual.Red - expected.Red) > 8 || Math.Abs(actual.Green - expected.Green) > 8 || Math.Abs(actual.Blue - expected.Blue) > 8 || Math.Abs(actual.Alpha - expected.Alpha) > 8)
+                    var expectedColor = expected.GetPixelColor(x, y);
+                    var actualColor = actual.GetPixelColor(x, y);
+                    if (expectedColor != actualColor)
                     {
-                        differing++;
+                        Assert.Fail($"Pixel at {x},{y} in the window at {left},{top}: expected {expectedColor}, got {actualColor}.");
                     }
                 }
             }
-
-            // the same few edge pixels differ when nothing is skipped; anything skipped wrongly
-            // (a glyph, a box) differs by many more
-            Assert.True(differing <= 16, $"{differing} pixels differ in the window at {left},{top}");
         }
+    }
+
+    private static void PrepareCanvas(SKCanvas canvas, int left, int top)
+    {
+        canvas.Clear(SKColors.Transparent);
+        canvas.ClipRect(new SKRect(0, 0, 300, 300));
+        canvas.Translate(-left, -top);
     }
 }

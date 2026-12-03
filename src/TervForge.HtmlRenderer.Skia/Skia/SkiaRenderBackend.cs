@@ -73,7 +73,10 @@ sealed partial class SkiaRenderBackend : IPixelRenderBackend, ITextMeasurer, IFo
     /// an adapter entry point: the renderer contract remains backend-neutral while Avalonia owns
     /// the Skia surface and lifetime.
     /// </summary>
-    public void RenderToCanvas(DisplayList displayList, SKCanvas canvas, SKSurface surface)
+    public void RenderToCanvas(DisplayList displayList, SKCanvas canvas, SKSurface surface) =>
+        RenderToCanvas(displayList, canvas, surface, cull: true);
+
+    internal void RenderToCanvas(DisplayList displayList, SKCanvas canvas, SKSurface surface, bool cull)
     {
         ArgumentNullException.ThrowIfNull(displayList);
         ArgumentNullException.ThrowIfNull(canvas);
@@ -81,7 +84,7 @@ sealed partial class SkiaRenderBackend : IPixelRenderBackend, ITextMeasurer, IFo
 
         var state = new DrawState(surface);
         var commands = displayList.Commands;
-        var roots = GetPaintIndex(displayList);
+        var roots = cull ? GetPaintIndex(displayList) : null;
         var saveCount = canvas.Save();
         try
         {

@@ -1,7 +1,8 @@
 # 0.11.4
 
-Released on Thursday, December 3 2026.
+Released on Friday, December 4 2026.
 
+- Avalonia controls prepare the initial layout and hit testing while loading HTML in the background. Reloading the same markup with a different base URI refreshes relative links, and link events also expose the resolved URL.
 - Improved the speed of laying out large pages: elements styled alike (e.g. the cells of long tables) share the creation of their style maps
 - `HtmlControl.PrepareDocument` on the document's own render device reuses the layout that measured the page (e.g. its `scrollWidth`) instead of laying it out again
 - Added `HtmlControl.TryPrepareUpdatedDocument`: when blocks were only appended to the body of a prepared document, only the new blocks are laid out, so a growing log or output page stays fast
