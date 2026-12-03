@@ -522,6 +522,14 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
 
     public RenderedFrame PrepareFrame(int overscan = 0) => PrepareFrame(overscan, viewportOnly: false);
 
+    internal (RenderedFrame Frame, double Height) PrepareFullPageLayout()
+    {
+        PrepareFrame();
+        var layout = _lastFrameLayout!;
+        var height = HtmlRenderer.GetIntrinsicContentHeight(Context.Active!, layout.LayoutMetrics, layout.StyleMaps);
+        return (_lastFrame!, height);
+    }
+
     /// <summary>
     /// Prepares the next frame (see <see cref="PrepareFrame(int)"/>), for <paramref name="viewportOnly"/>
     /// laying out just what the viewport shows (see <see cref="RenderedFrame.IsPartial"/>).

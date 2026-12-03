@@ -878,7 +878,7 @@ public sealed partial class HtmlRenderer
         return GetIntrinsicContentHeight(document, snapshot.LayoutMetrics, snapshot.StyleMaps);
     }
 
-    private static double GetIntrinsicContentHeight(
+    internal static double GetIntrinsicContentHeight(
         IDocument document,
         IReadOnlyDictionary<IElement, ElementLayoutMetrics> metrics,
         IReadOnlyDictionary<IElement, Dictionary<string, string>> styleMaps)
