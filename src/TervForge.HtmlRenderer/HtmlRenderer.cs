@@ -226,6 +226,9 @@ public sealed partial class HtmlRenderer
 
         public System.Collections.Concurrent.ConcurrentDictionary<IShadowRoot, IStyleCollection>? ShadowStyleCollections { get; init; }
 
+        /// <summary>The style maps elements styled alike share (see <see cref="HtmlRenderer.StyleSharing"/>), if they may.</summary>
+        public StyleSharing? StyleSharing { get; init; }
+
         /// <summary>
         /// Gets the rules the element is styled with: those of its shadow root, if it is in a
         /// shadow tree, else those of the document.
@@ -566,6 +569,7 @@ public sealed partial class HtmlRenderer
             RecordsTextFragments = ShouldRecordTextFragments(document),
             Device = renderDevice,
             ShadowStyleCollections = new(),
+            StyleSharing = StyleSharing.Create(document),
         };
     }
 
@@ -7361,7 +7365,14 @@ public sealed partial class HtmlRenderer
             return cached;
         }
 
-        return CompleteStyleMap(context, element, style, CreateComputedStyleMap(style, element, context));
+        if (context.StyleSharing?.TryCopy(element) is { } copy)
+        {
+            return CompleteStyleMap(context, element, style, copy);
+        }
+
+        var map = CreateComputedStyleMap(style, element, context);
+        context.StyleSharing?.Keep(element, map);
+        return CompleteStyleMap(context, element, style, map);
     }
 
     /// <summary>
@@ -7650,6 +7661,24 @@ public sealed partial class HtmlRenderer
         /// this call was added.
         /// </summary>
         public void ClearRawLength(string propertyName) => _rawLengths?.Remove(propertyName);
+
+        public StyleMap Copy()
+        {
+            var copy = new StyleMap();
+            copy.EnsureCapacity(Count);
+
+            foreach (var (name, value) in this)
+            {
+                copy[name] = value;
+            }
+
+            if (_rawLengths is not null)
+            {
+                copy._rawLengths = new Dictionary<string, CssLengthValue>(_rawLengths, StringComparer.OrdinalIgnoreCase);
+            }
+
+            return copy;
+        }
     }
 
     /// <summary>
@@ -8074,9 +8103,23 @@ public sealed partial class HtmlRenderer
         }
 
         var maps = new Dictionary<string, string>?[nodes.Count];
+        // of the elements styled alike, the first is created on the threads and the others copy it after
+        var sharing = context.StyleSharing;
+        var created = new List<int>(nodes.Count);
+        var kinds = new HashSet<int>();
 
-        Parallel.For(0, nodes.Count, i =>
+        for (var i = 0; i < nodes.Count; i++)
         {
+            if (sharing?.KindOf(nodes[i].Ref) is not (>= 0 and var kind) || (!sharing.HasTemplate(kind) && kinds.Add(kind)))
+            {
+                created.Add(i);
+            }
+        }
+
+        Parallel.For(0, created.Count, j =>
+        {
+            var i = created[j];
+
             try
             {
                 maps[i] = CreateComputedStyleMap(nodes[i].ComputedStyle, nodes[i].Ref, context);
@@ -8091,8 +8134,18 @@ public sealed partial class HtmlRenderer
         {
             if (maps[i] is { } map)
             {
-                CompleteStyleMap(context, nodes[i].Ref, nodes[i].ComputedStyle, map);
+                sharing?.Keep(nodes[i].Ref, map);
             }
+            else if (sharing?.TryCopy(nodes[i].Ref) is { } copy)
+            {
+                map = copy;
+            }
+            else
+            {
+                continue;
+            }
+
+            CompleteStyleMap(context, nodes[i].Ref, nodes[i].ComputedStyle, map);
         }
 
         static void CollectElementNodes(IRenderNode node, List<ElementRenderNode> nodes, LayoutContext context)

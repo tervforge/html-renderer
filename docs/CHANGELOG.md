@@ -1,3 +1,7 @@
+# Unreleased
+
+- Improved the speed of laying out large pages: elements styled alike (e.g. the cells of long tables) share the creation of their style maps
+
 # 0.11.3
 
 Released on Wednesday, December 2 2026.
