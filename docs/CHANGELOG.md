@@ -4,6 +4,7 @@
 - `HtmlControl.PrepareDocument` on the document's own render device reuses the layout that measured the page (e.g. its `scrollWidth`) instead of laying it out again
 - Added `HtmlControl.TryPrepareUpdatedDocument`: when blocks were only appended to the body of a prepared document, only the new blocks are laid out, so a growing log or output page stays fast
 - Reduced the memory a laid-out page keeps by about 8%: its boxes are kept once, and the lengths of its style maps in a compact form
+- Improved the speed of scrolling long pages in the Avalonia controls: a frame paints only what is on screen instead of the whole page
 
 # 0.11.3
 

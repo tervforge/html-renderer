@@ -20,6 +20,12 @@ public sealed class DisplayList
     public FontFaceSet Fonts { get; set; } = FontFaceSet.Empty;
 
     /// <summary>
+    /// Changes whenever the commands do, so that what a backend derives from them (such as an
+    /// index of where they paint) can tell it is out of date.
+    /// </summary>
+    internal int Version { get; private set; }
+
+    /// <summary>
     /// Adds a command to the list.
     /// </summary>
     /// <param name="command">The command to add.</param>
@@ -27,6 +33,7 @@ public sealed class DisplayList
     {
         ArgumentNullException.ThrowIfNull(command);
         _commands.Add(command);
+        Version++;
     }
 
     /// <summary>
@@ -42,6 +49,7 @@ public sealed class DisplayList
     {
         ArgumentNullException.ThrowIfNull(commands);
         _commands.InsertRange(index, commands);
+        Version++;
     }
 
     /// <summary>
@@ -51,13 +59,18 @@ public sealed class DisplayList
     {
         _commands.RemoveRange(index, count);
         _commands.InsertRange(index, commands);
+        Version++;
     }
 
     /// <summary>
     /// Removes the commands from the given index on, e.g. the ones of a layout to be redone.
     /// </summary>
     /// <param name="index">The position of the first command to remove.</param>
-    public void RemoveFrom(int index) => _commands.RemoveRange(index, _commands.Count - index);
+    public void RemoveFrom(int index)
+    {
+        _commands.RemoveRange(index, _commands.Count - index);
+        Version++;
+    }
 
     /// <summary>
     /// Replaces a command (found by identity, as records compare by value) with another one,
@@ -73,6 +86,7 @@ public sealed class DisplayList
             if (ReferenceEquals(_commands[index], command))
             {
                 _commands[index] = replacement;
+                Version++;
                 return true;
             }
         }
@@ -102,6 +116,7 @@ public sealed class DisplayList
         var moved = _commands.GetRange(startIndex, count);
         _commands.RemoveRange(startIndex, count);
         _commands.AddRange(moved);
+        Version++;
     }
 
     /// <summary>

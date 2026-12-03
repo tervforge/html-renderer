@@ -81,24 +81,18 @@ sealed partial class SkiaRenderBackend : IPixelRenderBackend, ITextMeasurer, IFo
 
         var state = new DrawState(surface);
         var commands = displayList.Commands;
-        var canCull = !commands.Any(static command => command is PushFilterCommand or DrawBackdropFilterCommand);
+        var roots = GetPaintIndex(displayList);
         var saveCount = canvas.Save();
         try
         {
+            if (roots is not null)
+            {
+                DrawNodes(canvas, roots, commands, displayList.Fonts, state, canvas.LocalClipBounds);
+                return;
+            }
+
             foreach (var command in commands)
             {
-                // Use the current local clip so transforms and nested clipping remain effective.
-                // Filter inputs can contribute pixels outside their own bounds.
-                if (canCull && command is FillRectCommand or DrawImageCommand)
-                {
-                    var bounds = command is FillRectCommand fill ? fill.Rect : ((DrawImageCommand)command).Rect;
-                    var rect = new SKRect(bounds.X, bounds.Y, bounds.X + bounds.Width, bounds.Y + bounds.Height);
-                    rect.Inflate(1, 1);
-                    if (canvas.QuickReject(rect))
-                    {
-                        continue;
-                    }
-                }
                 DrawCommand(canvas, command, displayList.Fonts, state);
             }
         }
