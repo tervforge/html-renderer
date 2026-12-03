@@ -522,6 +522,14 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
 
     public RenderedFrame PrepareFrame(int overscan = 0) => PrepareFrame(overscan, viewportOnly: false);
 
+    internal (RenderedFrame Frame, double Height) PrepareFullPageLayout()
+    {
+        PrepareFrame();
+        var layout = _lastFrameLayout!;
+        var height = HtmlRenderer.GetIntrinsicContentHeight(Context.Active!, layout.LayoutMetrics, layout.StyleMaps);
+        return (_lastFrame!, height);
+    }
+
     /// <summary>
     /// Prepares the next frame (see <see cref="PrepareFrame(int)"/>), for <paramref name="viewportOnly"/>
     /// laying out just what the viewport shows (see <see cref="RenderedFrame.IsPartial"/>).
@@ -636,6 +644,40 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
         _pendingRestyles.Clear();
         _metrics = metrics;
         return metrics;
+    }
+
+    /// <summary>
+    /// Gets the display list of the whole page and its height from the layout that answers the
+    /// geometry reads (see <see cref="GetLayoutSnapshot"/>), if that is a layout of the page
+    /// as a whole: a host that read the size of the page gets it without laying it out again.
+    /// </summary>
+    internal (DisplayList DisplayList, double ContentHeight)? TakeFullPageLayout(IDocument document) =>
+        GetLayoutSnapshot(document).TakeFullPage();
+
+    /// <summary>
+    /// Gets the display list of the whole page and its height from the layout that answers the
+    /// geometry reads (see <see cref="TakeFullPageLayout"/>), if it is kept and the changes since
+    /// can be laid out on their own (e.g. blocks appended to the body); else lays out nothing, and
+    /// the next read lays the page out anew.
+    /// </summary>
+    internal (DisplayList DisplayList, double ContentHeight)? TryUpdateFullPageLayout(IDocument document)
+    {
+        if (_metrics is not { } metrics || !ReferenceEquals(_metricsDocument, document) || _metricsObserver is null ||
+            _metricsViewport != (RenderDevice.ViewPortWidth, RenderDevice.ViewPortHeight))
+        {
+            return null;
+        }
+
+        KeepMutations(_metricsObserver.Flush());
+
+        if ((_pendingMutations.Count > 0 || _pendingRestyles.Count > 0) && !metrics.TryUpdate(_pendingMutations, _pendingRestyles))
+        {
+            _metrics = null;
+        }
+
+        _pendingMutations.Clear();
+        _pendingRestyles.Clear();
+        return _metrics?.TakeFullPage();
     }
 
     public RenderedFrame? UpdateFrame()

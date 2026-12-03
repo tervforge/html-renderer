@@ -3,6 +3,7 @@ using AngleSharp.Css;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Threading;
 
 namespace TervForge.HtmlRenderer.Avalonia.Tests;
@@ -74,6 +75,87 @@ public sealed class AvaloniaHeadlessRendererTests
     }
 
     [Fact]
+    public async Task LoadHtml_ResolvesLinksAgainstTheNewAddressWithUnchangedMarkup()
+    {
+        const string html = "<body style='margin:0'><a href='next.html' style='display:block;height:100px'>Open</a></body>";
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var session = HeadlessUnitTestSession.StartNew(typeof(HeadlessTestApplication));
+
+        await session.Dispatch<int>(async () =>
+        {
+            var renderer = new AvaloniaHtmlRenderer { Focusable = true };
+            var window = new Window { Width = 400, Height = 300, Content = new ScrollViewer { Content = renderer } };
+            window.Show();
+            try
+            {
+                HtmlLinkClickedEventArgs? clicked = null;
+                renderer.LinkActivated += (_, args) => clicked = args;
+
+                async Task AssertLinkAsync(string address, string expected)
+                {
+                    clicked = null;
+                    renderer.LoadHtml(html, address);
+                    do
+                    {
+                        await Task.Delay(25, timeout.Token);
+                        var point = renderer.TranslatePoint(new Point(12, 12), window)!.Value;
+                        window.MouseDown(point, MouseButton.Left, default);
+                        window.MouseUp(point, MouseButton.Left, default);
+                    }
+                    while (clicked is null);
+
+                    Assert.Equal("next.html", clicked.Link);
+                    Assert.Equal(expected, clicked.ResolvedLink);
+                }
+
+                await AssertLinkAsync("https://example.test/first/index.html", "https://example.test/first/next.html");
+                await AssertLinkAsync("https://example.test/second/index.html", "https://example.test/second/next.html");
+            }
+            finally
+            {
+                window.Close();
+            }
+            return 0;
+        }, timeout.Token);
+    }
+
+    [Fact]
+    public async Task LoadHtml_InitializerChangesTheDom_WorkerChangesAreInFirstLayout()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var session = HeadlessUnitTestSession.StartNew(typeof(HeadlessTestApplication));
+
+        var result = await session.Dispatch((Func<Task<(bool OnUiThread, double Height)>>)(async () =>
+        {
+            var renderer = new AvaloniaHtmlRenderer();
+            var window = new Window { Width = 400, Height = 300, Content = new ScrollViewer { Content = renderer } };
+            var initialized = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            window.Show();
+            try
+            {
+                renderer.LoadHtml(Page(100), "https://example.test/", (document, _) =>
+                {
+                    document.QuerySelector("div")!.SetAttribute("style", "height: 640px");
+                    initialized.SetResult(Dispatcher.UIThread.CheckAccess());
+                });
+
+                var onUiThread = await initialized.Task.WaitAsync(timeout.Token);
+                while (double.IsNaN(renderer.Height))
+                    await Task.Delay(25, timeout.Token);
+
+                return (onUiThread, renderer.Height);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }), timeout.Token);
+
+        Assert.False(result.OnUiThread);
+        Assert.InRange(result.Height, 639, 641);
+    }
+
+    [Fact]
     public async Task PreparedDocument_UsesTheRequestedViewport_UntilTheHostReplacesIt()
     {
         var device = new DefaultRenderDevice { ViewPortWidth = 800, ViewPortHeight = 400, FontSize = 16 };
@@ -103,6 +185,28 @@ public sealed class AvaloniaHeadlessRendererTests
 
         Assert.InRange(heights.preparedHeight, 599, 601);
         Assert.InRange(heights.Height, 99, 101);
+    }
+
+    [Theory]
+    [InlineData("", true)]
+    // an appended element styles the one before it differently: the page is laid out anew
+    [InlineData("div:last-child { color: red }", false)]
+    public async Task PreparedDocument_PreparesAppendedBlocksOnTheirOwn(string css, bool isUpdated)
+    {
+        var device = new DefaultRenderDevice { ViewPortWidth = 400, ViewPortHeight = 300, FontSize = 16 };
+        using var context = BrowsingContext.New(Configuration.Default.WithCss().WithRenderDevice(device));
+        var document = await context.OpenAsync(request => request.Content(
+            $"<style>body{{margin:0}} div{{height:100px}} {css}</style><div>one</div>"));
+        context.GetDomHarness().IsTextSelectionEnabled = true;
+        _ = document.DocumentElement!.GetScrollWidth();
+        Assert.NotNull(HtmlControl.PrepareDocument(document, device));
+
+        document.Body!.AppendChild(document.CreateElement("div")).TextContent = "two";
+        var updated = HtmlControl.TryPrepareUpdatedDocument(document, device);
+
+        Assert.Equal(isUpdated, updated is not null);
+        // else laid out anew when the page is read
+        Assert.Equal(200, document.Body.GetBoundingClientRect().Height);
     }
 
     private static string Page(int height) =>

@@ -207,9 +207,14 @@ public sealed partial class HtmlRenderer
     /// </summary>
     private static void RecordPaintLayer(PaintOrder paintOrder, IEnumerable<IRenderNode> children, DisplayList displayList)
     {
-        if (s_layoutCapture.Value is not { Layers: { } layers } || displayList.Commands.Count == 0)
+        if (s_layoutCapture.Value is not { Layers: { } layers } capture || displayList.Commands.Count == 0)
         {
             return;
+        }
+
+        if (children.OfType<ElementRenderNode>().FirstOrDefault() is { Parent: ElementRenderNode { Ref: var container } } && container == container.Owner?.Body)
+        {
+            capture.BodyFlow = new PaintLayer(paintOrder.Applied, displayList.Commands[^1]);
         }
 
         PaintLayer? layer = null;

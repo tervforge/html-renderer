@@ -7,7 +7,6 @@ using TervForge.HtmlRenderer.Rendering;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
-using Avalonia.Threading;
 using TervForge.HtmlRenderer.Skia;
 
 namespace TervForge.HtmlRenderer.Avalonia;
@@ -42,6 +41,7 @@ public sealed partial class AvaloniaHtmlRenderer : Control
     }
 
     private sealed record PreparedLayout(DisplayList List, double Height, DefaultRenderDevice? SelectionDevice);
+    private sealed record PageLayout(IDomHarness? Interaction, DisplayList List, double Height, HitTestMap? HitTestMap = null);
     private static readonly ConditionalWeakTable<HtmlDocument, PreparedLayout> PreparedLayouts = new();
 
     internal static HtmlDocument PrepareDocument(IDocument document, DefaultRenderDevice device)
@@ -50,10 +50,31 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         ArgumentNullException.ThrowIfNull(device);
         AvaloniaRendererComposition.EnsureConfigured();
         var interaction = ConfigureInteractionDevice(document, device);
-        var (list, height) = new TervForge.HtmlRenderer.HtmlRenderer().BuildFullPageLayoutWithoutSelection(document, device);
+        // the layout that measured the page (e.g. its scroll width) on the document's own device, if nothing changed since
+        var measured = interaction is InteractiveHtmlRendererState state && ReferenceEquals(document.Context.GetService<IRenderDevice>(), device)
+            ? state.TakeFullPageLayout(document)
+            : null;
+        var (list, height) = measured ?? new TervForge.HtmlRenderer.HtmlRenderer().BuildFullPageLayoutWithoutSelection(document, device);
         var prepared = HtmlDocument.FromAngleSharp(document);
         var selectionDevice = interaction is { IsTextSelectionEnabled: false } ? device : null;
         PreparedLayouts.Add(prepared, new PreparedLayout(list, height, selectionDevice));
+        return prepared;
+    }
+
+    internal static HtmlDocument? TryPrepareUpdatedDocument(IDocument document, DefaultRenderDevice device)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(device);
+
+        if (!ReferenceEquals(document.Context.GetService<IRenderDevice>(), device) ||
+            ConfigureInteractionDevice(document, device) is not InteractiveHtmlRendererState state ||
+            state.TryUpdateFullPageLayout(document) is not var (list, height))
+        {
+            return null;
+        }
+
+        var prepared = HtmlDocument.FromAngleSharp(document);
+        PreparedLayouts.Add(prepared, new PreparedLayout(list, height, state.IsTextSelectionEnabled ? null : device));
         return prepared;
     }
 
@@ -65,9 +86,8 @@ public sealed partial class AvaloniaHtmlRenderer : Control
     // instead of laying the page out again (see RepaintSelection)
     private DisplayList? _layoutList;
 
-    // a parse is running for the current HTML; one that finishes after the HTML changed is dropped
-    private bool _parsing;
-    private int _parseVersion;
+    private CancellationTokenSource? _parseCancellation;
+    private (string Html, string BaseUri, Action<IDocument, CancellationToken> Initialize)? _documentInitialization;
 
     // the document of HTML that was replaced: its frame is shown until the new one is ready, and
     // disposing its context clears it, so it is disposed only once the frame no longer shows it
@@ -80,6 +100,7 @@ public sealed partial class AvaloniaHtmlRenderer : Control
 
     protected override void OnDetachedFromVisualTree(global::Avalonia.VisualTreeAttachmentEventArgs e)
     {
+        CancelParse();
         _displayList = null;
         _layoutList = null;
         base.OnDetachedFromVisualTree(e);
@@ -112,19 +133,46 @@ public sealed partial class AvaloniaHtmlRenderer : Control
     /// <summary>Base URI used to resolve relative images, stylesheets and other document resources.</summary>
     public string? BaseUri { get; set; }
 
+    /// <summary>Loads HTML at the supplied address, reloading resources even when the markup is unchanged.</summary>
+    public void LoadHtml(string html, string baseUri) => LoadHtml(html, baseUri, null);
+
+    /// <summary>Loads HTML and optionally initializes the DOM on the worker before its first layout.</summary>
+    public void LoadHtml(string html, string baseUri, Action<IDocument, CancellationToken>? initializeDocument)
+    {
+        _documentInitialization = initializeDocument is null ? null : (html, baseUri, initializeDocument);
+        BaseUri = baseUri;
+        if (Html == html)
+            InvalidateDocument();
+        else
+            Html = html;
+    }
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
 
+        if (change.Property == HtmlProperty && _documentInitialization is { } initialization && initialization.Html != Html)
+            _documentInitialization = null;
+
         if (change.Property == HtmlProperty || change.Property == BaseStylesheetProperty || change.Property == DocumentProperty)
-        {
-            _interaction?.EndTextSelection();
-            _interaction = null;
-            _parseVersion++;
-            _parsing = false;
-            RetireParsedDocument();
-            RenderHtml(Html);
-        }
+            InvalidateDocument();
+    }
+
+    private void InvalidateDocument()
+    {
+        _interaction?.EndTextSelection();
+        _interaction = null;
+        _hitTestMap = null;
+        CancelParse();
+        RetireParsedDocument();
+        RenderHtml(Html);
+    }
+
+    private void CancelParse()
+    {
+        var previous = _parseCancellation;
+        _parseCancellation = null;
+        previous?.Cancel();
     }
 
     public override void Render(DrawingContext context)
@@ -174,7 +222,7 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         if (document is null)
         {
             // The page shown before, if any, stays until the new one has been parsed.
-            if (!_parsing)
+            if (_parseCancellation is null)
             {
                 _ = ParseAndRenderAsync(source!, device);
             }
@@ -182,10 +230,28 @@ public sealed partial class AvaloniaHtmlRenderer : Control
             return;
         }
 
-        _interaction = ConfigureInteractionDevice(document, device);
-        var renderer = new TervForge.HtmlRenderer.HtmlRenderer();
-        var (layoutList, contentHeight) = renderer.BuildFullPageLayoutWithoutSelection(document, device);
-        ApplyLayout(document, layoutList, contentHeight);
+        ApplyPageLayout(document, BuildPageLayout(document, device));
+    }
+
+    private static PageLayout BuildPageLayout(IDocument document, DefaultRenderDevice device)
+    {
+        var interaction = ConfigureInteractionDevice(document, device);
+        if (interaction is InteractiveHtmlRendererState state && ReferenceEquals(document, document.Context.Active))
+        {
+            var (frame, height) = state.PrepareFullPageLayout();
+            return new PageLayout(state, frame.DisplayList, height, frame.HitTestMap);
+        }
+
+        var (list, contentHeight) = new TervForge.HtmlRenderer.HtmlRenderer()
+            .BuildFullPageLayoutWithoutSelection(document, device);
+        return new PageLayout(interaction, list, contentHeight);
+    }
+
+    private void ApplyPageLayout(IDocument document, PageLayout layout)
+    {
+        _interaction = layout.Interaction;
+        _hitTestMap = layout.HitTestMap;
+        ApplyLayout(document, layout.List, layout.Height);
     }
 
     private static IDomHarness? ConfigureInteractionDevice(IDocument document, DefaultRenderDevice device)
@@ -212,59 +278,68 @@ public sealed partial class AvaloniaHtmlRenderer : Control
     }
 
     /// <summary>
-    /// Parses the HTML and loads what it refers to off the UI thread, then renders it. Parsing on
-    /// the UI thread would freeze the application while images, style sheets and fonts download.
+    /// Parses HTML and builds its first layout off the UI thread, then applies the finished frame.
     /// </summary>
     private async Task ParseAndRenderAsync(string source, DefaultRenderDevice device)
     {
-        _parsing = true;
-        var version = _parseVersion;
+        using var parse = new CancellationTokenSource();
+        _parseCancellation = parse;
         // styled properties are read on the UI thread, before the work moves off it
         var baseUri = BaseUri;
         var baseStylesheet = GetValue(BaseStylesheetProperty);
+        var initializeDocument = _documentInitialization is { } initialization && initialization.BaseUri == baseUri
+            ? initialization.Initialize : null;
         IDocument? document = null;
+        PageLayout? layout = null;
 
         try
         {
-            document = await Task.Run(async () =>
+            document = await Task.Run(() =>
+                ParseDocumentAsync(source, baseUri, baseStylesheet, device, initializeDocument, parse.Token));
+
+            while (_parseCancellation == parse)
             {
-                var parsed = await ParseDocumentAsync(source, baseUri, baseStylesheet, device).ConfigureAwait(false);
-
-                // Background images and @font-face fonts are fetched while the page is laid out,
-                // and kept per document. Laying it out once here fetches them off the UI thread,
-                // so the layouts on the UI thread find them loaded. A page this layout fails on
-                // fails the same way on the UI thread, where the error is reported as before.
-                try
+                layout = await Task.Run(() =>
                 {
-                    new TervForge.HtmlRenderer.HtmlRenderer().BuildFullPageLayoutWithoutSelection(parsed, device);
-                }
-                catch (Exception)
-                {
-                }
+                    parse.Token.ThrowIfCancellationRequested();
+                    return BuildPageLayout(document, device);
+                });
 
-                return parsed;
-            });
+                var width = Math.Max(1, (int)Math.Round(Bounds.Width));
+                if (width == device.ViewPortWidth)
+                    break;
+
+                device = new DefaultRenderDevice
+                {
+                    ViewPortWidth = width,
+                    ViewPortHeight = Math.Max(1, (int)Math.Round(Bounds.Height)),
+                    FontSize = device.FontSize,
+                };
+            }
+        }
+        catch (OperationCanceledException) when (parse.IsCancellationRequested)
+        {
         }
         catch (Exception exception)
         {
             // An exception here has no caller to go to; it must not end up unobserved either.
             // The control is emptied, as for HTML that renders nothing.
             System.Diagnostics.Trace.TraceError($"TervForge.HtmlRenderer: the HTML could not be loaded: {exception}");
+            layout = null;
         }
 
-        if (version != _parseVersion)
+        if (_parseCancellation != parse)
         {
             // the HTML changed while this one was loading
             document?.Context.Dispose();
             return;
         }
 
-        _parsing = false;
-        _parsedDocument = document;
-
-        if (document is null)
+        _parseCancellation = null;
+        if (document is null || layout is null)
         {
             // the page of the HTML before must not stay as if it were this one's
+            document?.Context.Dispose();
             _displayList = null;
             _layoutList = null;
             DisposeRetiredDocument();
@@ -272,13 +347,14 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         }
         else
         {
-            // posted rather than called: this method's task is not observed, so an exception
-            // thrown here would vanish, while the dispatcher reports it like any other layout error
-            Dispatcher.UIThread.Post(() => RenderHtml(Html));
+            _parsedDocument = document;
+            ApplyPageLayout(document, layout);
         }
     }
 
-    private static async Task<IDocument> ParseDocumentAsync(string source, string? baseUri, string? baseStylesheet, DefaultRenderDevice device)
+    private static async Task<IDocument> ParseDocumentAsync(
+        string source, string? baseUri, string? baseStylesheet, DefaultRenderDevice device,
+        Action<IDocument, CancellationToken>? initializeDocument, CancellationToken cancellationToken)
     {
         var configuration = Configuration.Default
             .WithCss()
@@ -297,7 +373,7 @@ public sealed partial class AvaloniaHtmlRenderer : Control
                 }
 
                 request.Content(source);
-            }).ConfigureAwait(false);
+            }, cancellationToken).ConfigureAwait(false);
 
             if (baseStylesheet is { Length: > 0 } css &&
                 document.QuerySelector("head") is { } head)
@@ -307,7 +383,9 @@ public sealed partial class AvaloniaHtmlRenderer : Control
                 head.InsertBefore(style, head.FirstChild);
             }
 
-            await document.WaitForReadyAsync().ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            initializeDocument?.Invoke(document, cancellationToken);
+            await document.WaitForReadyAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
             return document;
         }
         catch

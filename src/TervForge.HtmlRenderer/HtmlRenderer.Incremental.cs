@@ -199,6 +199,12 @@ public sealed partial class HtmlRenderer
     /// </summary>
     private sealed record FlowResult(float CursorY, float PreviousBlockMarginBottom, bool SuppressNextBlockTopMargin, bool TextIndentConsumed, bool LeftNoFloats);
 
+    /// <summary>
+    /// The canvas background as painted: from the page's top, at least <paramref name="MinHeight"/>
+    /// tall, else down to where the content ended (<paramref name="ContentBottom"/>).
+    /// </summary>
+    private sealed record CanvasPaint(Dictionary<string, string> StyleMap, BoxStyle Box, float Width, float MinHeight, float ContentBottom, float ScrollOffsetY, RenderCommand[] Commands);
+
     /// <summary>A child of a flow painted after its in-flow content (positioned or z-indexed).</summary>
     private sealed record RaisedChild(IElement Element, int ZIndex, RenderCommand First, int Count);
 
@@ -411,7 +417,7 @@ public sealed partial class HtmlRenderer
         /// Gets if all that changed since the frame is painted again only (see TryRepaint), which
         /// leaves the boxes and what can be hit where they are.
         /// </summary>
-        public bool IsRepaintOnly => _relayouts.Count == 0 && !_repaintsChangeHitTesting && _rendered.Count == 0;
+        public bool IsRepaintOnly => _relayouts.Count == 0 && _appended.Count == 0 && !_repaintsChangeHitTesting && _rendered.Count == 0;
 
         // the elements whose own text is painted again in a new style (see TryRepaint), with their new
         // style map and if their text has no decorations of an ancestor's (which may change as well)
@@ -419,9 +425,29 @@ public sealed partial class HtmlRenderer
         private SiblingSelectors? _siblingSelectors;
         // the elements each compound with `:has()` matched as laid out (null if it cannot be matched)
         private readonly List<(string Compound, HashSet<IElement>? Matches)> _relationalMatches;
+        // the page as this layout painted it, until something changes it other than children
+        // appended to the body (see TakeFullPage and TryAppend)
+        private (DisplayList List, Dictionary<IElement, ElementLayoutMetrics> Captured)? _fullPage;
+        // its height, once asked for, which appended children only add to
+        private double? _fullPageHeight;
+        // where the flow of the body ends, and how the canvas background was painted (see TryAppend)
+        private PaintLayer? _bodyFlow;
+        private CanvasPaint? _canvas;
+        // the commands of the children appended to the body since the frame (see TryPatch)
+        private readonly List<RenderCommand> _appended = [];
+
+        /// <summary>
+        /// Gets the display list of the whole page and its height, as laid out to read geometry
+        /// (unscrolled, without a selection), if nothing but children appended to the body changed
+        /// since: preparing the page to show right after reading its size then needs no second layout.
+        /// </summary>
+        public (DisplayList DisplayList, double ContentHeight)? TakeFullPage() =>
+            _fullPage is var (list, captured) ? (list, _fullPageHeight ??= GetIntrinsicContentHeight(_document, captured, _context.StyleMapCache)) : null;
 
         private LayoutSnapshot(IDocument document, IRenderDevice renderDevice, LayoutContext context, LayoutPass pass, LayoutCapture capture, IReadOnlyDictionary<IElement, ElementLayoutMetrics> metrics, float layoutScrollY, bool isFrameLayout)
         {
+            // the elements change from now on, and their maps are created anew
+            context.StyleSharing?.Stop();
             _pass = pass;
             _isFrameLayout = isFrameLayout;
             _document = document;
@@ -434,6 +460,8 @@ public sealed partial class HtmlRenderer
             _ranges = capture.Ranges!;
             _layers = capture.Layers!;
             _layoutScrollY = layoutScrollY;
+            _bodyFlow = capture.BodyFlow;
+            _canvas = capture.Canvas;
             _metrics = new Dictionary<IElement, ElementLayoutMetrics>(metrics, ReferenceEqualityComparer.Instance);
             _pageMetrics = layoutScrollY == 0f ? _metrics : new Dictionary<IElement, ElementLayoutMetrics>(_metrics.Count, ReferenceEqualityComparer.Instance);
             // a partial layout is never updated (see TryUpdate), which compares them
@@ -457,7 +485,7 @@ public sealed partial class HtmlRenderer
         /// Gets if this is a frame's layout that still looks the same: all boxes laid out again
         /// since were not rendered in the frame and are not now.
         /// </summary>
-        public bool IsUnchangedSinceFrame => _isFrameLayout && _repaints.Count == 0 && _recolors.Count == 0 && _rendered.Values.All(rendered => !rendered.Before && !rendered.Now);
+        public bool IsUnchangedSinceFrame => _isFrameLayout && _appended.Count == 0 && _repaints.Count == 0 && _recolors.Count == 0 && _rendered.Values.All(rendered => !rendered.Before && !rendered.Now);
 
         /// <summary>Gets if this is a frame's layout (see <see cref="TryPatch"/>).</summary>
         public bool IsFrameLayout => _isFrameLayout;
@@ -478,6 +506,16 @@ public sealed partial class HtmlRenderer
             if (!_isFrameLayout)
             {
                 return false;
+            }
+
+            if (_appended.Count > 0)
+            {
+                if (!TryInsertAppended(displayList, _appended))
+                {
+                    return false;
+                }
+
+                _appended.Clear();
             }
 
             for (var index = 0; index < _relayouts.Count; index++)
@@ -977,9 +1015,18 @@ public sealed partial class HtmlRenderer
             {
                 displayList = BuildDisplayList(document, viewport, context, renderDevice, scrollOffsetY, measureFullExtent: !viewportOnly, surfaceExtraHeight: surfaceExtraHeight, pass: pass);
                 var hitTestingStart = RenderMetricsRecorder.Now;
-                var metrics = AddHitTestLayers(capture.Snapshot(), context);
+                var captured = capture.Snapshot();
+                var metrics = AddHitTestLayers(captured, context);
                 pass.Metrics.HitTesting += RenderMetricsRecorder.Since(hitTestingStart);
-                return new LayoutSnapshot(document, renderDevice, context, pass, capture, metrics, scrollOffsetY, isFrame);
+                var snapshot = new LayoutSnapshot(document, renderDevice, context, pass, capture, metrics, scrollOffsetY, isFrame);
+
+                if (!isFrame && !viewportOnly && scrollOffsetY == 0f && surfaceExtraHeight == 0)
+                {
+                    // the boxes laid out, kept once: those of anonymous table boxes are not needed for the height
+                    snapshot._fullPage = (displayList, snapshot._metrics);
+                }
+
+                return snapshot;
             }
             finally
             {
@@ -1060,10 +1107,18 @@ public sealed partial class HtmlRenderer
             // how many elements are not worth a full layout, whatever the size of the document
             const int MinElementsLaidOutAnyway = 200;
 
+            var fullPage = _fullPage;
+            _fullPage = null;
+
             // what is below the viewport was never laid out
             if (IsPartial || _document.DefaultView is not { } window)
             {
                 return false;
+            }
+
+            if (restyled is not { Count: > 0 } && TryAppend(window, records, fullPage))
+            {
+                return true;
             }
 
             var roots = new List<IElement>();
@@ -1179,6 +1234,327 @@ public sealed partial class HtmlRenderer
             finally
             {
                 s_layoutPass.Value = previousPass;
+            }
+
+            return true;
+        }
+
+        // the structural pseudo-classes that look at the siblings after an element
+        private static readonly string[] s_followingSiblingPseudoClasses =
+            [":last-child", ":only-child", ":nth-last-child", ":last-of-type", ":only-of-type", ":nth-last-of-type"];
+
+        // if a rule styles an element by the siblings after it, which an appended one changes
+        private bool? _refersToFollowingSiblings;
+
+        private static bool RefersToFollowingSiblings(IEnumerable<ICssRule> rules) => rules.Any(rule => rule switch
+        {
+            ICssStyleRule style => s_followingSiblingPseudoClasses.Any(pseudoClass => style.SelectorText?.Contains(pseudoClass, StringComparison.OrdinalIgnoreCase) == true) ||
+                RefersToFollowingSiblings(style.Rules),
+            ICssGroupingRule group => RefersToFollowingSiblings(group.Rules),
+            ICssImportRule { Sheet: { } sheet } => RefersToFollowingSiblings(sheet.Rules),
+            _ => false,
+        });
+
+        /// <summary>
+        /// Lays out blocks appended to the end of the body on their own, from where the flow of the
+        /// body ended (a log or the output of a script grows that way): the boxes before them stay,
+        /// and the body, the root element and the canvas grow by what they add. Only for blocks of
+        /// an ordinary flow, in a body (and root) whose height and paint follow its content.
+        /// </summary>
+        /// <param name="fullPage">The display list of the whole page to add their commands to, if one is kept.</param>
+        private bool TryAppend(IWindow window, IReadOnlyList<IMutationRecord> records, (DisplayList List, Dictionary<IElement, ElementLayoutMetrics> Captured)? fullPage)
+        {
+            var body = _document.Body;
+            var root = _document.DocumentElement;
+
+            if (records.Count == 0 || body is null || root is null || _bodyFlow is null ||
+                !_containers.TryGetValue(body, out var container) || !container.IsFlow || !_metrics.TryGetValue(body, out var bodyBox) ||
+                container.TextStyle.WritingMode != WritingModeKind.HorizontalTb || container.TextStyle.FlowMode != WritingModeKind.HorizontalTb ||
+                !_metrics.TryGetValue(root, out var rootBox) || rootBox.OwnBox is not { } rootOwnBox || _stickies.Count > 0 ||
+                !_context.StyleMapCache.TryGetValue(body, out var bodyStyle) || !_context.StyleMapCache.TryGetValue(root, out var rootStyle) ||
+                !FollowsContent(bodyStyle) || !FollowsContent(rootStyle) || !KeepsRelationalMatches(body) ||
+                (_refersToFollowingSiblings ??= RefersToFollowingSiblings(_document.StyleSheets.OfType<ICssStyleSheet>().SelectMany(sheet => sheet.Rules))))
+            {
+                return false;
+            }
+
+            var added = new HashSet<INode>(ReferenceEqualityComparer.Instance);
+
+            foreach (var record in records)
+            {
+                if (ChangesStyleSheets(record) || (record.Target == body && record.Type != "childList"))
+                {
+                    return false;
+                }
+
+                if (record.Type == "childList" && record.Target == body)
+                {
+                    if (record.Removed.Length > 0)
+                    {
+                        return false;
+                    }
+
+                    foreach (var node in record.Added)
+                    {
+                        added.Add(node);
+                    }
+                }
+            }
+
+            // what changed inside the appended children since is laid out with them
+            foreach (var record in records)
+            {
+                if (record.Target != body && !record.Target.GetAncestors().Prepend(record.Target).Any(added.Contains))
+                {
+                    return false;
+                }
+            }
+
+            // the children after the last one that was there, all of them added; blocks or white space
+            var children = body.ChildNodes;
+            var first = children.Length;
+
+            while (first > 0 && added.Contains(children[first - 1]!))
+            {
+                first--;
+            }
+
+            if (added.Count != children.Length - first || first == 0)
+            {
+                return false;
+            }
+
+            var appended = new List<IElement>();
+
+            for (var index = first; index < children.Length; index++)
+            {
+                switch (children[index])
+                {
+                    case IElement element:
+                        appended.Add(element);
+                        break;
+                    case IText text when string.IsNullOrWhiteSpace(text.Data):
+                    case IComment:
+                        break;
+                    default:
+                        return false;
+                }
+            }
+
+            // where the flow ended: after the last block, with nothing but blocks and white space before the appended ones
+            FlowResult? end = null;
+
+            for (var index = first - 1; index >= 0 && end is null; index--)
+            {
+                switch (children[index])
+                {
+                    case IElement element when _entries.TryGetValue(element, out var entry) && entry.IsInFlow && entry.Result is { LeftNoFloats: true } result:
+                        end = result;
+                        break;
+                    case IElement element when !_metrics.ContainsKey(element):
+                        break;
+                    case IText text when string.IsNullOrWhiteSpace(text.Data):
+                    case IComment:
+                        break;
+                    default:
+                        return false;
+                }
+            }
+
+            if (end is null)
+            {
+                return false;
+            }
+
+            var cursorY = end.CursorY;
+            var previousBlockMarginBottom = end.PreviousBlockMarginBottom;
+            var suppressNextBlockTopMargin = end.SuppressNextBlockTopMargin;
+            var floats = new FloatArea();
+            var capture = new LayoutCapture { Entries = _entries, Containers = _containers, Links = _links, Stickies = _stickies, Ranges = _ranges, Layers = _layers };
+            var displayList = new DisplayList { Fonts = _context.Fonts };
+            var passBefore = s_layoutPass.Value;
+            var captureBefore = s_layoutCapture.Value;
+            s_layoutPass.Value = _pass;
+
+            try
+            {
+                foreach (var element in appended)
+                {
+                    PrepareElementsForRendering(element.DescendantsAndSelf<IElement>());
+                    var node = _context.GetStyleCollection(element) is { } styleCollection ? window.RenderPartial(element, container.Node, styleCollection) : window.Render(element, container.Node, _renderDevice);
+                    BuildAnonymousTableBoxes(node);
+                    CollectSpecifiedStyles(node, _context);
+                    ResolveWritingModeSystems(node, WritingModeKind.HorizontalTb, _context);
+                    ProcessCounters(node, _context);
+
+                    if (!GeneratesBoxes(node))
+                    {
+                        continue;
+                    }
+
+                    // a block of the flow, painted in it (not raised to the end, see PaintOrder)
+                    var styleMap = GetOrCreateStyleMap(_context, element, node.ComputedStyle);
+
+                    if (IsOutOfFlowPositioned(styleMap) || IsFloated(styleMap) || IsStickyPositioned(styleMap) || HasExplicitZIndex(styleMap) ||
+                        ClassifyFlowChild(node, _context) != FlowChildKind.Block || ReachesOutOfItsSubtree(node))
+                    {
+                        return false;
+                    }
+
+                    var textIndentConsumed = false;
+                    s_layoutCapture.Value = capture;
+
+                    try
+                    {
+                        LayoutNode(node, container.ContentX, container.ContentY, container.ContentWidth, ref cursorY, ref previousBlockMarginBottom, ref suppressNextBlockTopMargin,
+                            floats, ref textIndentConsumed, container.TextStyle, _context, displayList, container.MaxY, containingHeight: container.ContentHeight,
+                            positionedContainingX: container.PositionedContainingX, positionedContainingY: container.PositionedContainingY,
+                            positionedContainingWidth: container.PositionedContainingWidth, positionedContainingHeight: container.PositionedContainingHeight);
+                    }
+                    finally
+                    {
+                        s_layoutCapture.Value = captureBefore;
+                    }
+
+                    if (floats.HasFloatsBelow(cursorY) || previousBlockMarginBottom < 0f)
+                    {
+                        return false;
+                    }
+
+                    UpdateRelationalMatches(element);
+                }
+            }
+            finally
+            {
+                s_layoutPass.Value = passBefore;
+            }
+
+            // the body ends after its last block, with its bottom margin if it does not collapse
+            // through the body; the root, which contains it, ends after the body's own margin then
+            var collapsesThrough = bodyBox.BorderBottom <= 0f && bodyBox.PaddingBottom <= 0f &&
+                !EstablishesBlockFormattingContext(bodyStyle, false, false, false, false);
+            var bodyMarginBottom = ParseLength(bodyStyle, "margin-bottom", container.ContentWidth, 0f, allowAuto: false);
+            var bodyGrowth = cursorY - end.CursorY + (collapsesThrough ? 0f : previousBlockMarginBottom - end.PreviousBlockMarginBottom);
+            var rootGrowth = bodyGrowth + (collapsesThrough
+                ? CollapseMargins(bodyMarginBottom, previousBlockMarginBottom) - CollapseMargins(bodyMarginBottom, end.PreviousBlockMarginBottom)
+                : 0f);
+
+            var laidOut = AddHitTestLayers(capture.Snapshot(), _context);
+
+            // a box reaching past the viewport makes the page wider (its scroll width), which is laid out anew
+            if (laidOut.Any(pair => !pair.Value.IsViewportAnchored && pair.Value.BorderBoxX + pair.Value.BorderBoxWidth > _context.Width &&
+                !HitTestMap.IsClipped(pair.Key, laidOut, _context.StyleMapCache)))
+            {
+                return false;
+            }
+
+            foreach (var (element, metrics) in laidOut)
+            {
+                _metrics[element] = metrics;
+                _pageMetrics[element] = ToPage(metrics);
+                fullPage?.Captured[element] = metrics;
+            }
+
+            Grow(body, bodyBox with { BorderBoxHeight = bodyBox.BorderBoxHeight + bodyGrowth });
+            Grow(root, rootBox with { OwnBox = rootOwnBox with { Height = rootOwnBox.Height + rootGrowth } });
+
+            void Grow(IElement element, ElementLayoutMetrics metrics)
+            {
+                _metrics[element] = metrics;
+                _pageMetrics[element] = ToPage(metrics);
+
+                if (fullPage?.Captured.TryGetValue(element, out var captured) == true)
+                {
+                    fullPage.Value.Captured[element] = element == root ? captured with { OwnBox = metrics.OwnBox } : captured with { BorderBoxHeight = metrics.BorderBoxHeight };
+                }
+            }
+
+            _canvas = _canvas is { } canvas ? canvas with { ContentBottom = canvas.ContentBottom + rootGrowth } : null;
+
+            if (fullPage is var (list, capturedMetrics))
+            {
+                var patched = new DisplayList { Fonts = list.Fonts };
+                patched.InsertRange(0, list.Commands);
+
+                if (!TryInsertAppended(patched, displayList.Commands))
+                {
+                    return false;
+                }
+
+                _fullPage = (patched, capturedMetrics);
+                _fullPageHeight = _fullPageHeight is { } height
+                    ? Math.Max(height, GetIntrinsicContentHeight(_document, capturedMetrics, _context.StyleMapCache, laidOut.Keys.Append(body).Where(capturedMetrics.ContainsKey)))
+                    : null;
+            }
+            else if (_isFrameLayout)
+            {
+                _appended.AddRange(displayList.Commands);
+            }
+
+            return true;
+
+            // a height (and the paint of the box) that is only what its content makes it
+            static bool FollowsContent(Dictionary<string, string> styleMap) =>
+                IsAuto(styleMap, "height") && IsAuto(styleMap, "min-height") && IsNone(styleMap.GetValueOrDefault("max-height")) &&
+                !IsFlowContainerOtherThanBlock(styleMap) && !ShouldClipOverflow(styleMap) && !IsOutOfFlowPositioned(styleMap) && !IsFloated(styleMap) &&
+                IsNone(styleMap.GetValueOrDefault("background-image")) && IsNone(styleMap.GetValueOrDefault("box-shadow")) &&
+                IsNone(styleMap.GetValueOrDefault("border-bottom-style")) && IsNone(styleMap.GetValueOrDefault("border-left-style")) &&
+                IsNone(styleMap.GetValueOrDefault("border-right-style")) && IsNone(styleMap.GetValueOrDefault("outline-style")) &&
+                IsNone(styleMap.GetValueOrDefault("transform")) && IsNone(styleMap.GetValueOrDefault("filter")) &&
+                (styleMap.GetValueOrDefault("columns") ?? "auto").Trim() is "auto" or "auto auto" && (styleMap.GetValueOrDefault("column-count") ?? "auto").Trim() == "auto";
+
+            static bool IsAuto(Dictionary<string, string> styleMap, string name) =>
+                styleMap.GetValueOrDefault(name)?.Trim() is null or "" or "auto" or "0" or "0px";
+
+            static bool IsNone(string? value) => value?.Trim() is null or "" or "none";
+
+            static bool IsFlowContainerOtherThanBlock(Dictionary<string, string> styleMap) =>
+                styleMap.GetValueOrDefault("display")?.Trim() is { } display && display is not ("block" or "flow-root" or "list-item");
+        }
+
+        /// <summary>
+        /// Inserts the commands of children appended to the body where its flow ends (before the
+        /// children it raised to the end, see <see cref="PaintOrder"/>), and paints the canvas
+        /// background down to where the content ends now.
+        /// </summary>
+        private bool TryInsertAppended(DisplayList displayList, IReadOnlyList<RenderCommand> commands)
+        {
+            var flow = _bodyFlow!;
+            var position = flow.Raised.FirstOrDefault() is { } raised ? IndexOf(displayList, raised.First) : IndexOf(displayList, flow.End) is >= 0 and var last ? last + 1 : -1;
+
+            if (position < 0)
+            {
+                return false;
+            }
+
+            if (commands.Count > 0)
+            {
+                displayList.InsertRange(position, commands);
+
+                if (flow.Raised.Count == 0)
+                {
+                    _bodyFlow = flow with { End = commands[^1] };
+                }
+            }
+
+            if (_canvas is { } canvas)
+            {
+                var start = canvas.Commands.Length > 0 ? IndexOf(displayList, canvas.Commands[0]) : 0;
+
+                if (start < 0)
+                {
+                    return false;
+                }
+
+                var buffer = new DisplayList();
+                PaintBoxBackground(buffer, canvas.StyleMap, canvas.Box, 0f, -canvas.ScrollOffsetY, canvas.Width, Math.Max(canvas.MinHeight, canvas.ContentBottom), default, default);
+
+                if (canvas.Commands.Length > 0)
+                {
+                    displayList.ReplaceRange(start, canvas.Commands.Length, buffer.Commands);
+                }
+
+                _canvas = canvas with { Commands = [.. buffer.Commands] };
             }
 
             return true;

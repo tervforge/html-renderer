@@ -641,14 +641,6 @@ public sealed partial class HtmlRenderer
             foreach (var entry in _entries)
             {
                 var fragment = entry.Fragment;
-
-                if (fragment.Segments.All(segment => !GetTextOrder().ContainsKey(segment.Node)) ||
-                    (scope is not null && !fragment.Segments.Any(segment => IsInside(segment.Node, scope))) ||
-                    GetUserSelect(fragment.Segments[0].Node.ParentElement) == "none")
-                {
-                    continue;
-                }
-
                 var pointY = entry.IsAnchored ? y : y + scrollDelta;
                 var (localX, localY) = Map(entry.Inverse, x, pointY);
                 var distanceY = localY < fragment.Top ? fragment.Top - localY : localY > fragment.Top + fragment.Height ? localY - fragment.Top - fragment.Height : 0f;
@@ -661,12 +653,17 @@ public sealed partial class HtmlRenderer
                 var distanceX = localX < fragment.X ? fragment.X - localX : localX > fragment.X + fragment.Width ? localX - fragment.X - fragment.Width : 0f;
 
                 // what paints later is on top, among what contains the point
-                if (distanceY < bestDistanceY || distanceX <= bestDistanceX)
+                if ((distanceY == bestDistanceY && distanceX > bestDistanceX) ||
+                    fragment.Segments.All(segment => !GetTextOrder().ContainsKey(segment.Node)) ||
+                    (scope is not null && !fragment.Segments.Any(segment => IsInside(segment.Node, scope))) ||
+                    GetUserSelect(fragment.Segments[0].Node.ParentElement) == "none")
                 {
-                    best = fragment;
-                    bestX = localX;
-                    (bestDistanceY, bestDistanceX) = (distanceY, distanceX);
+                    continue;
                 }
+
+                best = fragment;
+                bestX = localX;
+                (bestDistanceY, bestDistanceX) = (distanceY, distanceX);
             }
 
             if (best is null)

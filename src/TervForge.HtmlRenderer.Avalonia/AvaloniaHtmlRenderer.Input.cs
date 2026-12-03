@@ -1,8 +1,10 @@
 using AngleSharp.Dom;
+using AngleSharp.Html.Dom;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
+using TervForge.HtmlRenderer.Rendering;
 
 namespace TervForge.HtmlRenderer.Avalonia;
 
@@ -10,10 +12,12 @@ public sealed partial class AvaloniaHtmlRenderer
 {
     private IDocument? _parsedDocument;
     private IDomHarness? _interaction;
+    private HitTestMap? _hitTestMap;
     private Point? _pressedAt;
     private bool _dragged;
 
-    internal event EventHandler<HtmlLinkClickedEventArgs>? LinkActivated;
+    /// <summary>Occurs when the user activates a link in the document.</summary>
+    public event EventHandler<HtmlLinkClickedEventArgs>? LinkActivated;
     internal string SelectedText => _interaction?.SelectedText ?? string.Empty;
 
     internal void SelectAll()
@@ -46,8 +50,7 @@ public sealed partial class AvaloniaHtmlRenderer
         _dragged = false;
         harness.BeginTextSelection(point.X, point.Y, e.ClickCount, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
         e.Pointer.Capture(this);
-        if (HasPreparedLayout) RepaintSelection();
-        else RefreshDocument();
+        RepaintSelection();
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
@@ -79,12 +82,25 @@ public sealed partial class AvaloniaHtmlRenderer
         if (!activate)
             return;
 
-        harness.MousePosition = (point.X, point.Y);
-        for (var element = harness.HoveredElement; element is not null; element = element.ParentElement)
+        IElement? hit;
+        if (_hitTestMap is { } map)
+        {
+            hit = map.HitTest(point.X, point.Y)?.Element;
+        }
+        else
+        {
+            harness.MousePosition = (point.X, point.Y);
+            hit = harness.HoveredElement;
+        }
+
+        for (var element = hit; element is not null; element = element.ParentElement)
         {
             if (element.LocalName == "a" && element.GetAttribute("href") is { Length: > 0 } href)
             {
-                LinkActivated?.Invoke(this, new HtmlLinkClickedEventArgs(href));
+                LinkActivated?.Invoke(this, new HtmlLinkClickedEventArgs(href)
+                {
+                    ResolvedLink = (element as IHtmlAnchorElement)?.Href,
+                });
                 break;
             }
         }

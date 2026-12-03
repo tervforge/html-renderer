@@ -73,7 +73,10 @@ sealed partial class SkiaRenderBackend : IPixelRenderBackend, ITextMeasurer, IFo
     /// an adapter entry point: the renderer contract remains backend-neutral while Avalonia owns
     /// the Skia surface and lifetime.
     /// </summary>
-    public void RenderToCanvas(DisplayList displayList, SKCanvas canvas, SKSurface surface)
+    public void RenderToCanvas(DisplayList displayList, SKCanvas canvas, SKSurface surface) =>
+        RenderToCanvas(displayList, canvas, surface, cull: true);
+
+    internal void RenderToCanvas(DisplayList displayList, SKCanvas canvas, SKSurface surface, bool cull)
     {
         ArgumentNullException.ThrowIfNull(displayList);
         ArgumentNullException.ThrowIfNull(canvas);
@@ -81,24 +84,18 @@ sealed partial class SkiaRenderBackend : IPixelRenderBackend, ITextMeasurer, IFo
 
         var state = new DrawState(surface);
         var commands = displayList.Commands;
-        var canCull = !commands.Any(static command => command is PushFilterCommand or DrawBackdropFilterCommand);
+        var roots = cull ? GetPaintIndex(displayList) : null;
         var saveCount = canvas.Save();
         try
         {
+            if (roots is not null)
+            {
+                DrawNodes(canvas, roots, commands, displayList.Fonts, state, canvas.LocalClipBounds);
+                return;
+            }
+
             foreach (var command in commands)
             {
-                // Use the current local clip so transforms and nested clipping remain effective.
-                // Filter inputs can contribute pixels outside their own bounds.
-                if (canCull && command is FillRectCommand or DrawImageCommand)
-                {
-                    var bounds = command is FillRectCommand fill ? fill.Rect : ((DrawImageCommand)command).Rect;
-                    var rect = new SKRect(bounds.X, bounds.Y, bounds.X + bounds.Width, bounds.Y + bounds.Height);
-                    rect.Inflate(1, 1);
-                    if (canvas.QuickReject(rect))
-                    {
-                        continue;
-                    }
-                }
                 DrawCommand(canvas, command, displayList.Fonts, state);
             }
         }
@@ -1118,6 +1115,14 @@ sealed partial class SkiaRenderBackend : IPixelRenderBackend, ITextMeasurer, IFo
 
     private static void DrawText(SKCanvas canvas, DrawTextCommand command, FontFaceSet fonts)
     {
+        lock (PreparedTextCache.Gate)
+        {
+            DrawText(canvas, command, PreparedTextCache.Get(command, fonts, PrepareText));
+        }
+    }
+
+    private static PreparedText PrepareText(DrawTextCommand command, FontFaceSet fonts)
+    {
         var font = new RenderFont(
             command.FontFamily,
             command.FontSize,
@@ -1132,10 +1137,15 @@ sealed partial class SkiaRenderBackend : IPixelRenderBackend, ITextMeasurer, IFo
             command.ContextBefore,
             command.ContextAfter);
 
-        using var paint = SkiaTextShaping.CreateTextPaint(font);
+        var paint = SkiaTextShaping.CreateTextPaint(font);
         paint.Color = ToSkColor(command.Color);
+        return SkiaTextShaping.PrepareText(paint, command.Text, command.LetterSpacing, font, ownsPaint: true);
+    }
 
-        SkiaTextShaping.DrawText(canvas, paint, command.Text, command.X, command.Y, command.LetterSpacing, font);
+    private static void DrawText(SKCanvas canvas, DrawTextCommand command, PreparedText text)
+    {
+        var paint = text.Paint;
+        text.Draw(canvas, command.X, command.Y);
 
         if (command.Underline || command.Overline || command.StrikeThrough)
         {
@@ -1152,7 +1162,7 @@ sealed partial class SkiaRenderBackend : IPixelRenderBackend, ITextMeasurer, IFo
 
             // the wave of a line of a given thickness grows with it
             var waveScale = hasThickness ? Math.Max(1f, command.DecorationThickness) : 1f;
-            var textWidth = SkiaTextShaping.MeasureTextWidth(paint, command.Text, command.LetterSpacing, font);
+            var textWidth = text.Width;
 
             if (command.Underline)
             {
@@ -1194,6 +1204,14 @@ sealed partial class SkiaRenderBackend : IPixelRenderBackend, ITextMeasurer, IFo
 
     private static void DrawTextShadow(SKCanvas canvas, DrawTextShadowCommand command, FontFaceSet fonts)
     {
+        lock (PreparedTextCache.Gate)
+        {
+            PreparedTextCache.Get(command, fonts, PrepareTextShadow).Draw(canvas, command.X, command.Y);
+        }
+    }
+
+    private static PreparedText PrepareTextShadow(DrawTextShadowCommand command, FontFaceSet fonts)
+    {
         var font = new RenderFont(
             command.FontFamily,
             command.FontSize,
@@ -1208,7 +1226,7 @@ sealed partial class SkiaRenderBackend : IPixelRenderBackend, ITextMeasurer, IFo
             command.ContextBefore,
             command.ContextAfter);
 
-        using var paint = SkiaTextShaping.CreateTextPaint(font);
+        var paint = SkiaTextShaping.CreateTextPaint(font);
         paint.Color = ToSkColor(command.Color);
 
         if (command.BlurRadius > 0f)
@@ -1217,7 +1235,7 @@ sealed partial class SkiaRenderBackend : IPixelRenderBackend, ITextMeasurer, IFo
             paint.MaskFilter = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, command.BlurRadius / 2f);
         }
 
-        SkiaTextShaping.DrawText(canvas, paint, command.Text, command.X, command.Y, command.LetterSpacing, font);
+        return SkiaTextShaping.PrepareText(paint, command.Text, command.LetterSpacing, font, ownsPaint: true);
     }
 
     private static void DrawDecorationLine(SKCanvas canvas, SKPaint paint, float x, float y, float width, RenderTextDecorationStyle style, float waveScale)
