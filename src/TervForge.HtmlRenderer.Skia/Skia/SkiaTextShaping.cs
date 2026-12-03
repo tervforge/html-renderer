@@ -430,7 +430,20 @@ internal static class SkiaTextShaping
     /// </summary>
     public static void DrawText(SKCanvas canvas, SKPaint paint, string text, float x, float y, float letterSpacing, RenderFont? font = null)
     {
+        using var prepared = PrepareText(paint, text, letterSpacing, font, ownsPaint: false);
+        prepared.Draw(canvas, x, y);
+    }
+
+    /// <summary>
+    /// Shapes text into the text blobs <see cref="DrawText"/> paints, to be drawn any number of
+    /// times. The result disposes the paints of fallback runs, and <paramref name="paint"/> too
+    /// when it <paramref name="ownsPaint"/>.
+    /// </summary>
+    public static PreparedText PrepareText(SKPaint paint, string text, float letterSpacing, RenderFont? font, bool ownsPaint)
+    {
         var shaped = ShapeText(paint, text, letterSpacing, font);
+        var runs = new List<(SKTextBlob Blob, SKPaint Paint)>(shaped.Runs.Count);
+        var prepared = new PreparedText(paint, ownsPaint, runs, shaped.Width);
 
         foreach (var run in shaped.Runs)
         {
@@ -440,29 +453,23 @@ internal static class SkiaTextShaping
             }
 
             var runPaint = ReferenceEquals(run.Typeface, paint.Typeface) || font is null ? paint : CreateFallbackPaint(paint, run.Typeface, font.Value);
+            using var skFont = runPaint.ToFont();
+            using var builder = new SKTextBlobBuilder();
+            var buffer = builder.AllocatePositionedRun(skFont, run.Glyphs.Length);
+            buffer.SetGlyphs(run.Glyphs);
+            buffer.SetPositions(run.Positions);
 
-            try
+            if (builder.Build() is { } blob)
             {
-                using var skFont = runPaint.ToFont();
-                using var builder = new SKTextBlobBuilder();
-                var buffer = builder.AllocatePositionedRun(skFont, run.Glyphs.Length);
-                buffer.SetGlyphs(run.Glyphs);
-                buffer.SetPositions(run.Positions);
-                using var blob = builder.Build();
-
-                if (blob is not null)
-                {
-                    canvas.DrawText(blob, x, y, runPaint);
-                }
+                runs.Add((blob, runPaint));
             }
-            finally
+            else if (!ReferenceEquals(runPaint, paint))
             {
-                if (!ReferenceEquals(runPaint, paint))
-                {
-                    runPaint.Dispose();
-                }
+                runPaint.Dispose();
             }
         }
+
+        return prepared;
     }
 
     /// <summary>
