@@ -85,6 +85,44 @@ public sealed class AppendedLayoutTests
     }
 
     [Fact]
+    public async Task AppendedBlocksArePaintedWhereTheyAreScrolledTo()
+    {
+        var (document, _) = await OpenAsync("<div class=\"out\">first</div>");
+        var state = State(document);
+        _ = document.DocumentElement!.GetScrollWidth();
+        var backend = new Skia.Skia.SkiaRenderBackend();
+        var first = state.TryUpdateFullPageLayout(document);
+        Assert.NotNull(first);
+        // painted before the blocks are appended, as a host shows the page meanwhile
+        _ = RenderWindow(backend, first.Value.DisplayList, 0);
+
+        foreach (var block in Enumerable.Repeat(Blocks, 6).SelectMany(blocks => blocks))
+        {
+            Append(document, block);
+        }
+
+        var appended = state.TryUpdateFullPageLayout(document);
+        Assert.NotNull(appended);
+        var (expected, expectedDevice) = await OpenAsync(document.Body!.InnerHtml);
+        var (list, height) = new HtmlRenderer().BuildFullPageLayoutWithoutSelection(expected, expectedDevice);
+        var top = (int)height - 300;
+        Assert.True(top > 300);
+
+        // what a list skips off-screen must follow the commands appended to it
+        Assert.Equal(RenderWindow(backend, list, top), RenderWindow(backend, appended.Value.DisplayList, top));
+    }
+
+    private static byte[] RenderWindow(Skia.Skia.SkiaRenderBackend backend, Rendering.DisplayList list, int top)
+    {
+        using var surface = SkiaSharp.SKSurface.Create(new SkiaSharp.SKImageInfo(500, 300, SkiaSharp.SKColorType.Rgba8888, SkiaSharp.SKAlphaType.Premul))!;
+        surface.Canvas.Clear(SkiaSharp.SKColors.Transparent);
+        surface.Canvas.Translate(0, -top);
+        backend.RenderToCanvas(list, surface.Canvas, surface);
+        using var image = surface.Snapshot();
+        return image.PeekPixels().GetPixelSpan().ToArray();
+    }
+
+    [Fact]
     public async Task AFrameShowsTheAppendedBlocks()
     {
         var (document, device) = await OpenAsync("<div class=\"out\">first</div>");
