@@ -32,15 +32,17 @@ internal static class FontFaceLoader
         return faces.Count == 0 ? FontFaceSet.Empty : new FontFaceSet(faces);
     }
 
-    internal static IReadOnlyList<FontFace> LoadCss(IDocument document)
+    internal static IReadOnlyList<FontFace> LoadCss(IDocument document, bool deferNetwork = true)
     {
         var faces = new List<FontFace>();
 
         foreach (var sheet in document.StyleSheets.OfType<ICssStyleSheet>())
         {
+            var baseUrl = string.IsNullOrWhiteSpace(sheet.Href)
+                ? document.BaseUrl : new Url(document.BaseUrl, sheet.Href);
             foreach (var rule in sheet.Rules.OfType<ICssFontFaceRule>())
             {
-                if (TryCreateFace(document, rule, out var face))
+                if (TryCreateFace(document, baseUrl, rule, deferNetwork, out var face))
                 {
                     faces.Add(face);
                 }
@@ -62,7 +64,7 @@ internal static class FontFaceLoader
                 return false;
             }
 
-            return TryLoadFontData(document, url, out data);
+            return TryLoadFontData(document, new Url(document.BaseUrl, url).Href, out data);
         }
 
         return false;
@@ -71,7 +73,7 @@ internal static class FontFaceLoader
     internal static bool TryDecodeProgrammaticData(byte[] bytes, out byte[] data) =>
         WebFontDecoder.TryDecode(bytes, out data);
 
-    private static bool TryCreateFace(IDocument document, ICssFontFaceRule rule, out FontFace face)
+    private static bool TryCreateFace(IDocument document, Url baseUrl, ICssFontFaceRule rule, bool deferNetwork, out FontFace face)
     {
         face = null!;
 
@@ -101,9 +103,15 @@ internal static class FontFaceLoader
                     continue;
                 }
 
-                if (TryLoadFontData(document, url, out var data))
+                var target = new Url(baseUrl, url);
+                if (target.Scheme == "data" || !deferNetwork)
                 {
-                    sources.Add(FontFaceSource.FromData(data));
+                    if (TryLoadFontData(document, target.Href, out var data))
+                        sources.Add(FontFaceSource.FromData(data));
+                }
+                else if (document.Context.GetService<IDocumentLoader>() is not null)
+                {
+                    sources.Add(new FontFaceSource(null, null) { DeferredData = GetFontData(document, target.Href) });
                 }
             }
         }
@@ -137,24 +145,28 @@ internal static class FontFaceLoader
 
     private static bool TryLoadFontData(IDocument document, string url, out byte[] data)
     {
+        var cached = GetFontData(document, url).Value;
+        data = cached ?? [];
+        return cached is not null;
+    }
+
+    private static Lazy<byte[]?> GetFontData(IDocument document, string url)
+    {
         var cache = s_fontDataByDocument.GetValue(document, static _ => new Dictionary<string, Lazy<byte[]?>>(StringComparer.Ordinal));
-        Lazy<byte[]?>? entry;
 
         // The lock only guards the dictionary: the fetch runs outside it, so a slow font does not
         // hold up the other fonts of the document. Lazy makes the layouts that ask for the same
         // URL at once wait for the one fetch.
         lock (cache)
         {
-            if (!cache.TryGetValue(url, out entry))
+            if (!cache.TryGetValue(url, out var entry))
             {
                 entry = new Lazy<byte[]?>(() => FetchFontData(document, url, out var fetched) ? fetched : null);
                 cache[url] = entry;
             }
-        }
 
-        var cached = entry.Value;
-        data = cached ?? [];
-        return cached is not null;
+            return entry;
+        }
     }
 
     private static bool FetchFontData(IDocument document, string url, out byte[] data)
@@ -177,13 +189,12 @@ internal static class FontFaceLoader
 
         try
         {
-            var target = new Url(document.BaseUrl, url);
+            var target = new Url(url);
             var download = loader.FetchAsync(HtmlRenderer.CreateResourceRequest(target, document, "*/*"));
-            var response = download.Task.GetAwaiter().GetResult();
+            using var response = download.Task.GetAwaiter().GetResult();
 
             if (response?.Content is null || !HtmlRenderer.IsSuccessStatus(response))
             {
-                response?.Dispose();
                 return false;
             }
 

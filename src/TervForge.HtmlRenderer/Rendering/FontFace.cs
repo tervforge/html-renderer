@@ -7,6 +7,17 @@ namespace TervForge.HtmlRenderer.Rendering;
 /// <param name="LocalFamily">The installed family, when the source was a <c>local()</c>.</param>
 public readonly record struct FontFaceSource(byte[]? Data, string? LocalFamily)
 {
+    private readonly byte[]? _data = Data;
+
+    /// <summary>Gets the raw font file, loading it when the source is first used.</summary>
+    public byte[]? Data
+    {
+        get => _data ?? DeferredData?.Value;
+        init => _data = value;
+    }
+
+    internal Lazy<byte[]?>? DeferredData { get; init; }
+
     /// <summary>
     /// Creates a source backed by an embedded font file.
     /// </summary>
