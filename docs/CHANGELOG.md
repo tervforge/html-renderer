@@ -1,3 +1,11 @@
+# 0.11.6
+
+Released on Friday, December 4 2026.
+
+- Let text commands and prepared glyphs be collected after their page is replaced or closed.
+- Let embedded font data and native font caches follow the lifetime of the pages using them.
+- Stop reading remote font responses at 64 MiB and reject oversized inline font data.
+
 # 0.11.5
 
 Released on Friday, December 4 2026.

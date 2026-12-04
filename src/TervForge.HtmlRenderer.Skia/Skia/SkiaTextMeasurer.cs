@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using SkiaSharp;
 using TervForge.HtmlRenderer.Rendering;
 
@@ -11,26 +12,24 @@ public
 #endif
 sealed class SkiaTextMeasurer : ITextMeasurer, IFontMetricsMeasurer
 {
-    // Layout measures once per word, so the paints are cached. They are kept per thread because
-    // SKPaint is not safe to share across threads, and typeface resolution behind them is already
-    // process wide.
-    // A document only ever uses a handful of distinct fonts; the cap is there so a pathological
-    // document cannot grow the cache without bound.
     private const int MaxCachedPaints = 256;
-
-    [ThreadStatic]
-    private static Dictionary<RenderFont, SKPaint>? t_paints;
-
-    // Shaping a word is far costlier than looking it up, and layout measures the same words over
-    // and over (every trial layout of an inline-block measures its content again). A width only
-    // depends on the text and the font, so it is cached per thread, cleared when it gets large.
     private const int MaxCachedWidths = 16384;
+    private const int MaxCachedTextLength = 256;
 
+    // SKPaint cannot be shared between threads. Weak keys also keep a worker from retaining
+    // a closed document's font bytes and native paints after it goes back to the pool.
     [ThreadStatic]
-    private static Dictionary<(string Text, RenderFont Font), float>? t_widths;
+    private static ConditionalWeakTable<FontFaceSet, Measurements>? t_measurements;
 
-    [ThreadStatic]
-    private static Dictionary<RenderFont, float>? t_xHeights;
+    private sealed class Measurements
+    {
+        public Dictionary<RenderFont, SKPaint> Paints { get; } = [];
+        public Dictionary<(string Text, RenderFont Font), float> Widths { get; } = [];
+        public Dictionary<RenderFont, float> XHeights { get; } = [];
+    }
+
+    private static Measurements Cache(RenderFont font) =>
+        (t_measurements ??= new()).GetValue(font.Faces ?? FontFaceSet.Empty, static _ => new());
 
     /// <inheritdoc />
     public float MeasureWidth(string text, RenderFont font)
@@ -40,7 +39,10 @@ sealed class SkiaTextMeasurer : ITextMeasurer, IFontMetricsMeasurer
             return 0f;
         }
 
-        var widths = t_widths ??= [];
+        if (text.Length > MaxCachedTextLength)
+            return SkiaTextShaping.MeasureTextWidth(GetPaint(font), text, font.LetterSpacing, font);
+
+        var widths = Cache(font).Widths;
 
         if (widths.TryGetValue((text, font), out var width))
         {
@@ -60,7 +62,7 @@ sealed class SkiaTextMeasurer : ITextMeasurer, IFontMetricsMeasurer
     /// <inheritdoc />
     public float MeasureXHeight(RenderFont font)
     {
-        var heights = t_xHeights ??= [];
+        var heights = Cache(font).XHeights;
 
         if (!heights.TryGetValue(font, out var height))
         {
@@ -133,7 +135,7 @@ sealed class SkiaTextMeasurer : ITextMeasurer, IFontMetricsMeasurer
 
     private static SKPaint GetPaint(RenderFont font)
     {
-        var paints = t_paints ??= [];
+        var paints = Cache(font).Paints;
 
         if (!paints.TryGetValue(font, out var paint))
         {

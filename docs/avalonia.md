@@ -3,7 +3,7 @@
 The HTML controls require the Avalonia Skia compositor. Use a .NET 10 application on Avalonia 12.1.6 and keep the Avalonia packages in the application on the same version. The adapter depends on the renderer core and includes its own internal build of the Skia drawing implementation. The standalone Skia package is optional for applications that also need its API.
 
 ```powershell
-dotnet add package TervForge.HtmlRenderer.Avalonia --version 0.11.5
+dotnet add package TervForge.HtmlRenderer.Avalonia --version 0.11.6
 ```
 
 Use a NuGet feed containing the packages or build them locally with `dotnet pack TervForge.HtmlRenderer.slnx`. Register the backend at application startup with `AvaloniaRendererComposition.Configure()`.

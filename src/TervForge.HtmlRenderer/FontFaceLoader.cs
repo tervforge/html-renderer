@@ -173,9 +173,9 @@ internal static class FontFaceLoader
     {
         data = [];
 
-        if (TryDecodeDataUri(url, out var inlineData))
+        if (url.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
         {
-            return WebFontDecoder.TryDecode(inlineData, out data);
+            return TryDecodeDataUri(url, out var inlineData) && WebFontDecoder.TryDecode(inlineData, out data);
         }
 
         // Matching how images are handled, nothing is fetched unless the browsing context was
@@ -199,14 +199,31 @@ internal static class FontFaceLoader
             }
 
             using var content = response.Content;
-            using var buffer = new MemoryStream();
-            content.CopyTo(buffer);
-            return WebFontDecoder.TryDecode(buffer.ToArray(), out data);
+            return TryReadFont(content, WebFontDecoder.MaxSfntBytes, out var bytes)
+                && WebFontDecoder.TryDecode(bytes, out data);
         }
         catch
         {
             return false;
         }
+    }
+
+    internal static bool TryReadFont(Stream content, int limit, out byte[] data)
+    {
+        data = [];
+        if (content.CanSeek && content.Length - content.Position > limit) return false;
+
+        using var buffer = new MemoryStream();
+        Span<byte> chunk = stackalloc byte[8192];
+        int count;
+        while ((count = content.Read(chunk[..Math.Min(chunk.Length, limit - (int)buffer.Length + 1)])) > 0)
+        {
+            if (count > limit - buffer.Length) return false;
+            buffer.Write(chunk[..count]);
+        }
+
+        data = buffer.ToArray();
+        return true;
     }
 
     private static IEnumerable<string> SplitSources(string source)
@@ -331,14 +348,16 @@ internal static class FontFaceLoader
             return false;
         }
 
-        var metadata = url[5..separator];
-        var payload = url[(separator + 1)..];
+        var base64 = url.AsSpan(5, separator - 5).Contains("base64", StringComparison.OrdinalIgnoreCase);
+        var payload = url.AsSpan(separator + 1);
+        var limit = base64 ? (WebFontDecoder.MaxSfntBytes + 2) / 3 * 4 : WebFontDecoder.MaxSfntBytes * 3;
+        if (payload.Length > limit) return false;
 
         try
         {
-            data = metadata.Contains("base64", StringComparison.OrdinalIgnoreCase)
-                ? Convert.FromBase64String(payload.Trim())
-                : Encoding.ASCII.GetBytes(Uri.UnescapeDataString(payload));
+            data = base64
+                ? Convert.FromBase64String(payload.ToString())
+                : Encoding.ASCII.GetBytes(Uri.UnescapeDataString(payload.ToString()));
 
             return data.Length > 0;
         }
