@@ -240,6 +240,11 @@ internal sealed partial class InteractiveHtmlRendererState
     /// </summary>
     private RenderedFrame GetTextFrame(IDocument document)
     {
+        if (GetFullPageTextFrame(document) is { } fullPage)
+        {
+            return fullPage;
+        }
+
         if (_lastFrame is { } frame && ReferenceEquals(document, _metricsDocument) && _metricsObserver is { } observer &&
             _metricsViewport == (RenderDevice.ViewPortWidth, RenderDevice.ViewPortHeight))
         {
@@ -254,6 +259,39 @@ internal sealed partial class InteractiveHtmlRendererState
 
         PrepareFrame();
         return _lastFrame!;
+    }
+
+    // the frame made from the display list of a page prepared as a whole (see GetFullPageTextFrame)
+    private (DisplayList List, RenderedFrame Frame)? _fullPageTextFrame;
+
+    /// <summary>
+    /// Gets a frame from the layout that answers the geometry reads, if that is a layout of the whole page as it is now,
+    /// unscrolled and with its text recorded (a page a host prepared to show, see <see cref="TakeFullPageLayout"/>): a
+    /// selection then starts without laying the page out again, and that layout stays to lay out what is appended.
+    /// </summary>
+    private RenderedFrame? GetFullPageTextFrame(IDocument document)
+    {
+        if (_metrics is not { IsFrameLayout: false, RecordsTextFragments: true } layout || !ReferenceEquals(document, _metricsDocument) ||
+            _metricsObserver is not { } observer || _metricsViewport != (RenderDevice.ViewPortWidth, RenderDevice.ViewPortHeight) ||
+            (document.DocumentElement is { } root && GetScrollTop(root, double.MaxValue) != 0d))
+        {
+            return null;
+        }
+
+        KeepMutations(observer.Flush());
+
+        if (_pendingMutations.Count > 0 || _pendingRestyles.Count > 0 || layout.TakeFullPage() is not var (list, _))
+        {
+            return null;
+        }
+
+        if (_fullPageTextFrame is not ({ } kept, { } frame) || !ReferenceEquals(kept, list))
+        {
+            frame = _renderer.CreateFullPageFrame(document, layout, list);
+            _fullPageTextFrame = (list, frame);
+        }
+
+        return frame;
     }
 
     /// <summary>Gets the frame with the selection shown.</summary>

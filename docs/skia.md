@@ -3,7 +3,7 @@
 Use `TervForge.HtmlRenderer.Skia` in a .NET 10 console, service or desktop project for the original AngleSharp.Renderer workflow. Parse an AngleSharp document with CSS enabled, configure the renderer and render to PNG or pixels. The Skia package depends on the core package.
 
 ```powershell
-dotnet add package TervForge.HtmlRenderer.Skia --version 0.11.6
+dotnet add package TervForge.HtmlRenderer.Skia --version 0.11.7
 ```
 
 Use a NuGet feed containing the packages or build them locally with `dotnet pack TervForge.HtmlRenderer.slnx`.

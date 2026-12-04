@@ -1,3 +1,10 @@
+# 0.11.7
+
+Released on Friday, December 4 2026.
+
+- Select text on prepared pages without laying out the whole page again. Appended blocks can still be laid out on their own.
+- Try other faces from the same font family if the requested web font fails to load.
+
 # 0.11.6
 
 Released on Friday, December 4 2026.
