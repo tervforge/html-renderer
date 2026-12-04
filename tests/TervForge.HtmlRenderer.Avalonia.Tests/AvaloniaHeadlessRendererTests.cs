@@ -8,7 +8,7 @@ using Avalonia.Threading;
 
 namespace TervForge.HtmlRenderer.Avalonia.Tests;
 
-public sealed class AvaloniaHeadlessRendererTests
+public sealed partial class AvaloniaHeadlessRendererTests
 {
     [Fact]
     public void RendererControl_ProducesAFrameInsideHeadlessWindow()
@@ -120,6 +120,37 @@ public sealed class AvaloniaHeadlessRendererTests
     }
 
     [Fact]
+    public async Task LoadHtml_InitializerFails_ReportsDocumentRenderFailure()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var session = HeadlessUnitTestSession.StartNew(typeof(HeadlessTestApplication));
+        await session.Dispatch<int>(async () =>
+        {
+            var renderer = new AvaloniaHtmlRenderer();
+            var window = new Window { Width = 400, Height = 300, Content = new ScrollViewer { Content = renderer } };
+            var failed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var rendered = false;
+            renderer.DocumentRenderFailed += (_, _) => failed.TrySetResult(Dispatcher.UIThread.CheckAccess());
+            renderer.DocumentRendered += (_, _) => rendered = true;
+            window.Show();
+            try
+            {
+                renderer.LoadHtml(Page(100), "https://example.test/",
+                    (_, _) => throw new InvalidOperationException("Document setup failed."));
+
+                Assert.True(await failed.Task.WaitAsync(timeout.Token));
+                Assert.False(rendered);
+            }
+            finally
+            {
+                window.Close();
+            }
+
+            return 0;
+        }, timeout.Token);
+    }
+
+    [Fact]
     public async Task LoadHtml_InitializerChangesTheDom_WorkerChangesAreInFirstLayout()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -153,6 +184,53 @@ public sealed class AvaloniaHeadlessRendererTests
 
         Assert.False(result.OnUiThread);
         Assert.InRange(result.Height, 639, 641);
+    }
+
+    [Fact]
+    public async Task LoadHtmlWithProgressiveInitialization_ReplacedDocument_CancelsTheObsoleteInitializer()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var session = HeadlessUnitTestSession.StartNew(typeof(HeadlessTestApplication));
+        await session.Dispatch<int>(async () =>
+        {
+            var renderer = new AvaloniaHtmlRenderer();
+            var window = new Window { Width = 400, Height = 300, Content = new ScrollViewer { Content = renderer } };
+            var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var previewLayout = new TaskCompletionSource<double>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var firstLayout = new TaskCompletionSource<double>(TaskCreationOptions.RunContinuationsAsynchronously);
+            renderer.DocumentPreviewRendered += (_, _) => previewLayout.TrySetResult(renderer.Height);
+            renderer.DocumentRendered += (_, _) => firstLayout.TrySetResult(renderer.Height);
+            window.Show();
+            try
+            {
+                const string previewHtml = "<body style='margin:0'><div style='height:100px'>Preview</div></body>";
+                renderer.LoadHtmlWithProgressiveInitialization(previewHtml, "https://example.test/slow", async (_, preview, token) =>
+                {
+                    preview();
+                    try
+                    {
+                        await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                    }
+                    finally
+                    {
+                        if (token.IsCancellationRequested)
+                            cancelled.TrySetResult();
+                    }
+                });
+                Assert.InRange(await previewLayout.Task.WaitAsync(timeout.Token), 99, 101);
+                Assert.False(firstLayout.Task.IsCompleted);
+
+                renderer.LoadHtml(Page(640), "https://example.test/ready");
+
+                await cancelled.Task.WaitAsync(timeout.Token);
+                Assert.InRange(await firstLayout.Task.WaitAsync(timeout.Token), 639, 641);
+            }
+            finally
+            {
+                window.Close();
+            }
+            return 0;
+        }, timeout.Token);
     }
 
     [Fact]
