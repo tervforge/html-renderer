@@ -54,6 +54,36 @@ public sealed class AppendedLayoutTests
         }
     }
 
+    // a host shows the prepared page: selecting text on it takes the text from that layout, which then lays out what is appended
+    [Fact]
+    public async Task SelectingTextKeepsTheLayoutOfThePage()
+    {
+        var (document, _) = await OpenAsync("<div class=\"out\">first line</div><div class=\"out\">second line</div>", isSelectable: true);
+        var state = State(document);
+        _ = document.DocumentElement!.GetScrollWidth();
+        var layout = state.GetLayoutSnapshot(document);
+        Assert.NotNull(state.TakeFullPageLayout(document));
+        var first = document.Body!.Children[0].GetBoundingClientRect();
+        var second = document.Body.Children[1].GetBoundingClientRect();
+
+        Assert.True(state.BeginTextSelection(first.Left + 1, first.Top + (first.Height / 2)));
+        state.ExtendTextSelection(second.Right - 1, second.Top + (second.Height / 2));
+        state.EndTextSelection();
+
+        Assert.Equal("first line\nsecond line", document.GetSelection().ToString());
+        Assert.Same(layout, state.GetLayoutSnapshot(document));
+        Append(document, Blocks[0]);
+        Assert.NotNull(state.TryUpdateFullPageLayout(document));
+        Assert.Same(layout, state.GetLayoutSnapshot(document));
+
+        // the text appended is selectable as laid out
+        var appended = document.Body.Children[2].GetBoundingClientRect();
+        Assert.True(state.BeginTextSelection(appended.Left + 1, appended.Top + (appended.Height / 2)));
+        state.ExtendTextSelection(appended.Right - 1, appended.Top + (appended.Height / 2));
+        state.EndTextSelection();
+        Assert.Equal("line one", document.GetSelection().ToString());
+    }
+
     [Fact]
     public async Task AnAppendedBlockStylingTheOnesBeforeIsLaidOutWithThem()
     {

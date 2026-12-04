@@ -166,6 +166,13 @@ public sealed partial class HtmlRenderer
         return updated;
     }
 
+    /// <summary>
+    /// Creates an unscrolled frame from the display list of a whole page (see <see cref="LayoutSnapshot.TakeFullPage"/>),
+    /// which answers where its text and boxes are without laying the page out again.
+    /// </summary>
+    internal RenderedFrame CreateFullPageFrame(IDocument document, LayoutSnapshot snapshot, DisplayList displayList) =>
+        CreateFrame(document, snapshot, displayList, 0d, 0);
+
     private RenderedFrame CreateFrame(IDocument document, LayoutSnapshot snapshot, DisplayList displayList, double scrollTop, int overscan, bool isIncremental = false)
     {
         var recorder = snapshot.TakeMetrics();

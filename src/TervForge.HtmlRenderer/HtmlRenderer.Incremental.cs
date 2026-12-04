@@ -490,6 +490,9 @@ public sealed partial class HtmlRenderer
         /// <summary>Gets if this is a frame's layout (see <see cref="TryPatch"/>).</summary>
         public bool IsFrameLayout => _isFrameLayout;
 
+        /// <summary>Gets if the layout recorded where its text is, for selecting it.</summary>
+        public bool RecordsTextFragments => _context.RecordsTextFragments;
+
         /// <summary>Gets if the layout ends below the viewport, leaving out the rest of the page.</summary>
         public bool IsPartial => _pass.IsCutOff || _pass.BuiltNodes is not null;
 
