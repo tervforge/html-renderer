@@ -90,6 +90,52 @@ public sealed class FontFaceTests
         public override bool CanSeek => false;
     }
 
+    // a face is matched before its font is fetched: one whose sources all fail leaves the family to its other faces,
+    // as when the failed face was not declared at all
+    [Fact]
+    public async Task FaceWhoseFontFailsToLoad_GivesWayToTheOtherFacesOfItsFamily()
+    {
+        const string Regular = "font-family: 'Declared'; src: url({0}) format('truetype');";
+        var css = "@font-face { " + string.Format(Regular, SerifDataUri) + " }";
+        var withFailingBold = css + " @font-face { font-family: 'Declared'; font-weight: 700; src: url('https://fonts.example/bold.woff2'); }";
+
+        var (expected, _) = await MeasureLoadedAsync(css);
+        var (width, fetched) = await MeasureLoadedAsync(withFailingBold);
+
+        Assert.Equal(expected, width, tolerance: 0.01f);
+        Assert.Equal(new[] { "https://fonts.example/bold.woff2" }, fetched);
+
+        static async Task<(float Width, List<string> Fetched)> MeasureLoadedAsync(string css)
+        {
+            var requester = new NotFoundRequester();
+            var configuration = Configuration.Default.WithCss()
+                .WithDefaultLoader(new LoaderOptions { IsResourceLoadingEnabled = true })
+                .Without<IRequester>()
+                .With(requester);
+            using var context = BrowsingContext.New(configuration);
+            var document = await context.OpenAsync(request => request.Content(
+                $"<html><head><style>{css}</style></head><body><p style=\"font-family:Declared; font-weight:700; font-size:20px\">{Sample}</p></body></html>"));
+            var displayList = new HtmlRenderer().BuildDisplayList(document, Device());
+            var command = displayList.Commands.OfType<DrawTextCommand>().First();
+            return (new SkiaTextMeasurer().MeasureWidth(command.Text,
+                new RenderFont(command.FontFamily, command.FontSize, command.FontWeight, command.IsItalic, command.LetterSpacing, displayList.Fonts)),
+                requester.Addresses);
+        }
+    }
+
+    private sealed class NotFoundRequester : BaseRequester
+    {
+        public List<string> Addresses { get; } = [];
+
+        public override bool SupportsProtocol(string protocol) => protocol == "https";
+
+        protected override Task<IResponse?> PerformRequestAsync(Request request, CancellationToken cancellationToken)
+        {
+            Addresses.Add(request.Address.Href);
+            return Task.FromResult<IResponse?>(new DefaultResponse { Address = request.Address, StatusCode = HttpStatusCode.NotFound, Content = new MemoryStream() });
+        }
+    }
+
     [Fact]
     public async Task EmbeddedFace_IsUsedForTheDeclaredFamily()
     {

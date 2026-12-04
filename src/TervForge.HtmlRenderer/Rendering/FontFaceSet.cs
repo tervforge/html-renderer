@@ -62,12 +62,20 @@ public sealed class FontFaceSet
             return false;
         }
 
-        face = candidates
-            .OrderBy(candidate => candidate.IsItalic == isItalic ? 0 : 1)
-            .ThenBy(candidate => Math.Abs(candidate.Weight - weight))
-            .First();
-
+        face = Rank(candidates, weight, isItalic).First();
         return true;
     }
+
+    /// <summary>
+    /// The faces of a family from the best match on (see <see cref="TryMatch"/>): the next one is used when the
+    /// sources of a better one cannot be loaded, as a face whose sources all failed would not have been declared.
+    /// </summary>
+    internal IEnumerable<FontFace> Match(string family, float weight, bool isItalic) =>
+        _facesByFamily.TryGetValue(family, out var candidates) ? Rank(candidates, weight, isItalic) : [];
+
+    private static IOrderedEnumerable<FontFace> Rank(List<FontFace> candidates, float weight, bool isItalic) =>
+        candidates
+            .OrderBy(candidate => candidate.IsItalic == isItalic ? 0 : 1)
+            .ThenBy(candidate => Math.Abs(candidate.Weight - weight));
 }
 

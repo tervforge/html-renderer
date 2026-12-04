@@ -1281,6 +1281,10 @@ public sealed partial class HtmlRenderer
                 return false;
             }
 
+            // From here on the layout changes (the boxes and commands of the appended blocks, the grown body) before
+            // the last check can fail. That is safe only because a false return makes TryUpdate fail too: the
+            // records change the body's children, and FindLayoutRoot never lays out the body on its own, so the
+            // layout is dropped and the page laid out anew. Keep it so when changing either.
             var added = new HashSet<INode>(ReferenceEqualityComparer.Instance);
 
             foreach (var record in records)

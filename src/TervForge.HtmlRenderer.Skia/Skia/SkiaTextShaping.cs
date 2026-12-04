@@ -200,11 +200,12 @@ internal static class SkiaTextShaping
         }
 
         // A declared face takes precedence over an installed font of the same name.
-        if (!faces.IsEmpty &&
-            faces.TryMatch(normalized, requestedWeight, isItalic, out var face) &&
-            TryResolveFaceTypeface(face, fontStyle, out typeface))
+        foreach (var face in faces.Match(normalized, requestedWeight, isItalic))
         {
-            return true;
+            if (TryResolveFaceTypeface(face, fontStyle, out typeface))
+            {
+                return true;
+            }
         }
 
         return TryResolveSystemTypeface(normalized, fontStyle, out typeface);
@@ -263,8 +264,9 @@ internal static class SkiaTextShaping
 
             foreach (var family in font.FontFamily.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
-                if (faces.TryMatch(family.Trim('\'', '"', ' '), font.FontWeight, font.IsItalic, out var face) &&
-                    TryResolveFaceTypeface(face, fontStyle, out var declared) && HasGlyph(declared, codepoint))
+                if (faces.Match(family.Trim('\'', '"', ' '), font.FontWeight, font.IsItalic)
+                    .Select(face => TryResolveFaceTypeface(face, fontStyle, out var resolved) ? resolved : null)
+                    .FirstOrDefault(resolved => resolved is not null) is { } declared && HasGlyph(declared, codepoint))
                 {
                     return declared;
                 }
