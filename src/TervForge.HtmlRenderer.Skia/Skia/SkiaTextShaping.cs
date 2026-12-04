@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using System.Text;
 using SkiaSharp;
 using SkiaSharp.HarfBuzz;
@@ -59,9 +60,9 @@ internal static class SkiaTextShaping
     // What the host offers for a character no declared or bundled font has, per style.
     private static readonly ConcurrentDictionary<(int Codepoint, int Weight, int Width, SKFontStyleSlant Slant), SKTypeface?> CharacterFallbacks = new();
 
-    // Decoding a font file is expensive and a face outlives a single render, so the typeface is
-    // kept alongside the face itself rather than rebuilt per paint.
-    private static readonly ConcurrentDictionary<byte[], SKTypeface?> EmbeddedTypefaces = new(ReferenceEqualityComparer.Instance);
+    // Keep the decoded face only while a document or its draw commands own the font bytes.
+    private sealed record DecodedTypeface(SKTypeface? Typeface);
+    private static readonly ConditionalWeakTable<byte[], DecodedTypeface> EmbeddedTypefaces = new();
 
     public static SKFontStyle CreateFontStyle(float fontWeight, bool isItalic, float fontStretch = 100f) =>
         new(fontWeight >= 600f ? SKFontStyleWeight.Bold : SKFontStyleWeight.Normal,
@@ -290,19 +291,19 @@ internal static class SkiaTextShaping
 
     private static bool HasGlyph(SKTypeface typeface, int codepoint) => typeface.GetGlyph(codepoint) != 0;
 
-    private static readonly ConcurrentDictionary<SKTypeface, FontTableMetrics> TableMetrics = new();
+    private static readonly ConditionalWeakTable<SKTypeface, FontTableMetrics> TableMetrics = new();
 
     /// <summary>
     /// The metrics a font states, in ems (0 if it does not): read from its tables, as the font
     /// engines of the platforms report them differently.
     /// </summary>
     public static FontTableMetrics GetFontTableMetrics(SKTypeface typeface) =>
-        TableMetrics.GetOrAdd(typeface, static face =>
+        TableMetrics.GetValue(typeface, static face =>
         {
             static int ReadInt16(byte[] table, int offset) => (short)((table[offset] << 8) | table[offset + 1]);
 
             var unitsPerEm = (float)face.UnitsPerEm;
-            var metrics = default(FontTableMetrics);
+            var metrics = new FontTableMetrics(0, 0, 0, 0, 0);
 
             if (unitsPerEm <= 0f)
             {
@@ -501,11 +502,11 @@ internal static class SkiaTextShaping
     }
 
     private static SKTypeface? TryDecodeTypeface(byte[] fontData) =>
-        EmbeddedTypefaces.GetOrAdd(fontData, static bytes =>
+        EmbeddedTypefaces.GetValue(fontData, static bytes =>
         {
             using var data = SKData.CreateCopy(bytes);
-            return SKTypeface.FromData(data);
-        });
+            return new DecodedTypeface(SKTypeface.FromData(data));
+        }).Typeface;
 
     /// <summary>
     /// Resolves an installed family, or reports that it is unavailable so the caller can move on
@@ -824,12 +825,11 @@ internal static class SkiaTextShaping
         public int UnitsPerEm { get; } = unitsPerEm;
     }
 
-    // Typefaces are themselves cached for the life of the process (bundled, installed and
-    // @font-face ones alike), so their HarfBuzz fonts are too. Shaping with a font is thread safe.
-    private static readonly ConcurrentDictionary<SKTypeface, HarfBuzzFont> HarfBuzzFonts = new(ReferenceEqualityComparer.Instance);
+    // HarfBuzz's native font follows the lifetime of its typeface.
+    private static readonly ConditionalWeakTable<SKTypeface, HarfBuzzFont> HarfBuzzFonts = new();
 
     private static HarfBuzzFont GetHarfBuzzFont(SKTypeface typeface) =>
-        HarfBuzzFonts.GetOrAdd(typeface, static typeface =>
+        HarfBuzzFonts.GetValue(typeface, static typeface =>
         {
             // the blob takes over the stream (it may point straight into its memory)
             var blob = typeface.OpenStream(out var index).ToHarfBuzzBlob();
@@ -881,7 +881,7 @@ internal static class SkiaTextShaping
 
     private readonly record struct BundledFontFamily(SKTypeface Regular, SKTypeface Bold);
 
-    public readonly record struct FontTableMetrics(float AverageWidth, float MaximumWidth, float Ascent, float Descent, float LineGap);
+    public sealed record FontTableMetrics(float AverageWidth, float MaximumWidth, float Ascent, float Descent, float LineGap);
 
     private readonly record struct SystemTypefaceKey(string Family, int Weight, int Width, SKFontStyleSlant Slant);
 }

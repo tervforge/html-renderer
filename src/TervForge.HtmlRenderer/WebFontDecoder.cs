@@ -22,7 +22,7 @@ internal static class WebFontDecoder
     // The sizes in a web font's directory are what it claims, not what it has: without a cap a
     // few bytes ask for gigabytes before decompression finds out that the data is not there.
     // The largest fonts in use (full CJK families) are a few tens of megabytes.
-    private const long MaxSfntBytes = 64L * 1024 * 1024;
+    internal const int MaxSfntBytes = 64 * 1024 * 1024;
 
     /// <summary>
     /// Returns the font data as sfnt: WOFF and WOFF2 are decoded, anything else is returned as
@@ -32,7 +32,7 @@ internal static class WebFontDecoder
     {
         sfnt = data;
 
-        if (data.Length < 4)
+        if (data.Length is < 4 or > MaxSfntBytes)
         {
             return false;
         }

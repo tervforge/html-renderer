@@ -1115,6 +1115,13 @@ sealed partial class SkiaRenderBackend : IPixelRenderBackend, ITextMeasurer, IFo
 
     private static void DrawText(SKCanvas canvas, DrawTextCommand command, FontFaceSet fonts)
     {
+        if (command.Text.Length > PreparedTextCache.MaxCachedTextLength)
+        {
+            using var text = PrepareText(command, fonts);
+            DrawText(canvas, command, text);
+            return;
+        }
+
         lock (PreparedTextCache.Gate)
         {
             DrawText(canvas, command, PreparedTextCache.Get(command, fonts, PrepareText));
@@ -1204,6 +1211,13 @@ sealed partial class SkiaRenderBackend : IPixelRenderBackend, ITextMeasurer, IFo
 
     private static void DrawTextShadow(SKCanvas canvas, DrawTextShadowCommand command, FontFaceSet fonts)
     {
+        if (command.Text.Length > PreparedTextCache.MaxCachedTextLength)
+        {
+            using var text = PrepareTextShadow(command, fonts);
+            text.Draw(canvas, command.X, command.Y);
+            return;
+        }
+
         lock (PreparedTextCache.Gate)
         {
             PreparedTextCache.Get(command, fonts, PrepareTextShadow).Draw(canvas, command.X, command.Y);

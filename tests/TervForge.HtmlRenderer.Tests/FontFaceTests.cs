@@ -71,6 +71,25 @@ public sealed class FontFaceTests
         }
     }
 
+    [Theory]
+    [InlineData(23, true, 23)]
+    [InlineData(24, true, 24)]
+    [InlineData(9000, false, 25)]
+    public void TryReadFont_NonSeekableStream_StopsAtTheLimit(int size, bool accepted, int bytesRead)
+    {
+        using var stream = new NonSeekableFontStream(new byte[size]);
+
+        Assert.Equal(accepted, FontFaceLoader.TryReadFont(stream, 24, out var data));
+
+        Assert.Equal(bytesRead, stream.Position);
+        Assert.Equal(accepted ? size : 0, data.Length);
+    }
+
+    private sealed class NonSeekableFontStream(byte[] bytes) : MemoryStream(bytes)
+    {
+        public override bool CanSeek => false;
+    }
+
     [Fact]
     public async Task EmbeddedFace_IsUsedForTheDeclaredFamily()
     {
