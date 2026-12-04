@@ -1,3 +1,13 @@
+# 0.11.5
+
+Released on Friday, December 4 2026.
+
+- Load remote CSS fonts when a page uses them, and resolve relative font URLs against the stylesheet that declares them.
+- Edit text fields and submit forms in Avalonia hosts that handle HTML input events. Hosts can capture and restore text input state when revisiting a page.
+- Find the scroll offset of HTML links to named anchors and element IDs.
+- Await asynchronous document initialization, optionally display a read-only preview while loading, and notify hosts when rendering completes or fails.
+- Refresh a frame after changes to the DOM or live input values and keep pointer hit testing in sync.
+
 # 0.11.4
 
 Released on Friday, December 4 2026.

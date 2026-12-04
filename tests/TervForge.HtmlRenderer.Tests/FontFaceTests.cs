@@ -4,6 +4,10 @@ namespace TervForge.HtmlRenderer.Tests;
 
 using AngleSharp;
 using AngleSharp.Css;
+using AngleSharp.Dom;
+using AngleSharp.Io;
+using System.Net;
+using System.Text;
 using TervForge.HtmlRenderer.Rendering;
 using SkiaSharp;
 
@@ -18,6 +22,54 @@ public sealed class FontFaceTests
 
     private static readonly string SerifDataUri = BuildDataUri("DejaVuSerif.ttf");
     private static readonly string MonoDataUri = BuildDataUri("DejaVuSansMono.ttf");
+
+    [Fact]
+    public async Task ExternalStylesheet_DefersFontsAndResolvesUrlsAgainstTheStylesheet()
+    {
+        var requester = new FontStylesRequester();
+        var configuration = Configuration.Default.WithCss()
+            .WithDefaultLoader(new LoaderOptions { IsResourceLoadingEnabled = true })
+            .Without<IRequester>()
+            .With(requester);
+        using var context = BrowsingContext.New(configuration);
+        var document = await context.OpenAsync(response => response
+            .Address("https://page.example/page.html")
+            .Content("<link rel='stylesheet' href='https://cdn.example/css/main.css'><p>Example</p>"));
+        await document.WaitForReadyAsync();
+
+        var (display, _) = new HtmlRenderer().BuildFullPageLayoutWithoutSelection(document,
+            new DefaultRenderDevice { ViewPortWidth = 640, ViewPortHeight = 480 });
+        Assert.True(display.Fonts.TryMatch("used", 400, false, out var used));
+        Assert.Equal("https://cdn.example/css/main.css", Assert.Single(requester.Addresses));
+        _ = Assert.Single(used.Sources).Data;
+
+        Assert.Equal(new[] { "https://cdn.example/css/main.css", "https://cdn.example/css/used.woff2" }, requester.Addresses);
+    }
+
+    private sealed class FontStylesRequester : BaseRequester
+    {
+        private const string Styles = """
+            @font-face { font-family: used; src: url('./used.woff2'); }
+            @font-face { font-family: unused; src: url('./unused.woff2'); }
+            """;
+
+        public List<string> Addresses { get; } = [];
+
+        public override bool SupportsProtocol(string protocol) => protocol == "https";
+
+        protected override Task<IResponse?> PerformRequestAsync(Request request, CancellationToken cancellationToken)
+        {
+            Addresses.Add(request.Address.Href);
+            var stylesheet = request.Address.Href == "https://cdn.example/css/main.css";
+            return Task.FromResult<IResponse?>(new DefaultResponse
+            {
+                Address = request.Address,
+                StatusCode = stylesheet ? HttpStatusCode.OK : HttpStatusCode.NotFound,
+                Headers = new Dictionary<string, string> { ["Content-Type"] = stylesheet ? "text/css" : "font/woff2" },
+                Content = new MemoryStream(stylesheet ? Encoding.UTF8.GetBytes(Styles) : []),
+            });
+        }
+    }
 
     [Fact]
     public async Task EmbeddedFace_IsUsedForTheDeclaredFamily()

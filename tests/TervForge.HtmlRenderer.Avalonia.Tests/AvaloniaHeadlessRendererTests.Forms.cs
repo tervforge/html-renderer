@@ -1,0 +1,145 @@
+using System.Net;
+using System.Text;
+using AngleSharp.Html.Dom;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Xunit;
+
+namespace TervForge.HtmlRenderer.Avalonia.Tests;
+
+public sealed partial class AvaloniaHeadlessRendererTests
+{
+    [Fact]
+    public async Task BrowserInput_ReportsEditedValueAndAllowsHostToCancelSubmission()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var session = HeadlessUnitTestSession.StartNew(typeof(HeadlessTestApplication));
+        await session.Dispatch<int>(async () =>
+        {
+            var renderer = new AvaloniaHtmlRenderer { Focusable = true };
+            var window = new Window { Width = 500, Height = 300, Content = new ScrollViewer { Content = renderer } };
+            string? editedValue = null;
+            var submissionAttempted = false;
+            var submitted = false;
+            renderer.DocumentEvent += (_, args) =>
+            {
+                if (args.Type == "input" && args.Element is IHtmlInputElement input)
+                    editedValue = input.Value;
+                if (args.Type == "submit")
+                {
+                    submissionAttempted = true;
+                    args.Handled = true;
+                }
+            };
+            renderer.FormSubmitted += (_, _) => submitted = true;
+            window.Show();
+            try
+            {
+                renderer.LoadHtml("""
+                    <style>body{margin:0;height:160px}input{width:150px;height:35px}</style>
+                    <form action="/submit"><input name="name"><button>Submit</button></form>
+                    """, "https://example.test/");
+                while (double.IsNaN(renderer.Height))
+                    await Task.Delay(10, timeout.Token);
+
+                window.UpdateLayout();
+                Click(window, renderer, new Point(30, 18));
+                window.KeyTextInput("menu");
+                window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+
+                Assert.Equal("menu", editedValue);
+                Assert.True(submissionAttempted);
+                Assert.False(submitted);
+            }
+            finally
+            {
+                window.Close();
+            }
+
+            return 0;
+        }, timeout.Token);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task Submit_TextInputAndSubmitter_EncodeFieldsForTheSelectedMethod(bool useEnter, bool usePost)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var session = HeadlessUnitTestSession.StartNew(typeof(HeadlessTestApplication));
+
+        var formSubmission = await session.Dispatch<HtmlFormSubmittedEventArgs?>(async () =>
+        {
+            var renderer = new AvaloniaHtmlRenderer { Focusable = true };
+            var window = new Window { Width = 500, Height = 300, Content = new ScrollViewer { Content = renderer } };
+            HtmlFormSubmittedEventArgs? submitted = null;
+            renderer.FormSubmitted += (_, args) => submitted = args;
+            window.Show();
+            try
+            {
+                renderer.LoadHtml($$"""
+                    <!doctype html>
+                    <base href="/tools/">
+                    <style>
+                      body { margin: 0; height: 160px; }
+                      input[type=search], button { position: absolute; top: 15px; height: 36px }
+                      input[type=search] { left: 20px; width: 150px }
+                      button { left: 200px; width: 90px }
+                    </style>
+                    <form method="{{(usePost ? "post" : "get")}}" action="results?old=1">
+                      <input type="search" name="q" value="initial">
+                      <input type="hidden" name="lang" value="ru">
+                      <input type="hidden" name="omit" disabled value="bad">
+                      <button name="action" value="find">Search</button>
+                    </form>
+                    """, "https://example.test/home");
+                while (double.IsNaN(renderer.Height))
+                    await Task.Delay(20, timeout.Token);
+
+                window.UpdateLayout();
+                Click(window, renderer, new Point(45, 30));
+                window.KeyPressQwerty(PhysicalKey.A, RawInputModifiers.Control);
+                window.KeyReleaseQwerty(PhysicalKey.A, RawInputModifiers.Control);
+                window.KeyTextInput("привет & x🙂");
+                window.KeyPressQwerty(PhysicalKey.Backspace, RawInputModifiers.None);
+                window.KeyReleaseQwerty(PhysicalKey.Backspace, RawInputModifiers.None);
+                if (useEnter)
+                    window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+                else
+                    Click(window, renderer, new Point(230, 30));
+
+                return submitted;
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, timeout.Token);
+
+        Assert.NotNull(formSubmission);
+        Assert.Equal("https://example.test/tools/results", formSubmission.Address.GetLeftPart(UriPartial.Path));
+        if (usePost)
+        {
+            Assert.Equal("?old=1", formSubmission.Address.Query);
+            Assert.NotNull(formSubmission.PostBody);
+            Assert.Equal("q=привет & x&lang=ru&action=find",
+                WebUtility.UrlDecode(Encoding.ASCII.GetString(formSubmission.PostBody.Value.Span)));
+        }
+        else
+        {
+            Assert.Null(formSubmission.PostBody);
+            Assert.Equal("?q=привет & x&lang=ru&action=find", WebUtility.UrlDecode(formSubmission.Address.Query));
+        }
+    }
+
+    private static void Click(Window window, AvaloniaHtmlRenderer renderer, Point location)
+    {
+        var point = renderer.TranslatePoint(location, window)!.Value;
+        window.MouseDown(point, MouseButton.Left, RawInputModifiers.None);
+        window.MouseUp(point, MouseButton.Left, RawInputModifiers.None);
+    }
+}

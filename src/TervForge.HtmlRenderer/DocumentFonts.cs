@@ -354,7 +354,7 @@ public sealed class DocumentFontFaceSet : EventTarget, IEnumerable<DocumentFontF
     private void RefreshCssFaces()
     {
         var current = new Dictionary<string, DocumentFontFace>(StringComparer.Ordinal);
-        foreach (var face in FontFaceLoader.LoadCss(_document))
+        foreach (var face in FontFaceLoader.LoadCss(_document, deferNetwork: false))
         {
             var sourceKey = string.Join('|', face.Sources.Select(source =>
                 source.LocalFamily ?? (source.Data is { } data ? RuntimeHelpers.GetHashCode(data).ToString() : string.Empty)));

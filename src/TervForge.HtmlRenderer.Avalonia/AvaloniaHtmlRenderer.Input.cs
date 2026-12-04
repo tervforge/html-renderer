@@ -18,6 +18,8 @@ public sealed partial class AvaloniaHtmlRenderer
 
     /// <summary>Occurs when the user activates a link in the document.</summary>
     public event EventHandler<HtmlLinkClickedEventArgs>? LinkActivated;
+    /// <summary>Reports document clicks, text input, and form submission to the host.</summary>
+    public event EventHandler<HtmlDocumentEventArgs>? DocumentEvent;
     internal string SelectedText => _interaction?.SelectedText ?? string.Empty;
 
     internal void SelectAll()
@@ -93,6 +95,13 @@ public sealed partial class AvaloniaHtmlRenderer
             hit = harness.HoveredElement;
         }
 
+        if (hit is not null && (!RaiseDocumentEvent(hit, "click", cancelable: true) ||
+            !ReferenceEquals(_interaction, harness)))
+            return;
+
+        if (ActivateFormControl(FindFormControl(hit)))
+            return;
+
         for (var element = hit; element is not null; element = element.ParentElement)
         {
             if (element.LocalName == "a" && element.GetAttribute("href") is { Length: > 0 } href)
@@ -104,6 +113,16 @@ public sealed partial class AvaloniaHtmlRenderer
                 break;
             }
         }
+    }
+
+    private bool RaiseDocumentEvent(IElement element, string type, bool cancelable)
+    {
+        if (DocumentEvent is not { } handler)
+            return true;
+
+        var args = new HtmlDocumentEventArgs(element, type, cancelable);
+        handler(this, args);
+        return !cancelable || !args.Handled;
     }
 
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)

@@ -7,6 +7,7 @@ using TervForge.HtmlRenderer.Rendering;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Threading;
 using TervForge.HtmlRenderer.Skia;
 
 namespace TervForge.HtmlRenderer.Avalonia;
@@ -38,6 +39,47 @@ public sealed partial class AvaloniaHtmlRenderer : Control
     {
         if (Document is { } document) PreparedLayouts.Remove(document);
         RenderHtml(Html);
+    }
+
+    /// <summary>
+    /// Queues a frame update for the displayed document. Pass elements whose live state changed
+    /// without an observable DOM mutation, such as input values.
+    /// </summary>
+    public void QueueDocumentRefresh(IReadOnlyCollection<IElement>? stateChanges = null)
+    {
+        var document = Document?.Dom ?? _parsedDocument;
+        if (document is null)
+            return;
+
+        if (stateChanges is not null && _interaction is { } interaction)
+        {
+            foreach (var element in stateChanges)
+                if (ReferenceEquals(element.Owner, document))
+                    interaction.NotifyStateChanged(element);
+        }
+
+        var alreadyQueued = _queuedRefreshDocument is not null;
+        _queuedRefreshDocument = document;
+        if (!alreadyQueued)
+            Dispatcher.UIThread.Post(RefreshQueuedDocument, DispatcherPriority.Render);
+    }
+
+    private void RefreshQueuedDocument()
+    {
+        var document = _queuedRefreshDocument;
+        _queuedRefreshDocument = null;
+        if (document is null || !ReferenceEquals(Document?.Dom ?? _parsedDocument, document))
+            return;
+
+        if (!HasPreparedLayout && _interaction is InteractiveHtmlRendererState state &&
+            state.TryUpdateFullPageFrame() is { } updated)
+        {
+            ApplyPageLayout(document, new PageLayout(state, updated.Frame.DisplayList, updated.Height, updated.Frame.HitTestMap));
+        }
+        else
+        {
+            RefreshDocument();
+        }
     }
 
     private sealed record PreparedLayout(DisplayList List, double Height, DefaultRenderDevice? SelectionDevice);
@@ -81,13 +123,16 @@ public sealed partial class AvaloniaHtmlRenderer : Control
     private bool HasPreparedLayout => Document is { } document && PreparedLayouts.TryGetValue(document, out _);
 
     private DisplayList? _displayList;
+    private IDocument? _queuedRefreshDocument;
 
     // the page as laid out, without the selection: a changed selection is painted onto it again
     // instead of laying the page out again (see RepaintSelection)
     private DisplayList? _layoutList;
 
     private CancellationTokenSource? _parseCancellation;
-    private (string Html, string BaseUri, Action<IDocument, CancellationToken> Initialize)? _documentInitialization;
+    private (string Html, string BaseUri, Func<IDocument, Action, CancellationToken, ValueTask> Initialize)?
+        _documentInitialization;
+    private bool _showingPreview;
 
     // the document of HTML that was replaced: its frame is shown until the new one is ready, and
     // disposing its context clears it, so it is disposed only once the frame no longer shows it
@@ -133,11 +178,94 @@ public sealed partial class AvaloniaHtmlRenderer : Control
     /// <summary>Base URI used to resolve relative images, stylesheets and other document resources.</summary>
     public string? BaseUri { get; set; }
 
+    /// <summary>Occurs when HTML loaded by this control has produced its first layout.</summary>
+    public event EventHandler? DocumentRendered;
+
+    /// <summary>Occurs when a read-only HTML frame is displayed during document initialization.</summary>
+    public event EventHandler? DocumentPreviewRendered;
+
+    /// <summary>Occurs when the current HTML cannot be parsed or laid out.</summary>
+    public event EventHandler? DocumentRenderFailed;
+
+    /// <summary>Gets the vertical layout offset of an HTML URL fragment, without the leading hash.</summary>
+    public bool TryGetFragmentOffset(string fragment, out double offset)
+    {
+        offset = 0;
+        if ((Document?.Dom ?? _parsedDocument) is not { } document ||
+            _interaction is not InteractiveHtmlRendererState state)
+            return false;
+
+        if (fragment.Length == 0)
+            return true;
+
+        var decoded = Uri.UnescapeDataString(fragment);
+        var target = FindTarget(fragment) ?? (decoded == fragment ? null : FindTarget(decoded));
+        if (target is null)
+            return string.Equals(decoded, "top", StringComparison.OrdinalIgnoreCase);
+
+        var layout = state.GetLayoutSnapshot(document);
+        if (layout.Metrics.TryGetValue(target, out var metrics))
+        {
+            offset = ElementCssomViewExtensions.ApplyTransforms(target, metrics.ReportedBox).Y;
+            return double.IsFinite(offset);
+        }
+
+        // An empty inline anchor can sit between blocks without producing a line box of its own.
+        if (target.LocalName != "a" || target.HasChildNodes)
+            return false;
+
+        for (var element = target; element is not null; element = element.ParentElement)
+        {
+            if (layout.StyleMaps.TryGetValue(element, out var style) &&
+                string.Equals(style.GetValueOrDefault("display"), "none", StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
+
+        foreach (var following in new[] { true, false })
+        {
+            for (var element = target; element is not null; element = element.ParentElement)
+            {
+                for (var neighbor = following ? element.NextElementSibling : element.PreviousElementSibling;
+                    neighbor is not null; neighbor = following ? neighbor.NextElementSibling : neighbor.PreviousElementSibling)
+                {
+                    if (!layout.Metrics.TryGetValue(neighbor, out metrics))
+                        continue;
+
+                    var box = ElementCssomViewExtensions.ApplyTransforms(neighbor, metrics.ReportedBox);
+                    offset = following ? box.Y : box.Y + box.Height;
+                    return double.IsFinite(offset);
+                }
+            }
+        }
+
+        return false;
+
+        IElement? FindTarget(string name) => document.GetElementById(name) ??
+            document.GetElementsByTagName("a").FirstOrDefault(element => element.GetAttribute("name") == name);
+    }
+
     /// <summary>Loads HTML at the supplied address, reloading resources even when the markup is unchanged.</summary>
     public void LoadHtml(string html, string baseUri) => LoadHtml(html, baseUri, null);
 
     /// <summary>Loads HTML and optionally initializes the DOM on the worker before its first layout.</summary>
-    public void LoadHtml(string html, string baseUri, Action<IDocument, CancellationToken>? initializeDocument)
+    public void LoadHtml(string html, string baseUri, Action<IDocument, CancellationToken>? initializeDocument) =>
+        LoadHtmlWithAsyncInitialization(html, baseUri, initializeDocument is null ? null : (document, token) =>
+        {
+            initializeDocument(document, token);
+            return ValueTask.CompletedTask;
+        });
+
+    /// <summary>Loads HTML and awaits DOM initialization on the worker before its first layout.</summary>
+    public void LoadHtmlWithAsyncInitialization(
+        string html, string baseUri, Func<IDocument, CancellationToken, ValueTask>? initializeDocument) =>
+        LoadHtmlWithProgressiveInitialization(html, baseUri, initializeDocument is null ? null :
+            (document, _, token) => initializeDocument(document, token));
+
+    /// <summary>
+    /// Loads HTML on the worker. The initializer may request a read-only frame before initialization finishes.
+    /// </summary>
+    public void LoadHtmlWithProgressiveInitialization(
+        string html, string baseUri, Func<IDocument, Action, CancellationToken, ValueTask>? initializeDocument)
     {
         _documentInitialization = initializeDocument is null ? null : (html, baseUri, initializeDocument);
         BaseUri = baseUri;
@@ -160,6 +288,7 @@ public sealed partial class AvaloniaHtmlRenderer : Control
 
     private void InvalidateDocument()
     {
+        _textInput = null;
         _interaction?.EndTextSelection();
         _interaction = null;
         _hitTestMap = null;
@@ -172,6 +301,12 @@ public sealed partial class AvaloniaHtmlRenderer : Control
     {
         var previous = _parseCancellation;
         _parseCancellation = null;
+        if (_showingPreview)
+        {
+            _showingPreview = false;
+            _displayList = null;
+            InvalidateVisual();
+        }
         previous?.Cancel();
     }
 
@@ -267,6 +402,11 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         _layoutList = layoutList;
         _displayList = TervForge.HtmlRenderer.HtmlRenderer.WithSelection(document, layoutList);
         DisposeRetiredDocument();
+        UpdateLayoutSize(contentHeight, prepared);
+    }
+
+    private void UpdateLayoutSize(double contentHeight, bool prepared = false)
+    {
         // Keep the height equal to the new content height, even when the page shrinks.
         if (prepared ? Math.Ceiling(contentHeight) != Height : contentHeight > 0 && Math.Abs(contentHeight - Bounds.Height) > 1)
         {
@@ -294,15 +434,21 @@ public sealed partial class AvaloniaHtmlRenderer : Control
 
         try
         {
-            document = await Task.Run(() =>
-                ParseDocumentAsync(source, baseUri, baseStylesheet, device, initializeDocument, parse.Token));
+            await Task.Run(async () =>
+            {
+                var parsed = await ParseDocumentAsync(source, baseUri, baseStylesheet, device, parse.Token).ConfigureAwait(false);
+                document = parsed;
+                if (initializeDocument is not null)
+                        await initializeDocument(parsed, () => RenderPreview(parsed, device, parse), parse.Token).ConfigureAwait(false);
+                await parsed.WaitForReadyAsync().WaitAsync(parse.Token).ConfigureAwait(false);
+            });
 
             while (_parseCancellation == parse)
             {
                 layout = await Task.Run(() =>
                 {
                     parse.Token.ThrowIfCancellationRequested();
-                    return BuildPageLayout(document, device);
+                    return BuildPageLayout(document!, device);
                 });
 
                 var width = Math.Max(1, (int)Math.Round(Bounds.Width));
@@ -336,25 +482,63 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         }
 
         _parseCancellation = null;
+        _showingPreview = false;
         if (document is null || layout is null)
         {
             // the page of the HTML before must not stay as if it were this one's
-            document?.Context.Dispose();
             _displayList = null;
             _layoutList = null;
+            document?.Context.Dispose();
             DisposeRetiredDocument();
             InvalidateVisual();
+            DocumentRenderFailed?.Invoke(this, EventArgs.Empty);
         }
         else
         {
             _parsedDocument = document;
             ApplyPageLayout(document, layout);
+            DocumentRendered?.Invoke(this, EventArgs.Empty);
         }
     }
 
+    private void RenderPreview(IDocument document, DefaultRenderDevice device, CancellationTokenSource parse)
+    {
+        parse.Token.ThrowIfCancellationRequested();
+        // A preview must not delay scripts while the document is still loading its resources.
+        if (document.ReadyState != DocumentReadyState.Complete)
+            return;
+
+        DisplayList list;
+        double height;
+        try
+        {
+            // The document remains on the worker. Only its independent paint commands reach the UI.
+            (list, height) = new TervForge.HtmlRenderer.HtmlRenderer()
+                .BuildFullPageLayoutWithoutSelection(document, device);
+        }
+        catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException))
+        {
+            System.Diagnostics.Trace.TraceWarning($"TervForge.HtmlRenderer: preview layout failed ({exception.GetType().Name}).");
+            return;
+        }
+        if (height <= 0 || list.Commands.Count == 0)
+            return;
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_parseCancellation != parse)
+                return;
+
+            _showingPreview = true;
+            _displayList = list;
+            DisposeRetiredDocument();
+            UpdateLayoutSize(height);
+            DocumentPreviewRendered?.Invoke(this, EventArgs.Empty);
+        });
+    }
+
     private static async Task<IDocument> ParseDocumentAsync(
-        string source, string? baseUri, string? baseStylesheet, DefaultRenderDevice device,
-        Action<IDocument, CancellationToken>? initializeDocument, CancellationToken cancellationToken)
+        string source, string? baseUri, string? baseStylesheet, DefaultRenderDevice device, CancellationToken cancellationToken)
     {
         var configuration = Configuration.Default
             .WithCss()
@@ -384,8 +568,6 @@ public sealed partial class AvaloniaHtmlRenderer : Control
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            initializeDocument?.Invoke(document, cancellationToken);
-            await document.WaitForReadyAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
             return document;
         }
         catch

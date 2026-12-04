@@ -11046,6 +11046,19 @@ public sealed partial class HtmlRenderer
                         ? contentX + Math.Max(0f, (contentWidth - labelWidth) / 2f)
                         : contentX + labelInset;
 
+                    if (kind == FormControlKind.TextLike &&
+                        element is IHtmlInputElement { IsFocused: true, Type: "text" or "search" } input &&
+                        input.SelectionEnd > input.SelectionStart)
+                    {
+                        var start = Math.Clamp(input.SelectionStart, 0, label.Length);
+                        var end = Math.Clamp(input.SelectionEnd, start, label.Length);
+                        var left = MeasureTextWidth(context, label[..start], textStyle);
+                        var right = Math.Min(contentWidth, MeasureTextWidth(context, label[..end], textStyle));
+                        if (right > left)
+                            displayList.FillRect(new RenderRect(labelX + left, baselineY - (textStyle.FontSize * FormControlTextAscentRatio),
+                                right - left, visualTextHeight), new RenderColor(62, 118, 200, 90));
+                    }
+
                     DrawStyledText(context, displayList, label, labelX, baselineY, textStyle, decorate: false);
                 }
                 else if (kind == FormControlKind.TextLike && ResolvePlaceholder(element) is { } placeholder)
