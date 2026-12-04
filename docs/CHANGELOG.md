@@ -1,7 +1,9 @@
-# Unreleased
+# 0.11.7
 
-- A face whose font cannot be fetched leaves its family to its other faces (e.g. regular text in place of a missing bold face), as before fonts were fetched on use
-- Selecting text on a page prepared with `HtmlControl.PrepareDocument` or `TryPrepareUpdatedDocument` takes the text from that layout instead of laying the page out again, and blocks appended afterwards are still laid out on their own
+Released on Friday, December 4 2026.
+
+- Select text on prepared pages without laying out the whole page again. Appended blocks can still be laid out on their own.
+- Try other faces from the same font family if the requested web font fails to load.
 
 # 0.11.6
 
