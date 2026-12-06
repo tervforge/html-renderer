@@ -528,6 +528,13 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
         return GetFullPageFrame();
     }
 
+    internal (RenderedFrame Frame, double Height) PreparePreviewLayout()
+    {
+        PrepareFrame(overscan: 0, viewportOnly: true);
+        var (frame, height) = GetFullPageFrame();
+        return (frame, Math.Min(height, frame.ViewportHeight));
+    }
+
     internal (RenderedFrame Frame, double Height)? TryUpdateFullPageFrame() =>
         UpdateFrame() is null ? null : GetFullPageFrame();
 

@@ -1,5 +1,6 @@
 using AngleSharp;
 using AngleSharp.Css;
+using AngleSharp.Io;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -10,6 +11,51 @@ namespace TervForge.HtmlRenderer.Avalonia.Tests;
 
 public sealed partial class AvaloniaHeadlessRendererTests
 {
+    [Fact]
+    public async Task LoadHtml_CustomResourceRequester_LoadsTheExternalStylesheet()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var session = HeadlessUnitTestSession.StartNew(typeof(HeadlessTestApplication));
+        var height = await session.Dispatch<double>(async () =>
+        {
+            var renderer = new AvaloniaHtmlRenderer { ResourceRequester = new StylesheetRequester() };
+            var rendered = new TaskCompletionSource<double>(TaskCreationOptions.RunContinuationsAsynchronously);
+            renderer.DocumentRendered += (_, _) => rendered.TrySetResult(renderer.Height);
+            var window = new Window { Width = 400, Height = 300, Content = new ScrollViewer { Content = renderer } };
+            window.Show();
+            try
+            {
+                renderer.LoadHtml("<link rel='stylesheet' href='https://cdn.test/site.css'><div>Content</div>",
+                    "https://example.test/");
+                return await rendered.Task.WaitAsync(timeout.Token);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, timeout.Token);
+
+        Assert.Equal(640d, height);
+    }
+
+    private sealed class StylesheetRequester : BaseRequester
+    {
+        public override bool SupportsProtocol(string protocol) => protocol == "https";
+
+        protected override Task<IResponse?> PerformRequestAsync(Request request, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var response = new DefaultResponse
+            {
+                Address = request.Address,
+                StatusCode = System.Net.HttpStatusCode.OK,
+                Content = new System.IO.MemoryStream("body{margin:0}div{height:640px}"u8.ToArray()),
+            };
+            response.Headers["Content-Type"] = "text/css";
+            return Task.FromResult<IResponse?>(response);
+        }
+    }
+
     [Fact]
     public void RendererControl_ProducesAFrameInsideHeadlessWindow()
     {
@@ -224,6 +270,93 @@ public sealed partial class AvaloniaHeadlessRendererTests
 
                 await cancelled.Task.WaitAsync(timeout.Token);
                 Assert.InRange(await firstLayout.Task.WaitAsync(timeout.Token), 639, 641);
+            }
+            finally
+            {
+                window.Close();
+            }
+            return 0;
+        }, timeout.Token);
+    }
+
+    [Fact]
+    public async Task StopPendingLoad_PreviewVisible_KeepsPreviewAndAllowsReload()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var session = HeadlessUnitTestSession.StartNew(typeof(HeadlessTestApplication));
+        await session.Dispatch<int>(async () =>
+        {
+            var renderer = new AvaloniaHtmlRenderer();
+            var window = new Window { Width = 400, Height = 300, Content = new ScrollViewer { Content = renderer } };
+            var previewReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var canceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var rendered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            renderer.DocumentPreviewRendered += (_, _) => previewReady.TrySetResult();
+            renderer.DocumentRendered += (_, _) => rendered.TrySetResult();
+            window.Show();
+            try
+            {
+                var html = Page(640);
+                const string address = "https://example.test/";
+                renderer.LoadHtmlWithProgressiveInitialization(html, address, async (_, preview, token) =>
+                {
+                    preview();
+                    using var registration = token.Register(() => canceled.TrySetResult());
+                    await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                });
+                await previewReady.Task.WaitAsync(timeout.Token);
+                window.UpdateLayout();
+                var previewHeight = renderer.Bounds.Height;
+
+                renderer.StopPendingLoad();
+                await canceled.Task.WaitAsync(timeout.Token);
+                window.Width = 450;
+                window.UpdateLayout();
+
+                Assert.Equal(previewHeight, renderer.Bounds.Height);
+                Assert.False(rendered.Task.IsCompleted);
+                renderer.LoadHtml(html, address);
+                await rendered.Task.WaitAsync(timeout.Token);
+                Assert.Equal(640d, renderer.Height);
+            }
+            finally
+            {
+                window.Close();
+            }
+            return 0;
+        }, timeout.Token);
+    }
+
+    [Fact]
+    public async Task LoadHtmlWithProgressiveInitialization_LongPage_UsesViewportUntilInteractiveLayout()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var session = HeadlessUnitTestSession.StartNew(typeof(HeadlessTestApplication));
+        await session.Dispatch<int>(async () =>
+        {
+            var renderer = new AvaloniaHtmlRenderer();
+            var window = new Window { Width = 400, Height = 300, Content = new ScrollViewer { Content = renderer } };
+            var finishInitialization = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var previewHeight = new TaskCompletionSource<double>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var fullHeight = new TaskCompletionSource<double>(TaskCreationOptions.RunContinuationsAsynchronously);
+            renderer.DocumentPreviewRendered += (_, _) =>
+                previewHeight.TrySetResult(double.IsNaN(renderer.Height) ? renderer.Bounds.Height : renderer.Height);
+            renderer.DocumentRendered += (_, _) => fullHeight.TrySetResult(renderer.Height);
+            window.Show();
+            try
+            {
+                var html = "<body style='margin:0'><div style='height:100px'>First row</div>" +
+                    string.Concat(Enumerable.Repeat("<div style='height:50px'>Another row</div>", 50)) + "</body>";
+                renderer.LoadHtmlWithProgressiveInitialization(html, "https://example.test/", async (_, preview, token) =>
+                {
+                    preview();
+                    await finishInitialization.Task.WaitAsync(token);
+                });
+
+                Assert.InRange(await previewHeight.Task.WaitAsync(timeout.Token), 100, 300);
+                Assert.False(fullHeight.Task.IsCompleted);
+                finishInitialization.SetResult();
+                Assert.Equal(2600d, await fullHeight.Task.WaitAsync(timeout.Token));
             }
             finally
             {

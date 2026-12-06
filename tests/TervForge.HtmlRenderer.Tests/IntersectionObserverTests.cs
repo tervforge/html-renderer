@@ -7,6 +7,7 @@ using AngleSharp.Css;
 using AngleSharp.Dom;
 using AngleSharp.Html.Dom;
 using AngleSharp.Io;
+using TervForge.HtmlRenderer.Rendering;
 
 /// <summary>
 /// The IntersectionObserver: what it tells about boxes in the viewport or in another box.
@@ -31,6 +32,32 @@ public sealed class IntersectionObserverTests
             <!doctype html><html><head><style>html, body { margin: 0; padding: 0; }</style></head><body>{{body}}</body></html>
             """));
         return (document, context.GetDomHarness(), document.DefaultView!);
+    }
+
+    [Fact]
+    public async Task UpdateViewport_ExternalScroll_ReportsRectanglesRelativeToTheVisibleArea()
+    {
+        var (document, _, window) = await OpenAsync("""<div style="height: 1000px"></div><div id="t" style="height: 100px"></div>""");
+        using var lifetime = document;
+        var probe = new Probe();
+        var observer = IntersectionObserver.CreateForViewportHost(window, probe.Callback,
+            new IntersectionObserverOptions { Threshold = 0.5d });
+        observer.Observe(document.GetElementById("t")!);
+        Assert.Empty(probe.Entries);
+
+        observer.UpdateViewport(new RenderRect(0, 0, 300, 200), 10);
+        observer.UpdateViewport(new RenderRect(0, 850, 300, 200), 20);
+        observer.UpdateViewport(new RenderRect(0, 850, 300, 200), 30);
+
+        Assert.Collection(probe.Entries, offscreen => Assert.False(offscreen.IsIntersecting), visible =>
+        {
+            Assert.True(visible.IsIntersecting);
+            Assert.Equal(0.5, visible.IntersectionRatio);
+            Assert.Equal(0d, visible.RootBounds!.Top);
+            Assert.Equal(150d, visible.BoundingClientRect.Top);
+            Assert.Equal(50d, visible.IntersectionRect.Height);
+            Assert.Equal(20d, visible.Time);
+        });
     }
 
     [Fact]

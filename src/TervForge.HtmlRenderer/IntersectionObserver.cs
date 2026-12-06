@@ -141,7 +141,7 @@ public sealed class IntersectionObserver
     private static readonly char[] Spaces = [' ', '\t', '\r', '\n', '\f'];
 
     private readonly IntersectionObserverCallback _callback;
-    private readonly LayoutObserverScheduler _scheduler;
+    private readonly LayoutObserverScheduler? _scheduler;
     private readonly (double Value, bool IsPercentage)[] _margin;
     private readonly List<IntersectionObserverEntry> _queue = [];
     private readonly Dictionary<IElement, Registration> _targets = new(ReferenceEqualityComparer.Instance);
@@ -154,12 +154,17 @@ public sealed class IntersectionObserver
     /// <param name="options">The options of the observer.</param>
     [DomConstructor]
     public IntersectionObserver(IWindow window, IntersectionObserverCallback callback, IntersectionObserverOptions? options = null)
+        : this(window, callback, options, useLayoutScheduler: true)
+    {
+    }
+
+    private IntersectionObserver(IWindow window, IntersectionObserverCallback callback, IntersectionObserverOptions? options, bool useLayoutScheduler)
     {
         ArgumentNullException.ThrowIfNull(window);
         ArgumentNullException.ThrowIfNull(callback);
 
         _callback = callback;
-        _scheduler = LayoutObserverScheduler.For(window.Document);
+        _scheduler = useLayoutScheduler ? LayoutObserverScheduler.For(window.Document) : null;
         _margin = ParseMargin(options?.RootMargin);
         Root = options?.Root;
         Thresholds = ParseThresholds(options?.Threshold);
@@ -169,6 +174,10 @@ public sealed class IntersectionObserver
             throw new DomException(DomError.TypeMismatch);
         }
     }
+
+    /// <summary>Creates an observer measured explicitly by a host that owns the page viewport.</summary>
+    public static IntersectionObserver CreateForViewportHost(IWindow window, IntersectionObserverCallback callback,
+        IntersectionObserverOptions? options = null) => new(window, callback, options, useLayoutScheduler: false);
 
     /// <summary>
     /// Gets the element or document whose box targets are compared with, if any.
@@ -197,10 +206,10 @@ public sealed class IntersectionObserver
     {
         ArgumentNullException.ThrowIfNull(target);
 
-        if (_targets.TryAdd(target, new Registration()))
+        if (_targets.TryAdd(target, new Registration()) && _scheduler is { } scheduler)
         {
-            _scheduler.Add(this);
-            _scheduler.Schedule();
+            scheduler.Add(this);
+            scheduler.Schedule();
         }
     }
 
@@ -215,7 +224,7 @@ public sealed class IntersectionObserver
 
         if (_targets.Remove(target) && _targets.Count == 0)
         {
-            _scheduler.Remove(this);
+            _scheduler?.Remove(this);
         }
     }
 
@@ -227,7 +236,7 @@ public sealed class IntersectionObserver
     {
         _targets.Clear();
         _queue.Clear();
-        _scheduler.Remove(this);
+        _scheduler?.Remove(this);
     }
 
     /// <summary>
@@ -245,11 +254,22 @@ public sealed class IntersectionObserver
     /// <summary>
     /// Compares the targets with the root, and tells the callback of what changed.
     /// </summary>
-    internal void Update(double time)
+    internal void Update(double time) => Update(time, null);
+
+    /// <summary>Measures the host viewport in document coordinates and reports rectangles relative to its origin.</summary>
+    public void UpdateViewport(RenderRect viewport, double time)
+    {
+        if (_scheduler is not null)
+            throw new InvalidOperationException("This observer is driven by the layout scheduler.");
+
+        Update(time, viewport);
+    }
+
+    private void Update(double time, RenderRect? hostViewport)
     {
         foreach (var (target, registration) in _targets.ToArray())
         {
-            var entry = Measure(target, time);
+            var entry = Measure(target, time, hostViewport);
             var ratio = entry.IntersectionRatio;
             var index = Array.FindIndex(Thresholds, m => m > ratio);
             var thresholdIndex = index < 0 ? Thresholds.Length : index;
@@ -268,18 +288,22 @@ public sealed class IntersectionObserver
         }
     }
 
-    private IntersectionObserverEntry Measure(IElement target, double time)
+    private IntersectionObserverEntry Measure(IElement target, double time, RenderRect? hostViewport)
     {
         var box = ElementCssomViewExtensions.GetRenderedBox(target);
         var isNested = Root is null && target.Owner?.Context.Parent is not null;
         var isSameOrigin = !isNested || IsSameOriginAsTop(target.Owner!);
         // a margin isn't for a page to learn anything about what is around it
-        var rootBox = isNested ? GetTopViewport(target.Owner!, isSameOrigin) : GetRootBox(target);
-        var rootBounds = rootBox is { } bounds && isSameOrigin ? ToDomRect(bounds) : null;
+        var viewport = isNested ? null : hostViewport;
+        var rootBox = isNested ? GetTopViewport(target.Owner!, isSameOrigin) : GetRootBox(target, viewport);
+        IDomRect RelativeToViewport(RenderRect rect) => viewport is { } view
+            ? ToDomRect(new RenderRect(rect.X - view.X, rect.Y - view.Y, rect.Width, rect.Height))
+            : ToDomRect(rect);
+        var rootBounds = rootBox is { } bounds && isSameOrigin ? RelativeToViewport(bounds) : null;
 
         if (box is not { } targetBox || rootBox is not { } root || !IsInsideRoot(target))
         {
-            return new IntersectionObserverEntry(time, rootBounds, box is { } some ? ToDomRect(some) : new DomRect(), new DomRect(), false, 0d, target);
+            return new IntersectionObserverEntry(time, rootBounds, box is { } some ? RelativeToViewport(some) : new DomRect(), new DomRect(), false, 0d, target);
         }
 
         var clip = ElementCssomViewExtensions.GetClipTo(target, Root as IElement);
@@ -289,9 +313,9 @@ public sealed class IntersectionObserver
         if (isNested)
         {
             // through the frames around it, in which the rest of the way is what counts
-            if (GetViewport(target.Owner!) is { } viewport)
+            if (GetViewport(target.Owner!) is { } frameViewport)
             {
-                visible = Intersect(visible, viewport);
+                visible = Intersect(visible, frameViewport);
             }
 
             for (var document = target.Owner!; visible.Width >= 0 && visible.Height >= 0 && GetFrame(document) is { } frame; document = frame.Owner!)
@@ -315,13 +339,13 @@ public sealed class IntersectionObserver
 
         if (visible.Width < 0 || visible.Height < 0)
         {
-            return new IntersectionObserverEntry(time, rootBounds, ToDomRect(targetBox), new DomRect(), false, 0d, target);
+            return new IntersectionObserverEntry(time, rootBounds, RelativeToViewport(targetBox), new DomRect(), false, 0d, target);
         }
 
         var area = (double)targetBox.Width * targetBox.Height;
         var ratio = area > 0 ? Math.Min(1d, visible.Width * (double)visible.Height / area) : 1d;
         var rect = new RenderRect(visible.X - offset.X, visible.Y - offset.Y, visible.Width, visible.Height);
-        return new IntersectionObserverEntry(time, rootBounds, ToDomRect(targetBox), ToDomRect(rect), true, ratio, target);
+        return new IntersectionObserverEntry(time, rootBounds, RelativeToViewport(targetBox), RelativeToViewport(rect), true, ratio, target);
     }
 
     /// <summary>
@@ -404,7 +428,7 @@ public sealed class IntersectionObserver
         return false;
     }
 
-    private RenderRect? GetRootBox(IElement target)
+    private RenderRect? GetRootBox(IElement target, RenderRect? hostViewport)
     {
         RenderRect box;
 
@@ -416,6 +440,10 @@ public sealed class IntersectionObserver
             }
 
             box = padding;
+        }
+        else if (hostViewport is { } viewport)
+        {
+            box = viewport;
         }
         else
         {

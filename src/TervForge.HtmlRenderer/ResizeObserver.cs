@@ -116,7 +116,7 @@ public sealed class ResizeObserver
     private const double DefaultResolution = 96d;
 
     private readonly ResizeObserverCallback _callback;
-    private readonly LayoutObserverScheduler _scheduler;
+    private readonly LayoutObserverScheduler? _scheduler;
     private readonly List<Observation> _observations = [];
 
     /// <summary>
@@ -126,12 +126,30 @@ public sealed class ResizeObserver
     /// <param name="callback">The callback receiving the changes.</param>
     [DomConstructor]
     public ResizeObserver(IWindow window, ResizeObserverCallback callback)
+        : this(window, callback, useLayoutScheduler: true)
+    {
+    }
+
+    private ResizeObserver(IWindow window, ResizeObserverCallback callback, bool useLayoutScheduler)
     {
         ArgumentNullException.ThrowIfNull(window);
         ArgumentNullException.ThrowIfNull(callback);
 
         _callback = callback;
-        _scheduler = LayoutObserverScheduler.For(window.Document);
+        _scheduler = useLayoutScheduler ? LayoutObserverScheduler.For(window.Document) : null;
+    }
+
+    /// <summary>Creates an observer measured explicitly by the host after applying layout.</summary>
+    public static ResizeObserver CreateForLayoutHost(IWindow window, ResizeObserverCallback callback) =>
+        new(window, callback, useLayoutScheduler: false);
+
+    /// <summary>Reports observed sizes that changed in the host's layout.</summary>
+    public void UpdateLayout()
+    {
+        if (_scheduler is not null)
+            throw new InvalidOperationException("This observer is driven by the layout scheduler.");
+
+        DeliverChanges(depth: 0);
     }
 
     /// <summary>
@@ -164,8 +182,11 @@ public sealed class ResizeObserver
         }
 
         _observations.Add(new Observation(target, box));
-        _scheduler.Add(this);
-        _scheduler.Schedule();
+        if (_scheduler is { } scheduler)
+        {
+            scheduler.Add(this);
+            scheduler.Schedule();
+        }
     }
 
     /// <summary>
@@ -181,7 +202,7 @@ public sealed class ResizeObserver
 
         if (_observations.Count == 0)
         {
-            _scheduler.Remove(this);
+            _scheduler?.Remove(this);
         }
     }
 
@@ -192,7 +213,7 @@ public sealed class ResizeObserver
     public void Disconnect()
     {
         _observations.Clear();
-        _scheduler.Remove(this);
+        _scheduler?.Remove(this);
     }
 
     /// <summary>
