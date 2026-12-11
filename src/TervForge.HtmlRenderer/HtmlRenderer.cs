@@ -75,7 +75,7 @@ public sealed partial class HtmlRenderer
         /// <summary>The nodes of the render tree by element, as rendered last (see CollectSpecifiedStyles).</summary>
         public Dictionary<IElement, ElementRenderNode> Nodes { get; } = new(ReferenceEqualityComparer.Instance);
 
-        /// <summary>The computed `::placeholder` styles of text fields (see ResolvePlaceholderTextStyle).</summary>
+        /// <summary>The computed `::placeholder` styles of text fields (see ResolvePlaceholderPaint).</summary>
         public Dictionary<IElement, Dictionary<string, string>> PlaceholderStyles { get; } = new(ReferenceEqualityComparer.Instance);
 
         /// <summary>What the pass took, see <see cref="RenderedFrame.Metrics"/>.</summary>
@@ -132,6 +132,10 @@ public sealed partial class HtmlRenderer
     private sealed class DocumentImageCache
     {
         public Dictionary<string, CachedImageResource?> Resources { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Downloads <see cref="StartImagePrefetch"/> started, by the same keys as
+        /// <see cref="Resources"/>; guarded by the lock on <see cref="Resources"/>.</summary>
+        public Dictionary<string, Task<CachedImageResource?>> Pending { get; } = new(StringComparer.Ordinal);
     }
 
     private sealed record CachedImageResource(RenderedImage Image, int NaturalWidth, int NaturalHeight)
@@ -188,8 +192,10 @@ public sealed partial class HtmlRenderer
     /// <param name="IsLayerRoot">If it paints as a layer of its own (positioned, z-indexed or a stacking context).</param>
     /// <param name="ZIndex">Its z-index, 0 for auto.</param>
     /// <param name="ClipsOverflow">If its content is clipped to its padding box.</param>
+    /// <param name="ClipsOverflowX">Which of those axes clips it in turn (see <see cref="ResolveOverflowClipAxes"/>).</param>
+    /// <param name="ClipsOverflowY">Which of those axes clips it in turn (see <see cref="ResolveOverflowClipAxes"/>).</param>
     /// <param name="IsHidden">If it is not hit itself (visibility: hidden, pointer-events: none).</param>
-    internal readonly record struct HitTestLayer(bool IsLayerRoot, int ZIndex, bool ClipsOverflow, bool IsHidden);
+    internal readonly record struct HitTestLayer(bool IsLayerRoot, int ZIndex, bool ClipsOverflow, bool ClipsOverflowX, bool ClipsOverflowY, bool IsHidden);
 
     private readonly record struct LayoutContext(
         int Width,
@@ -366,10 +372,14 @@ public sealed partial class HtmlRenderer
         var visibility = styleMap.GetValueOrDefault("visibility")?.Trim();
         var pointerEvents = styleMap.GetValueOrDefault("pointer-events")?.Trim();
 
+        var (clipsOverflowX, clipsOverflowY) = ResolveOverflowClipAxes(styleMap);
+
         return new HitTestLayer(
             isPositioned || isStackingContext,
             hasZIndex && (isPositioned || isItem) ? zIndex : 0,
-            ShouldClipOverflow(styleMap),
+            clipsOverflowX || clipsOverflowY,
+            clipsOverflowX,
+            clipsOverflowY,
             string.Equals(visibility, "hidden", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(visibility, "collapse", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(pointerEvents, "none", StringComparison.OrdinalIgnoreCase));
@@ -1058,6 +1068,7 @@ public sealed partial class HtmlRenderer
             CollectSpecifiedStyles(renderTree, context);
             ResolveWritingModeSystems(renderTree, WritingModeKind.HorizontalTb, context);
             CreateStyleMapsInParallel(renderTree, context);
+            StartImagePrefetch(document, renderTree, context);
         }
 
         if (metrics is not null)
@@ -1695,7 +1706,7 @@ public sealed partial class HtmlRenderer
                 };
             }
             else if (IsReplacedElement(element) &&
-                TryResolveReplacedContentWidth(node, styleMap, flowContainingWidth, out var replacedWidth))
+                TryResolveReplacedContentWidth(node, styleMap, flowContainingWidth, context, out var replacedWidth))
             {
                 // A replaced element is as wide as its image, not as wide as its container.
                 specifiedContentWidth = replacedWidth;
@@ -1890,7 +1901,7 @@ public sealed partial class HtmlRenderer
 
         // A replaced element without an authored height is as tall as its (scaled) image.
         if (float.IsNaN(resolvedContentHeight) && IsReplacedElement(element) &&
-            TryResolveReplacedElementImage(node, styleMap, flowContainingWidth, 0f, 0f, out _, out var replacedRect, out var replacedClip))
+            TryResolveReplacedElementImage(node, styleMap, flowContainingWidth, 0f, 0f, context, out _, out var replacedRect, out var replacedClip))
         {
             resolvedContentHeight = replacedClip?.Height ?? replacedRect.Height;
         }
@@ -2404,6 +2415,15 @@ public sealed partial class HtmlRenderer
             isRelative ? (float.IsNaN(cssBottomOffset) ? float.IsNaN(cssTopOffset) ? 0f : -cssTopOffset : cssBottomOffset) : float.NaN);
 
         var clipsOverflow = ShouldClipOverflow(styleMap);
+        var overflowClip = clipsOverflow
+            ? ResolveOverflowClip(
+                ResolveOverflowClipAxes(styleMap),
+                new RenderRect(
+                    borderBoxX + borderLeft,
+                    borderBoxY + borderTop,
+                    Math.Max(0f, borderBoxWidth - borderLeft - borderRight),
+                    Math.Max(0f, borderBoxHeight - borderTop - borderBottom)))
+            : default;
 
         // Percentage radii refer to the border box, which is only known now.
         box = box with { BorderRadius = ResolveBorderRadii(styleMap, borderBoxWidth, borderBoxHeight) };
@@ -2433,15 +2453,10 @@ public sealed partial class HtmlRenderer
         if (clipsOverflow)
         {
             // Per spec, overflow clips at the padding edge - content can extend into the padding
-            // but not past it - so the clip rect is the padding box, not the border box. Border
-            // and outline are unaffected because they were already appended above, outside this
-            // clip scope's push.
-            var clipRect = new RenderRect(
-                borderBoxX + borderLeft,
-                borderBoxY + borderTop,
-                Math.Max(0f, borderBoxWidth - borderLeft - borderRight),
-                Math.Max(0f, borderBoxHeight - borderTop - borderBottom));
-            boxPaintBuffer.PushClip(clipRect, box.BorderRadius.ClampToBox(borderBoxWidth, borderBoxHeight));
+            // but not past it - so the clip rect is the padding box, not the border box, grown
+            // past an axis left visible (see ResolveOverflowClip). Border and outline are
+            // unaffected because they were already appended above, outside this clip scope's push.
+            boxPaintBuffer.PushClip(overflowClip, box.BorderRadius.ClampToBox(borderBoxWidth, borderBoxHeight));
         }
 
         var contentScroll = clipsOverflow ? GetContentScrollOffset(node.Ref) : default;
@@ -2463,11 +2478,9 @@ public sealed partial class HtmlRenderer
         // the content painted below the box (negative z-index) is still clipped and scrolled by it
         if (clipsOverflow && paintInsertionIndex != boxPaintInsertIndex)
         {
-            var clipRect = new RenderRect(borderBoxX + borderLeft, borderBoxY + borderTop, Math.Max(0f, borderBoxWidth - borderLeft - borderRight), Math.Max(0f, borderBoxHeight - borderTop - borderBottom));
-
             foreach (var (start, count) in negativeZIndexRanges.OrderByDescending(range => range.StartIndex))
             {
-                var clip = new PushClipCommand(clipRect, box.BorderRadius.ClampToBox(borderBoxWidth, borderBoxHeight));
+                var clip = new PushClipCommand(overflowClip, box.BorderRadius.ClampToBox(borderBoxWidth, borderBoxHeight));
                 displayList.InsertRange(start + count, contentScroll != default ? [new PopTransformCommand(), new PopClipCommand()] : [new PopClipCommand()]);
                 displayList.InsertRange(start, contentScroll != default ? [clip, new PushTransformCommand(RenderTransform2D.Translate(-contentScroll.X, -contentScroll.Y))] : [clip]);
             }
@@ -2475,7 +2488,7 @@ public sealed partial class HtmlRenderer
 
         ResolveStickyBoxes(displayList, context.StickyScopes.Peek(), new RenderRect(contentX, contentY, contentWidth, contentHeight), context);
 
-        if (TryResolveReplacedElementImage(node, styleMap, flowContainingWidth, borderBoxX + borderLeft + paddingLeft, borderBoxY + borderTop + paddingTop, out var image, out var imageRect, out var objectFitClipRect))
+        if (TryResolveReplacedElementImage(node, styleMap, flowContainingWidth, borderBoxX + borderLeft + paddingLeft, borderBoxY + borderTop + paddingTop, context, out var image, out var imageRect, out var objectFitClipRect))
         {
             var roundedContentClip = GetRoundedContentClip(box.BorderRadius, borderBoxX, borderBoxY, borderBoxWidth, borderBoxHeight, new EdgeSizes(borderTop, borderRight, borderBottom, borderLeft), new EdgeSizes(paddingTop, paddingRight, paddingBottom, paddingLeft));
 
@@ -2623,13 +2636,18 @@ public sealed partial class HtmlRenderer
                          string.Equals(isolationValue.Trim(), "isolate", StringComparison.OrdinalIgnoreCase);
         var maskLayers = ResolveMaskLayers(styleMap, element, borderBoxX, borderBoxY, borderBoxWidth, borderBoxHeight, border, padding, radii);
         var backdropFunctions = ParseCssFilter(styleMap, "backdrop-filter");
+        // a frame of a motion keeps its transform and opacity scopes open even at the identity
+        // transform or full opacity, so the frames around the motion start and end differ only by
+        // the motion's own values (see the motion invalidation conformance)
+        var motionTransform = styleMap is StyleMap { TransformOverriddenByMotion: true };
+        var motionOpacity = styleMap is StyleMap { OpacityOverriddenByMotion: true };
         var scopes = new ElementEffectScopes(
-            Transform: !transform.IsIdentity,
+            Transform: !transform.IsIdentity || motionTransform,
             // isolation only bounds the blend modes inside, so without any it needs no group of its own
             // (which would also hide what is painted behind it from a backdrop-filter inside)
             BlendMode: blendMode != RenderBlendMode.Normal || (isIsolated && blendsInside),
             Isolation: isIsolated,
-            Opacity: opacity < 1f,
+            Opacity: opacity < 1f || motionOpacity,
             Filter: filterFunctions.Count > 0,
             ClipPath: clipPathShape is not null,
             Mask: maskLayers.Count > 0,
@@ -3465,11 +3483,13 @@ public sealed partial class HtmlRenderer
 
         if (clipsOverflow)
         {
-            var clipRect = new RenderRect(
-                borderBoxX + borderLeft,
-                borderBoxY + borderTop,
-                Math.Max(0f, borderBoxWidth - borderLeft - borderRight),
-                Math.Max(0f, borderBoxHeight - borderTop - borderBottom));
+            var clipRect = ResolveOverflowClip(
+                ResolveOverflowClipAxes(styleMap),
+                new RenderRect(
+                    borderBoxX + borderLeft,
+                    borderBoxY + borderTop,
+                    Math.Max(0f, borderBoxWidth - borderLeft - borderRight),
+                    Math.Max(0f, borderBoxHeight - borderTop - borderBottom)));
             boxPaintBuffer.PushClip(clipRect, box.BorderRadius.ClampToBox(borderBoxWidth, borderBoxHeight));
         }
 
@@ -3491,7 +3511,7 @@ public sealed partial class HtmlRenderer
                 Math.Max(0f, borderBoxHeight - borderTop - borderBottom - paddingTop - paddingBottom)),
             context);
 
-        if (TryResolveReplacedElementImage(node, styleMap, containingWidth, borderBoxX + borderLeft + paddingLeft, borderBoxY + borderTop + paddingTop, out var image, out var imageRect, out var objectFitClipRect))
+        if (TryResolveReplacedElementImage(node, styleMap, containingWidth, borderBoxX + borderLeft + paddingLeft, borderBoxY + borderTop + paddingTop, context, out var image, out var imageRect, out var objectFitClipRect))
         {
             var roundedContentClip = GetRoundedContentClip(box.BorderRadius, borderBoxX, borderBoxY, borderBoxWidth, borderBoxHeight, new EdgeSizes(borderTop, borderRight, borderBottom, borderLeft), new EdgeSizes(paddingTop, paddingRight, paddingBottom, paddingLeft));
 
@@ -3710,6 +3730,13 @@ public sealed partial class HtmlRenderer
         var columnLineNames = new Dictionary<string, List<int>>(StringComparer.Ordinal);
         var rowLineNames = new Dictionary<string, List<int>>(StringComparer.Ordinal);
         var columns = ParseGridTrackListStructured(explicitGridTemplateColumns, containingWidth, resolvedColumnGap, gridItems.Count, columnLineNames);
+        // the tracks an item landing past the explicit grid grows, mirrored from `grid-auto-rows`
+        var autoColumnDefinitions = styleMap.TryGetValue("grid-auto-columns", out var autoColumnsValue)
+            ? ParseGridTrackListStructured(autoColumnsValue, containingWidth)
+            : [];
+        // where the implicit region of each axis begins: the `explicit <-> first implicit` gap is
+        // the one seam the renderer does not keep between an authored track and a grown one
+        var explicitColumnCount = columns.Count;
 
         if (columns.Count == 0)
         {
@@ -3811,6 +3838,7 @@ public sealed partial class HtmlRenderer
         var occupiedCells = new HashSet<(int Column, int Row)>();
         var currentColumn = 0;
         var currentRow = 0;
+        var sparseCursorUsed = false;
 
         bool CanPlace(int column, int row, int columnSpan, int rowSpan) =>
             Enumerable.Range(column, columnSpan).All(c => Enumerable.Range(row, rowSpan).All(r => !occupiedCells.Contains((c, r))));
@@ -3898,8 +3926,17 @@ public sealed partial class HtmlRenderer
             if (!reservedRowPlacements.ContainsKey(elementChild) && (!hasExplicitColumn || !hasExplicitRow))
             {
                 var isDense = styleMap.TryGetValue("grid-auto-flow", out var autoFlowValue) && autoFlowValue.Contains("dense", StringComparison.OrdinalIgnoreCase);
+                // sparse flow keeps the cursor where the previous item left it instead of scanning
+                // the row from its start, so an item only ever moves forward
+                var placedAtSparseCursor = !hasExplicitColumn && !hasExplicitRow && !isDense;
                 var searchRow = hasExplicitRow ? effectivePlacementRow.LineIndex : isDense ? 0 : currentRow;
-                var searchColumn = hasExplicitColumn ? effectivePlacementColumn.LineIndex : 0;
+                var searchColumn = hasExplicitColumn ? effectivePlacementColumn.LineIndex : isDense || hasExplicitRow ? 0 : currentColumn;
+
+                if (placedAtSparseCursor && searchColumn + effectivePlacementColumn.Span > columns.Count)
+                {
+                    searchColumn = 0;
+                    searchRow++;
+                }
 
                 while (!CanPlace(searchColumn, searchRow, effectivePlacementColumn.Span, effectivePlacementRow.Span))
                 {
@@ -3920,6 +3957,20 @@ public sealed partial class HtmlRenderer
 
                 effectivePlacementColumn = new GridPlacement(searchColumn, effectivePlacementColumn.Span);
                 effectivePlacementRow = new GridPlacement(searchRow, effectivePlacementRow.Span);
+
+                if (placedAtSparseCursor)
+                {
+                    // the cursor stays past the placed item, so the next one continues after its span
+                    currentRow = searchRow;
+                    currentColumn = searchColumn + effectivePlacementColumn.Span;
+                    while (currentColumn >= columns.Count)
+                    {
+                        currentColumn = 0;
+                        currentRow++;
+                    }
+
+                    sparseCursorUsed = true;
+                }
             }
 
             if (hasExplicitRow && !hasExplicitColumn)
@@ -3968,7 +4019,7 @@ public sealed partial class HtmlRenderer
 
             while (columns.Count < effectiveColumnCount)
             {
-                columns.Add(GridTrackSize.Auto());
+                columns.Add(autoColumnDefinitions.Count > 0 ? CloneGridTrackSize(autoColumnDefinitions[columns.Count % autoColumnDefinitions.Count]) : GridTrackSize.Auto());
             }
 
             while (rows.Count < effectiveRowCount)
@@ -3985,11 +4036,19 @@ public sealed partial class HtmlRenderer
 
             GrowGridTrackSpan(rows, effectivePlacementRow, authoredItemHeight, resolvedRowGap);
 
-            currentColumn++;
-            if (currentColumn >= columns.Count)
+            if (sparseCursorUsed)
             {
-                currentColumn = 0;
-                currentRow++;
+                // already advanced past the placed item's span above
+                sparseCursorUsed = false;
+            }
+            else
+            {
+                currentColumn++;
+                if (currentColumn >= columns.Count)
+                {
+                    currentColumn = 0;
+                    currentRow++;
+                }
             }
         }
 
@@ -4301,11 +4360,13 @@ public sealed partial class HtmlRenderer
 
         if (clipsOverflow)
         {
-            var clipRect = new RenderRect(
-                borderBoxX + borderLeft,
-                borderBoxY + borderTop,
-                Math.Max(0f, borderBoxWidth - borderLeft - borderRight),
-                Math.Max(0f, borderBoxHeight - borderTop - borderBottom));
+            var clipRect = ResolveOverflowClip(
+                ResolveOverflowClipAxes(styleMap),
+                new RenderRect(
+                    borderBoxX + borderLeft,
+                    borderBoxY + borderTop,
+                    Math.Max(0f, borderBoxWidth - borderLeft - borderRight),
+                    Math.Max(0f, borderBoxHeight - borderTop - borderBottom)));
             boxPaintBuffer.PushClip(clipRect, box.BorderRadius.ClampToBox(borderBoxWidth, borderBoxHeight));
         }
 
@@ -4507,8 +4568,7 @@ public sealed partial class HtmlRenderer
         var offset = 0f;
         for (var current = 0; current < index && current < tracks.Count; current++)
         {
-            offset += tracks[current];
-            offset += gap;
+            offset += tracks[current] + gap;
         }
 
         return offset;
@@ -6254,7 +6314,7 @@ public sealed partial class HtmlRenderer
 
         if (isRowDirection)
         {
-            var intrinsic = TryResolveReplacedContentWidth(elementChild, childStyle, relativeTo, out var replacedWidth)
+            var intrinsic = TryResolveReplacedContentWidth(elementChild, childStyle, relativeTo, context, out var replacedWidth)
                 ? new IntrinsicWidths(replacedWidth, replacedWidth)
                 : ComputeContentIntrinsicWidths(elementChild, childTextStyle, relativeTo, context);
             contentMainSize = intrinsic.Max;
@@ -6723,7 +6783,32 @@ public sealed partial class HtmlRenderer
     private static bool GeneratesBoxes(IRenderNode node) =>
         node.Ref.Owner is not null &&
         (node is not ElementRenderNode element ||
-         !string.Equals(element.ComputedStyle.GetDisplay()?.Trim(), "none", StringComparison.OrdinalIgnoreCase));
+         (!string.Equals(element.ComputedStyle.GetDisplay()?.Trim(), "none", StringComparison.OrdinalIgnoreCase) &&
+          !IsInactiveScriptingFallback(element.Ref))) &&
+        !IsHiddenDisclosureContent(node.Ref);
+
+    private static bool IsInactiveScriptingFallback(IElement element) =>
+        element is IHtmlElement { LocalName: "noscript" } &&
+        element.Owner?.Context.GetService<IRenderDevice>()?.IsScripting == true;
+
+    /// <summary>
+    /// The rendering part of a closed <c>details</c> element keeps everything under it hidden
+    /// except its first summary child, which stays visible; a nested <c>details</c> boundary
+    /// decides its own content on its own state. Text nodes take part too, because they lay
+    /// out without an element display check.
+    /// </summary>
+    private static bool IsHiddenDisclosureContent(INode node)
+    {
+        for (var child = node; child.ParentElement is not null; child = child.ParentElement)
+        {
+            if (child.ParentElement is not IHtmlDetailsElement details || details.IsOpen)
+                continue;
+            if (child is not IElement { LocalName: "summary" })
+                return true;
+        }
+
+        return false;
+    }
 
     private static RenderTextStyle ResolveTextStyle(Dictionary<string, string> styleMap, RenderTextStyle inherited, LayoutContext context)
     {
@@ -6753,6 +6838,9 @@ public sealed partial class HtmlRenderer
         var decorationThickness = declaresDecoration
             ? ParseLength(styleMap, "text-decoration-thickness", fontSize, float.NaN, allowAuto: true)
             : inherited.DecorationThickness;
+        var underlineOffset = declaresDecoration
+            ? ParseLength(styleMap, "text-underline-offset", fontSize, float.NaN, allowAuto: true)
+            : inherited.UnderlineOffset;
         var direction = ParseTextDirection(styleMap, inherited.Direction);
         var textAlign = ParseTextAlign(styleMap, inherited.TextAlign, direction, inherited.WebkitAlignLeftBehind);
         var letterSpacing = ParseLength(styleMap, "letter-spacing", inherited.FontSize, inherited.LetterSpacing, allowAuto: false);
@@ -6787,7 +6875,8 @@ public sealed partial class HtmlRenderer
             FontFeatures: fontFeatures,
             Language: language,
             Overline: overline,
-            DecorationThickness: decorationThickness);
+            DecorationThickness: decorationThickness,
+            UnderlineOffset: underlineOffset);
     }
 
     /// <summary>
@@ -7644,6 +7733,20 @@ public sealed partial class HtmlRenderer
         // a few lengths per element, kept for every element of the page: an array is a third of a dictionary
         private (string Name, CssLengthValue Value)[]? _rawLengths;
 
+        // Gets if a CSS animation replaced this map's `transform` entry with its interpolated
+        // value: the element opens its transform scope for every such frame, even while the
+        // interpolated value is the identity transform, so the command state stays the same across
+        // the frames around a motion's start and end (see the motion invalidation conformance).
+        // Transitions and script animations keep the natural identity-means-no-scope behavior.
+        // Not carried by Copy, which serves other elements.
+        public bool TransformOverriddenByMotion { get; set; }
+
+        // Same for the `opacity` entry, except that CSS transitions set it too: their frames stay
+        // scoped so the frame a transition ends on paints the settled target value even when it is
+        // fully opaque. Script animations keep the natural no-scope-when-opaque behavior.
+        // Not carried by Copy, which serves other elements.
+        public bool OpacityOverriddenByMotion { get; set; }
+
         public StyleMap()
             : base(StringComparer.OrdinalIgnoreCase)
         {
@@ -7907,6 +8010,8 @@ public sealed partial class HtmlRenderer
             AddIfPresent(map, "align-content", explicitDeclarations is not null ? ReadExplicitOrComputed(explicitDeclarations, style, "align-content") : ResolveExplicitPropertyValue(element, style, "align-content"));
             var explicitGridAutoRows = explicitDeclarations is not null ? ReadExplicitOrComputed(explicitDeclarations, style, "grid-auto-rows") : ResolveExplicitPropertyValue(element, style, "grid-auto-rows");
             AddIfPresent(map, "grid-auto-rows", ResolveLengthsOfAuthoredValue(style, "grid-auto-rows", string.IsNullOrWhiteSpace(explicitGridAutoRows) ? ParseStyleAttributeValue(inlineStyle, "grid-auto-rows") : explicitGridAutoRows));
+            var explicitGridAutoColumns = explicitDeclarations is not null ? ReadExplicitOrComputed(explicitDeclarations, style, "grid-auto-columns") : ResolveExplicitPropertyValue(element, style, "grid-auto-columns");
+            AddIfPresent(map, "grid-auto-columns", ResolveLengthsOfAuthoredValue(style, "grid-auto-columns", string.IsNullOrWhiteSpace(explicitGridAutoColumns) ? ParseStyleAttributeValue(inlineStyle, "grid-auto-columns") : explicitGridAutoColumns));
             var explicitGridAutoFlow = explicitDeclarations is not null ? ReadExplicitOrComputed(explicitDeclarations, style, "grid-auto-flow") : ResolveExplicitPropertyValue(element, style, "grid-auto-flow");
             AddIfPresent(map, "grid-auto-flow", string.IsNullOrWhiteSpace(explicitGridAutoFlow) ? ParseStyleAttributeValue(inlineStyle, "grid-auto-flow") : explicitGridAutoFlow);
             var explicitJustifyItems = explicitDeclarations is not null ? ReadExplicitOrComputed(explicitDeclarations, style, "justify-items") : ResolveExplicitPropertyValue(element, style, "justify-items");
@@ -8060,6 +8165,7 @@ public sealed partial class HtmlRenderer
         AddIfPresent(map, "text-decoration-color", style.GetPropertyValue("text-decoration-color"));
         AddIfPresent(map, "text-decoration-style", style.GetPropertyValue("text-decoration-style"));
         AddIfPresent(map, "text-decoration-thickness", style.GetPropertyValue("text-decoration-thickness"));
+        AddIfPresent(map, "text-underline-offset", style.GetPropertyValue("text-underline-offset"));
         AddIfPresent(map, "text-align", style.GetPropertyValue("text-align"));
         AddIfPresent(map, "text-align-last", style.GetPropertyValue("text-align-last"));
         AddIfPresent(map, "direction", style.GetPropertyValue("direction"));
@@ -8321,6 +8427,7 @@ public sealed partial class HtmlRenderer
             {
                 map[property] = animatedValue;
                 styleMap?.ClearRawLength(property);
+                MarkMotionOverridden(styleMap, property);
                 continue;
             }
 
@@ -8330,7 +8437,43 @@ public sealed partial class HtmlRenderer
             {
                 map[property] = transitioningValue;
                 styleMap?.ClearRawLength(property);
+                MarkTransitionOverridden(styleMap, property);
             }
+        }
+    }
+
+    // the element's effect scope opens for a motion-replaced property on every frame of the
+    // motion, even while the replaced value is the identity transform or fully opaque, so the
+    // command state stays stable across the frames around the motion's start and end (see
+    // StyleMap.TransformOverriddenByMotion / StyleMap.OpacityOverriddenByMotion). The animation
+    // frames count as authored even at an identity transform (fill forwards starts painted at
+    // its from-value), so animations force both scopes.
+    private static void MarkMotionOverridden(StyleMap? styleMap, string property)
+    {
+        if (styleMap is null)
+        {
+            return;
+        }
+
+        if (property.Equals("transform", StringComparison.OrdinalIgnoreCase))
+        {
+            styleMap.TransformOverriddenByMotion = true;
+        }
+        else if (property.Equals("opacity", StringComparison.OrdinalIgnoreCase))
+        {
+            styleMap.OpacityOverriddenByMotion = true;
+        }
+    }
+
+    // A transition keeps its transform frames naturally scoped: the frame on which a transition
+    // starts at the natural (identity) transform paints nothing new yet. Its opacity frames hold
+    // the scope open, so the frame a transition ends on paints its settled target value (see
+    // CssTransitionTracker.GetTransitioningValue).
+    private static void MarkTransitionOverridden(StyleMap? styleMap, string property)
+    {
+        if (styleMap is not null && property.Equals("opacity", StringComparison.OrdinalIgnoreCase))
+        {
+            styleMap.OpacityOverriddenByMotion = true;
         }
     }
 
@@ -9350,11 +9493,11 @@ public sealed partial class HtmlRenderer
         string.Equals(element.LocalName, "input", StringComparison.OrdinalIgnoreCase) &&
         string.Equals(element.GetAttribute("type")?.Trim(), "image", StringComparison.OrdinalIgnoreCase);
 
-    private static bool TryResolveReplacedElementImage(ElementRenderNode node, Dictionary<string, string> styleMap, float containingWidth, float x, float y, out RenderedImage? image, out RenderRect rect, out RenderRect? clipRect) =>
-        TryResolveImage(node, styleMap, containingWidth, x, y, out image, out rect, out clipRect) ||
+    private static bool TryResolveReplacedElementImage(ElementRenderNode node, Dictionary<string, string> styleMap, float containingWidth, float x, float y, LayoutContext context, out RenderedImage? image, out RenderRect rect, out RenderRect? clipRect) =>
+        TryResolveImage(node, styleMap, containingWidth, x, y, context, out image, out rect, out clipRect) ||
         TryResolveInlineSvg(node, styleMap, containingWidth, x, y, out image, out rect, out clipRect);
 
-    private static bool TryResolveImage(ElementRenderNode node, Dictionary<string, string> styleMap, float containingWidth, float x, float y, out RenderedImage? image, out RenderRect rect, out RenderRect? clipRect)
+    private static bool TryResolveImage(ElementRenderNode node, Dictionary<string, string> styleMap, float containingWidth, float x, float y, LayoutContext context, out RenderedImage? image, out RenderRect rect, out RenderRect? clipRect)
     {
         image = null;
         rect = default;
@@ -9377,12 +9520,46 @@ public sealed partial class HtmlRenderer
         {
             return false;
         }
-        else if (!TryGetOrLoadImageResource(node.Ref, node.Ref.GetAttribute("src"), out imageResource) || imageResource is null)
+        else if (!TryGetOrLoadResponsiveImageResource(node.Ref, containingWidth, context, out imageResource) || imageResource is null)
         {
             return false;
         }
 
         return TryResolveReplacedElementRect(imageResource, styleMap, containingWidth, x, y, out image, out rect, out clipRect);
+    }
+
+    /// <summary>
+    /// Loads the image the element selects from its `srcset`/`sizes` and its enclosing
+    /// `&lt;picture&gt;`, falling back to its `src` (see <see cref="ResponsiveImageSourceSelector"/>).
+    /// </summary>
+    /// <remarks>
+    /// A selected URL other than `src` has no in-flight <see cref="ILoadableElement"/> download of
+    /// its own, and <see cref="TryLoadImageResource"/> would answer with the `src` one - so only the
+    /// URL that is exactly `src` takes that path, and any other goes through the URL-keyed
+    /// background-image loader.
+    /// </remarks>
+    private static bool TryGetOrLoadResponsiveImageResource(IElement element, float containingWidth, LayoutContext context, out CachedImageResource? imageResource)
+    {
+        imageResource = null;
+
+        var device = context.Device;
+        var viewportWidth = device is { ViewPortWidth: > 0 } ? device.ViewPortWidth : containingWidth;
+        var devicePixelRatio = device is { DeviceWidth: > 0, ViewPortWidth: > 0 }
+            ? (double)device.DeviceWidth / device.ViewPortWidth
+            : 1d;
+
+        var selected = ResponsiveImageSourceSelector.Select(element, viewportWidth, devicePixelRatio);
+
+        if (selected is null)
+        {
+            return false;
+        }
+
+        var src = element.GetAttribute("src")?.Trim();
+
+        return string.Equals(selected, src, StringComparison.Ordinal)
+            ? TryGetOrLoadImageResource(element, src, out imageResource)
+            : TryGetOrLoadCachedResource(element, selected, TryLoadBackgroundImageResource, out imageResource);
     }
 
     private static bool TryResolveInlineSvg(ElementRenderNode node, Dictionary<string, string> styleMap, float containingWidth, float x, float y, out RenderedImage? image, out RenderRect rect, out RenderRect? clipRect)
@@ -9831,7 +10008,25 @@ public sealed partial class HtmlRenderer
             }
         }
 
-        var loaded = loader(element, cacheKey, out imageResource);
+        Task<CachedImageResource?>? pending = null;
+        if (cache is not null)
+        {
+            lock (cache.Resources)
+            {
+                cache.Pending.Remove(cacheKey, out pending);
+            }
+        }
+
+        bool loaded;
+        if (pending is not null)
+        {
+            imageResource = pending.GetAwaiter().GetResult();
+            loaded = imageResource is not null;
+        }
+        else
+        {
+            loaded = loader(element, cacheKey, out imageResource);
+        }
 
         if (cache is not null)
         {
@@ -9933,37 +10128,127 @@ public sealed partial class HtmlRenderer
             return false;
         }
 
+        imageResource = FetchImageAsync(document, loader, url).GetAwaiter().GetResult();
+        return imageResource is not null;
+    }
+
+    private static async Task<CachedImageResource?> FetchImageAsync(IDocument document, IDocumentLoader loader, string url)
+    {
         try
         {
             var target = new Url(document.BaseUrl, url);
             var download = loader.FetchAsync(CreateResourceRequest(target, document, ImageAcceptHeader));
-            var response = download.Task.GetAwaiter().GetResult();
+            var response = await download.Task.ConfigureAwait(false);
 
             if (response?.Content is null || !IsSuccessStatus(response))
             {
                 response?.Dispose();
-                return false;
+                return null;
             }
 
             using var content = response.Content;
             using var buffer = new MemoryStream();
-            content.CopyTo(buffer);
+            await content.CopyToAsync(buffer).ConfigureAwait(false);
             var bytes = buffer.ToArray();
 
             if (bytes.Length == 0)
             {
-                return false;
+                return null;
             }
 
             var mimeType = response.Headers?.TryGetValue("Content-Type", out var contentType) == true && !string.IsNullOrWhiteSpace(contentType)
                 ? contentType
                 : "image/unknown";
 
-            return TryDecodeImageBytes(bytes, mimeType, out imageResource);
+            return TryDecodeImageBytes(bytes, mimeType, out var imageResource) ? imageResource : null;
         }
         catch
         {
-            return false;
+            return null;
+        }
+    }
+
+    private const int MaxPrefetchedImages = 128;
+
+    /// <summary>
+    /// Starts the network downloads of the CSS background and mask images and the selected
+    /// <c>srcset</c> candidates the styled document uses, all at once. Layout still loads each
+    /// image synchronously when it reaches it, but then only waits for a download already in
+    /// flight instead of fetching every image in turn.
+    /// </summary>
+    private static void StartImagePrefetch(IDocument document, IRenderNode renderTree, LayoutContext context)
+    {
+        var loader = document.Context?.GetService<IDocumentLoader>();
+        if (loader is null)
+        {
+            return;
+        }
+
+        var urls = new HashSet<string>(StringComparer.Ordinal);
+        var device = context.Device;
+        var viewportWidth = device is { ViewPortWidth: > 0 } ? device.ViewPortWidth : 0;
+        var devicePixelRatio = device is { DeviceWidth: > 0, ViewPortWidth: > 0 } ? (double)device.DeviceWidth / device.ViewPortWidth : 1d;
+
+        // the full layout creates every element's style map anyway; this only does it earlier
+        var nodes = new Stack<IRenderNode>();
+        nodes.Push(renderTree);
+        while (nodes.Count > 0)
+        {
+            var node = nodes.Pop();
+            foreach (var child in node.Children)
+            {
+                nodes.Push(child);
+            }
+
+            if (node is not ElementRenderNode { Ref: var element } elementNode)
+            {
+                continue;
+            }
+
+            var styleMap = GetOrCreateStyleMap(context, element, elementNode.ComputedStyle);
+            AddLayerUrls(styleMap, "background-image");
+            AddLayerUrls(styleMap, "mask-image");
+
+            if (viewportWidth > 0 && element is IHtmlImageElement && element.HasAttribute("srcset") &&
+                ResponsiveImageSourceSelector.Select(element, viewportWidth, devicePixelRatio) is { } selected &&
+                !string.Equals(selected, element.GetAttribute("src")?.Trim(), StringComparison.Ordinal))
+            {
+                urls.Add(selected);
+            }
+        }
+
+        var cache = s_imageCacheByDocument.GetValue(document, static _ => new DocumentImageCache());
+        lock (cache.Resources)
+        {
+            foreach (var url in urls)
+            {
+                if (cache.Pending.Count >= MaxPrefetchedImages)
+                {
+                    break;
+                }
+
+                if (!url.StartsWith("data:", StringComparison.OrdinalIgnoreCase) &&
+                    !cache.Resources.ContainsKey(url) && !cache.Pending.ContainsKey(url))
+                {
+                    cache.Pending[url] = FetchImageAsync(document, loader, url);
+                }
+            }
+        }
+
+        void AddLayerUrls(Dictionary<string, string> styleMap, string property)
+        {
+            if (!styleMap.TryGetValue(property, out var value) || !value.Contains("url(", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            foreach (var item in SplitTopLevelCommaList(value))
+            {
+                if (TryExtractCssUrl(item.Trim(), out var url))
+                {
+                    urls.Add(url.Trim());
+                }
+            }
         }
     }
 
@@ -11063,7 +11348,15 @@ public sealed partial class HtmlRenderer
                 }
                 else if (kind == FormControlKind.TextLike && ResolvePlaceholder(element) is { } placeholder)
                 {
-                    DrawStyledText(context, displayList, placeholder, contentX, baselineY, ResolvePlaceholderTextStyle(element, textStyle, context), decorate: false);
+                    var (placeholderStyle, opacity) = ResolvePlaceholderPaint(element, textStyle, context);
+                    if (opacity > 0f)
+                    {
+                        if (opacity < 1f)
+                            displayList.PushOpacity(opacity);
+                        DrawStyledText(context, displayList, placeholder, contentX, baselineY, placeholderStyle, decorate: false);
+                        if (opacity < 1f)
+                            displayList.PopOpacity();
+                    }
                 }
 
                 if (kind == FormControlKind.Select)
@@ -11218,17 +11511,24 @@ public sealed partial class HtmlRenderer
 
                 if (normalizedText.Length == 0 && ResolvePlaceholder(element) is { } placeholder)
                 {
-                    var placeholderStyle = ResolvePlaceholderTextStyle(element, textStyle, context);
-                    var placeholderLines = WrapTextRespectingWhiteSpace(context, NormalizeWhitespace(placeholder, textStyle.WhiteSpace), contentWidth, textStyle);
-                    displayList.PushClip(new RenderRect(contentX, contentY, contentWidth, contentHeight), RenderCornerRadii.Zero);
-
-                    for (var lineIndex = 0; lineIndex < placeholderLines.Count; lineIndex++)
+                    var (placeholderStyle, opacity) = ResolvePlaceholderPaint(element, textStyle, context);
+                    if (opacity > 0f)
                     {
-                        var lineBaselineY = contentY + (lineIndex * lineHeight) + ResolveTextBaselineOffset(lineHeight, textStyle.FontSize) + textStyle.VerticalAlignOffset;
-                        DrawStyledText(context, displayList, placeholderLines[lineIndex], contentX, lineBaselineY, placeholderStyle, decorate: false);
-                    }
+                        var placeholderLines = WrapTextRespectingWhiteSpace(context, NormalizeWhitespace(placeholder, textStyle.WhiteSpace), contentWidth, textStyle);
+                        displayList.PushClip(new RenderRect(contentX, contentY, contentWidth, contentHeight), RenderCornerRadii.Zero);
+                        if (opacity < 1f)
+                            displayList.PushOpacity(opacity);
 
-                    displayList.PopClip();
+                        for (var lineIndex = 0; lineIndex < placeholderLines.Count; lineIndex++)
+                        {
+                            var lineBaselineY = contentY + (lineIndex * lineHeight) + ResolveTextBaselineOffset(lineHeight, textStyle.FontSize) + textStyle.VerticalAlignOffset;
+                            DrawStyledText(context, displayList, placeholderLines[lineIndex], contentX, lineBaselineY, placeholderStyle, decorate: false);
+                        }
+
+                        if (opacity < 1f)
+                            displayList.PopOpacity();
+                        displayList.PopClip();
+                    }
                 }
                 else if (changedValue is not null)
                 {
@@ -11284,15 +11584,14 @@ public sealed partial class HtmlRenderer
     }
 
     /// <summary>
-    /// The style placeholder text paints with: the computed `::placeholder` style (inheriting from
-    /// the control; its default look, `color: darkgray`, comes from the UA sheet). Without a style
-    /// collection (no window) it is the control's own text style.
+    /// The computed text style and group opacity of `::placeholder`. Without a style collection,
+    /// the placeholder uses the control's own text style at full opacity.
     /// </summary>
-    private static RenderTextStyle ResolvePlaceholderTextStyle(IElement element, RenderTextStyle textStyle, LayoutContext context)
+    private static (RenderTextStyle Style, float Opacity) ResolvePlaceholderPaint(IElement element, RenderTextStyle textStyle, LayoutContext context)
     {
         if (context.GetStyleCollection(element) is not { } styleCollection)
         {
-            return textStyle;
+            return (textStyle, 1f);
         }
 
         // a control is painted again with every trial layout of the boxes around it
@@ -11313,7 +11612,7 @@ public sealed partial class HtmlRenderer
             }
         }
 
-        return ResolveTextStyle(styleMap, textStyle, context);
+        return (ResolveTextStyle(styleMap, textStyle, context), ParseCssOpacity(styleMap));
     }
 
     private static bool IsInputChecked(IElement element) =>
@@ -11467,13 +11766,46 @@ public sealed partial class HtmlRenderer
     }
 
     /// <summary>
-    /// Whether an element's `overflow` clips its content. `scroll` and `auto` are treated the
-    /// same as `hidden`: a rendered PNG has no scrollbars or interactivity, so anything a browser
-    /// would let the user scroll to reveal is, here, simply clipped away like `hidden`.
+    /// Larger than any page, yet finite, for an overflow clip axis left visible - as in
+    /// <see cref="Rendering.HitTestMap"/> - so the clip stays a rectangle every backend accepts.
     /// </summary>
-    private static bool ShouldClipOverflow(Dictionary<string, string> styleMap) =>
-        IsClippingOverflowValue(ResolveOverflowAxis(styleMap, "overflow-x")) ||
-        IsClippingOverflowValue(ResolveOverflowAxis(styleMap, "overflow-y"));
+    internal const float OverflowClipUnboundedExtent = 1e9f;
+
+    /// <summary>
+    /// Whether an element's `overflow` clips its content, in each axis. `scroll` and `auto` are
+    /// treated the same as `hidden`: a rendered PNG has no scrollbars or interactivity, so
+    /// anything a browser would let the user scroll to reveal is, here, simply clipped away like
+    /// `hidden`. The longhand can always be read directly: AngleSharp.Css's `overflow` shorthand
+    /// decomposes into `overflow-x`/`overflow-y` in its own computed style.
+    /// </summary>
+    internal static (bool X, bool Y) ResolveOverflowClipAxes(Dictionary<string, string> styleMap) =>
+        (IsClippingOverflowValue(ResolveOverflowAxis(styleMap, "overflow-x")),
+         IsClippingOverflowValue(ResolveOverflowAxis(styleMap, "overflow-y")));
+
+    /// <summary>
+    /// Whether an element's `overflow` clips its content in any axis (see
+    /// <see cref="ResolveOverflowClipAxes"/>).
+    /// </summary>
+    private static bool ShouldClipOverflow(Dictionary<string, string> styleMap)
+    {
+        var (clipsX, clipsY) = ResolveOverflowClipAxes(styleMap);
+        return clipsX || clipsY;
+    }
+
+    /// <summary>
+    /// The rectangle an element's overflow clips its content to: the padding box on an axis that
+    /// clips it - per spec, overflow clips at the padding edge, so content can extend into the
+    /// padding but not past it - and <see cref="OverflowClipUnboundedExtent"/> beyond an axis
+    /// that stays visible, so the one rectangle clips a single axis without touching the other.
+    /// </summary>
+    internal static RenderRect ResolveOverflowClip((bool X, bool Y) axes, RenderRect paddingBox) =>
+        axes.X && axes.Y
+            ? paddingBox
+            : new RenderRect(
+                paddingBox.X - (axes.X ? 0f : OverflowClipUnboundedExtent),
+                paddingBox.Y - (axes.Y ? 0f : OverflowClipUnboundedExtent),
+                paddingBox.Width + (axes.X ? 0f : 2f * OverflowClipUnboundedExtent),
+                paddingBox.Height + (axes.Y ? 0f : 2f * OverflowClipUnboundedExtent));
 
     /// <summary>
     /// Resolves one overflow axis. AngleSharp.Css's `overflow` shorthand decomposes into
@@ -15595,7 +15927,9 @@ public sealed partial class HtmlRenderer
         string? WebkitAlignLeftBehind = null,
         bool Overline = false,
         float DecorationThickness = float.NaN,
-        float DecorationFontSize = float.NaN);
+        float DecorationFontSize = float.NaN,
+        // `text-underline-offset`; <c>auto</c> and no authoring leave the font's own underline position.
+        float UnderlineOffset = float.NaN);
 
     private enum TextAlign
     {

@@ -477,7 +477,8 @@ public sealed partial class HtmlRenderer
             style.ShapingContextAfter,
             decorate && style.Overline,
             style.DecorationThickness,
-            style.DecorationFontSize);
+            style.DecorationFontSize,
+            style.UnderlineOffset);
     }
 }
 

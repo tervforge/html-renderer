@@ -1186,6 +1186,12 @@ sealed partial class SkiaRenderBackend : IPixelRenderBackend, ITextMeasurer, IFo
                     }
                 }
 
+                // `text-underline-offset` shifts the underline from its default position
+                if (!float.IsNaN(command.UnderlineOffset))
+                {
+                    underlineY += command.UnderlineOffset;
+                }
+
                 DrawDecorationLine(canvas, decorationPaint, command.X, underlineY, textWidth, command.DecorationStyle, waveScale);
             }
 

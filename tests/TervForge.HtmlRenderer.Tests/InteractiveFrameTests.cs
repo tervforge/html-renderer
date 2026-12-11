@@ -3,6 +3,8 @@ namespace TervForge.HtmlRenderer.Tests;
 using AngleSharp;
 using AngleSharp.Css;
 using AngleSharp.Dom;
+using AngleSharp.Html.Dom;
+using TervForge.HtmlRenderer.Rendering;
 
 /// <summary>
 /// Interactive frames (<see cref="IDomHarness.PrepareFrame"/>): raw pixels, overscan, and the
@@ -11,6 +13,22 @@ using AngleSharp.Dom;
 public sealed class InteractiveFrameTests
 {
     private static readonly DefaultRenderDevice Device = new() { ViewPortWidth = 300, ViewPortHeight = 200, FontSize = 16 };
+
+    [Fact]
+    public async Task UpdateFrame_InputValueChangesWithoutCssStateChange_PaintsNewText()
+    {
+        var (document, harness) = await OpenAsync("""
+            <table><tbody><tr><td><input name="q" style="color:#202124;background:#fff"></td></tr></tbody></table>
+            """);
+        var input = Assert.IsAssignableFrom<IHtmlInputElement>(document.QuerySelector("input"));
+        harness.PrepareFrame();
+        input.Value = "Visible query";
+        harness.NotifyStateChanged(input);
+
+        var updated = harness.UpdateFrame() ?? harness.PrepareFrame();
+
+        Assert.Contains(updated.DisplayList.Commands.OfType<DrawTextCommand>(), command => command.Text == "Visible query");
+    }
 
     [Fact]
     public async Task Frame_RasterizesTheViewportIntoPixels()
@@ -188,6 +206,84 @@ public sealed class InteractiveFrameTests
         Assert.Equal("item", map.HitTest(10, 160)?.Element.Id);
         Assert.True(map.HitTest(10, 160)?.IsInScrollContainer);
         Assert.False(map.HitTest(20, 20)?.IsInScrollContainer);
+    }
+
+    [Fact]
+    public async Task HitTestMap_ObjectFitCoverKeepsTheImageBoundsAtItsCssBox()
+    {
+        var (document, harness) = await OpenAsync($"""
+            <html><body style="margin:0">
+              <img id="target" src="{GeneratedContentTests.PngDataUri(30, 10)}" style="width:40px; height:20px; object-fit:cover;">
+              <div id="below" style="width:40px; height:20px;"></div>
+            </body></html>
+            """);
+
+        var target = document.GetElementById("target")!;
+        var targetRect = target.GetBoundingClientRect();
+        var map = harness.PrepareFrame().HitTestMap;
+
+        Assert.Equal(0d, targetRect.Left);
+        Assert.Equal(0d, targetRect.Top);
+        Assert.Equal(40d, targetRect.Width);
+        Assert.Equal(20d, targetRect.Height);
+        Assert.Equal("target", map.HitTest(5, 5)?.Element.Id);
+        Assert.Equal("below", map.HitTest(5, 25)?.Element.Id);
+    }
+
+    [Fact]
+    public async Task HitTestMap_PositionedHeaderDropdownWinsAtPageContentOverlap()
+    {
+        var (_, harness) = await OpenAsync("""
+            <html><head><style>html, body { margin: 0; }</style></head><body>
+              <header id="header" style="position:relative; z-index:10; height:60px; background:#ff0000;">
+                <div id="header-layer" style="position:relative; z-index:1;">
+                  <a id="dropdown-link" href="#" style="position:absolute; z-index:2; left:20px; top:40px; width:120px; height:60px; background:#0000ff;">Dropdown</a>
+                </div>
+              </header>
+              <main id="page-content" style="position:relative; z-index:1; height:120px; background:#00ff00;">Page content</main>
+            </body></html>
+            """);
+
+        var hit = harness.PrepareFrame().HitTestMap.HitTest(30, 70);
+
+        Assert.NotNull(hit);
+        Assert.Equal("dropdown-link", hit!.Value.Element.Id);
+    }
+
+    [Fact]
+    public async Task HitTestMap_HorizontalOverflowHiddenClipsOnlyHorizontalOverflow()
+    {
+        var (document, harness) = await OpenAsync("""
+            <div id="clip" style="position: absolute; left: 100px; top: 20px; width: 50px; height: 50px; overflow-x: hidden; overflow-y: visible;">
+                <div id="outside-x" style="position: absolute; left: -30px; top: 10px; width: 20px; height: 20px"></div>
+                <div id="outside-y" style="position: absolute; left: 10px; top: 70px; width: 20px; height: 20px"></div>
+            </div>
+            """);
+
+        var map = harness.PrepareFrame().HitTestMap;
+        var outsideX = document.GetElementById("outside-x")!.GetBoundingClientRect();
+        var outsideY = document.GetElementById("outside-y")!.GetBoundingClientRect();
+
+        Assert.NotEqual("outside-x", map.HitTest((outsideX.Left + outsideX.Right) / 2, (outsideX.Top + outsideX.Bottom) / 2)?.Element.Id);
+        Assert.Equal("outside-y", map.HitTest((outsideY.Left + outsideY.Right) / 2, (outsideY.Top + outsideY.Bottom) / 2)?.Element.Id);
+    }
+
+    [Fact]
+    public async Task HitTestMap_VerticalOverflowHiddenClipsOnlyVerticalOverflow()
+    {
+        var (document, harness) = await OpenAsync("""
+            <div id="clip" style="position: absolute; left: 100px; top: 20px; width: 50px; height: 50px; overflow-x: visible; overflow-y: hidden;">
+                <div id="outside-x" style="position: absolute; left: -30px; top: 10px; width: 20px; height: 20px"></div>
+                <div id="outside-y" style="position: absolute; left: 10px; top: 70px; width: 20px; height: 20px"></div>
+            </div>
+            """);
+
+        var map = harness.PrepareFrame().HitTestMap;
+        var outsideX = document.GetElementById("outside-x")!.GetBoundingClientRect();
+        var outsideY = document.GetElementById("outside-y")!.GetBoundingClientRect();
+
+        Assert.Equal("outside-x", map.HitTest((outsideX.Left + outsideX.Right) / 2, (outsideX.Top + outsideX.Bottom) / 2)?.Element.Id);
+        Assert.NotEqual("outside-y", map.HitTest((outsideY.Left + outsideY.Right) / 2, (outsideY.Top + outsideY.Bottom) / 2)?.Element.Id);
     }
 
     [Fact]

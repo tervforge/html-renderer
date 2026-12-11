@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using AngleSharp;
 using AngleSharp.Css;
 using AngleSharp.Dom;
+using AngleSharp.Html.Parser;
 using AngleSharp.Io;
 using TervForge.HtmlRenderer.Rendering;
 using Avalonia;
@@ -18,6 +19,9 @@ namespace TervForge.HtmlRenderer.Avalonia;
 /// </summary>
 public sealed partial class AvaloniaHtmlRenderer : Control
 {
+    /// <summary>Parses pages in scripting mode when the host supplies a browser script runtime.</summary>
+    public bool IsScriptingEnabled { get; init; }
+
     public static readonly StyledProperty<string?> HtmlProperty =
         AvaloniaProperty.Register<AvaloniaHtmlRenderer, string?>(nameof(Html));
 
@@ -383,6 +387,7 @@ public sealed partial class AvaloniaHtmlRenderer : Control
             // path below lays out content beyond it without confusing the viewport with page size.
             ViewPortHeight = Math.Max(1, (int)Math.Round(Bounds.Height)),
             FontSize = 16,
+            IsScripting = IsScriptingEnabled,
         };
         var document = suppliedDocument?.Dom ?? _parsedDocument;
         if (document is null)
@@ -495,6 +500,7 @@ public sealed partial class AvaloniaHtmlRenderer : Control
                     ViewPortWidth = width,
                     ViewPortHeight = Math.Max(1, (int)Math.Round(Bounds.Height)),
                     FontSize = device.FontSize,
+                    IsScripting = device.IsScripting,
                 };
             }
         }
@@ -589,6 +595,9 @@ public sealed partial class AvaloniaHtmlRenderer : Control
             .WithCss()
             .WithRendering()
             .WithRenderDevice(device);
+        if (device.IsScripting)
+            configuration = configuration.WithOnly<IHtmlParser>(context =>
+                new HtmlParser(new HtmlParserOptions { IsScripting = true }, context));
         if (resourceRequester is not null)
             configuration = configuration.With(resourceRequester);
         if (customElementHost is not null)

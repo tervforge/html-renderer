@@ -538,6 +538,9 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
     internal (RenderedFrame Frame, double Height)? TryUpdateFullPageFrame() =>
         UpdateFrame() is null ? null : GetFullPageFrame();
 
+    internal HtmlRenderer.LayoutSnapshot? GetLastFullFrameLayout(IDocument document) =>
+        ReferenceEquals(_frameDocument, document) && _lastFrame is { IsPartial: false } ? _lastFrameLayout : null;
+
     private (RenderedFrame Frame, double Height) GetFullPageFrame()
     {
         var layout = _lastFrameLayout!;
@@ -764,16 +767,32 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
     // without one they would only pile up.
     private void KeepMutations(IEnumerable<IMutationRecord> records)
     {
+        // a flush of an observer's queue is lazy: walking it twice would drop what the first walk
+        // took, so what comes in is kept once, whatever the caller handed over
+        var mutations = records as IReadOnlyCollection<IMutationRecord> ?? records.ToArray();
+
         // the document of an iframe has nobody else watching it
-        if (Context.Parent is not null && !_isPreparingFrame && records.Any())
+        if (Context.Parent is not null && !_isPreparingFrame && mutations.Count > 0)
         {
             _hasChangedSinceFrame = true;
             OnPaintInvalidated(keepsMetrics: true);
         }
 
+        foreach (var record in mutations)
+        {
+            // a rewritten `style` attribute settles the element's CSS animations it re-declares
+            // identically onto its base style, without stale animation frames (see the conformance)
+            if (record.Type == "attributes" &&
+                string.Equals(record.AttributeName, "style", StringComparison.OrdinalIgnoreCase) &&
+                record.Target is IElement element)
+            {
+                _animationTracker.SettleStyleRewrite(element);
+            }
+        }
+
         if (_metrics is not null)
         {
-            _pendingMutations.AddRange(records);
+            _pendingMutations.AddRange(mutations);
 
             if (_pendingMutations.Count > MaxPendingMutations)
             {

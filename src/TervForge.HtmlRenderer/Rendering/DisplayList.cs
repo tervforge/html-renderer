@@ -334,7 +334,8 @@ public sealed class DisplayList
         string? contextAfter = null,
         bool overline = false,
         float decorationThickness = float.NaN,
-        float decorationFontSize = float.NaN)
+        float decorationFontSize = float.NaN,
+        float underlineOffset = float.NaN)
     {
         // only a decorated run can be nothing but spaces, for the decoration to cross them
         if (underline || overline || strikeThrough)
@@ -348,7 +349,7 @@ public sealed class DisplayList
 
         ArgumentException.ThrowIfNullOrWhiteSpace(fontFamily);
 
-        Add(new DrawTextCommand(text, x, y, color, fontSize, fontFamily, fontWeight, isItalic, underline, strikeThrough, decorationColor ?? color, decorationStyle, letterSpacing, fontStretch, isRightToLeft, fontFeatures, language, contextBefore, contextAfter, overline, decorationThickness, decorationFontSize));
+        Add(new DrawTextCommand(text, x, y, color, fontSize, fontFamily, fontWeight, isItalic, underline, strikeThrough, decorationColor ?? color, decorationStyle, letterSpacing, fontStretch, isRightToLeft, fontFeatures, language, contextBefore, contextAfter, overline, decorationThickness, decorationFontSize, underlineOffset));
     }
 
     /// <summary>
@@ -538,7 +539,9 @@ public sealed record DrawTextCommand(
     string? ContextAfter = null,
     bool Overline = false,
     float DecorationThickness = float.NaN,
-    float DecorationFontSize = float.NaN) : RenderCommand
+    float DecorationFontSize = float.NaN,
+    // `text-underline-offset`; <c>auto</c> (and no authoring) keeps the font's own underline position.
+    float UnderlineOffset = float.NaN) : RenderCommand
 {
     /// <summary>
     /// Indicates whether the command should be rendered with a bold typeface.

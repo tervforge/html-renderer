@@ -2,6 +2,7 @@ namespace TervForge.HtmlRenderer;
 
 using System.Linq;
 using AngleSharp.Dom;
+using TervForge.HtmlRenderer.Rendering;
 
 /// <summary>
 /// Finds the element painted top-most at a point, following the painting order of CSS 2.1
@@ -52,10 +53,11 @@ internal static class HitTesting
             {
                 var left = clip.BorderBoxX + clip.BorderLeft;
                 var top = clip.BorderBoxY + clip.BorderTop;
-                var right = clip.BorderBoxX + clip.BorderBoxWidth - clip.BorderRight;
-                var bottom = clip.BorderBoxY + clip.BorderBoxHeight - clip.BorderBottom;
+                var clipRect = HtmlRenderer.ResolveOverflowClip(
+                    (clip.Layer.ClipsOverflowX, clip.Layer.ClipsOverflowY),
+                    new RenderRect(left, top, clip.BorderBoxWidth - clip.BorderLeft - clip.BorderRight, clip.BorderBoxHeight - clip.BorderTop - clip.BorderBottom));
 
-                if (x < left || x > right || y < top || y > bottom)
+                if (x < clipRect.X || x > clipRect.X + clipRect.Width || y < clipRect.Y || y > clipRect.Y + clipRect.Height)
                 {
                     return true;
                 }

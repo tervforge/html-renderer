@@ -244,6 +244,12 @@ sealed partial class SkiaRenderBackend
                     bounds.Inflate(thickness, thickness);
                 }
 
+                if (text.Underline && float.IsFinite(text.UnderlineOffset))
+                {
+                    // the underline reaches below the glyph box by the offset
+                    bounds.Inflate(0f, Math.Abs(text.UnderlineOffset));
+                }
+
                 break;
             case DrawTextShadowCommand shadow:
                 bounds = TextBounds(shadow.Text, shadow.X, shadow.Y, shadow.FontSize, shadow.LetterSpacing);

@@ -15,11 +15,15 @@ public sealed partial class AvaloniaHtmlRenderer
     private HitTestMap? _hitTestMap;
     private Point? _pressedAt;
     private bool _dragged;
+    private IElement? _disclosureFocus;
 
     /// <summary>Occurs when the user activates a link in the document.</summary>
     public event EventHandler<HtmlLinkClickedEventArgs>? LinkActivated;
     /// <summary>Reports document clicks, text input, and form submission to the host.</summary>
     public event EventHandler<HtmlDocumentEventArgs>? DocumentEvent;
+    /// <summary>Occurs when pointer or keyboard activation flips a <c>details</c> element open
+    /// after the author did not cancel the click; <c>WasOpen</c> is the state before the flip.</summary>
+    public event EventHandler<HtmlDisclosureToggledEventArgs>? DisclosureToggled;
     internal string SelectedText => _interaction?.SelectedText ?? string.Empty;
 
     internal void SelectAll()
@@ -102,6 +106,9 @@ public sealed partial class AvaloniaHtmlRenderer
         if (ActivateFormControl(FindFormControl(hit)))
             return;
 
+        if (ActivateDisclosure(hit))
+            return;
+
         for (var element = hit; element is not null; element = element.ParentElement)
         {
             if (element.LocalName == "a" && element.GetAttribute("href") is { Length: > 0 } href)
@@ -115,14 +122,100 @@ public sealed partial class AvaloniaHtmlRenderer
         }
     }
 
-    private bool RaiseDocumentEvent(IElement element, string type, bool cancelable)
+    private bool RaiseDocumentEvent(IElement element, string type, bool cancelable, KeyEventArgs? keyboard = null)
     {
         if (DocumentEvent is not { } handler)
             return true;
 
-        var args = new HtmlDocumentEventArgs(element, type, cancelable);
+        var args = new HtmlDocumentEventArgs(element, type, cancelable)
+        {
+            Keyboard = keyboard is null ? null : ReadKeyboard(keyboard),
+        };
         handler(this, args);
         return !cancelable || !args.Handled;
+    }
+
+    /// <summary>
+    /// Activation behavior of a summary element: the click reaches the first summary child of the
+    /// parent details, which then flips its open state. A summary wrapped in a link activates the
+    /// link instead, and nested details decide on their own; anything else leaves the focused
+    /// summary behind unfocused.
+    /// </summary>
+    private bool ActivateDisclosure(IElement? hit)
+    {
+        var summary = hit is null ? null : FindDisclosureSummary(hit);
+        if (summary is null)
+        {
+            _disclosureFocus = null;
+            return false;
+        }
+
+        return ToggleDisclosureSummary(summary);
+    }
+
+    private bool ToggleDisclosureSummary(IElement summary)
+    {
+        if (summary.ParentElement is not IHtmlDetailsElement details || !IsFirstSummaryChild(details, summary))
+        {
+            _disclosureFocus = summary;
+            return false;
+        }
+
+        var wasOpen = details.IsOpen;
+        details.IsOpen = !wasOpen;
+        _disclosureFocus = summary;
+        QueueDocumentRefresh([details]);
+        DisclosureToggled?.Invoke(this, new HtmlDisclosureToggledEventArgs(details, wasOpen));
+        return true;
+    }
+
+    private static IElement? FindDisclosureSummary(IElement hit)
+    {
+        for (var element = hit; element is not null; element = element.ParentElement)
+        {
+            if (element is IHtmlAnchorElement { LocalName: "a" } && element.GetAttribute("href") is { Length: > 0 })
+                break;
+            if (element.LocalName == "summary")
+                return element;
+            if (element is IHtmlDetailsElement)
+                break;
+        }
+
+        return null;
+    }
+
+    /// <summary>Whether the element is the first summary child of its parent details; only it
+    /// carries activation behavior. https://html.spec.whatwg.org/multipage/interactive-elements.html#summary-for-its-parent-details</summary>
+    private static bool IsFirstSummaryChild(IHtmlDetailsElement details, IElement summary) =>
+        details.ChildNodes.FirstOrDefault(child => child is IElement { LocalName: "summary" }) is IElement first &&
+        ReferenceEquals(first, summary);
+
+    private bool ActivateFocusedSummary(KeyEventArgs e)
+    {
+        if (_disclosureFocus is not { LocalName: "summary" } summary || e.Key is not (Key.Enter or Key.Space))
+            return false;
+        if (!RaiseDocumentEvent(summary, "click", cancelable: true, keyboard: e))
+            return true;
+
+        e.Handled = true;
+        ToggleDisclosureSummary(summary);
+        return true;
+    }
+
+    private static HtmlKeyboardEvent ReadKeyboard(KeyEventArgs e)
+    {
+        var (key, code) = e.Key switch
+        {
+            Key.Enter => ("Enter", 13), Key.Back => ("Backspace", 8), Key.Tab => ("Tab", 9),
+            Key.Escape => ("Escape", 27), Key.Delete => ("Delete", 46), Key.Space => (" ", 32),
+            Key.Left => ("ArrowLeft", 37), Key.Up => ("ArrowUp", 38), Key.Right => ("ArrowRight", 39),
+            Key.Down => ("ArrowDown", 40), Key.Home => ("Home", 36), Key.End => ("End", 35),
+            >= Key.A and <= Key.Z => (e.KeySymbol ?? e.Key.ToString().ToLowerInvariant(), (int)(e.Key - Key.A) + 65),
+            _ => (e.KeySymbol ?? e.Key.ToString(), 0),
+        };
+        return new HtmlKeyboardEvent(key, code, e.KeyModifiers.HasFlag(KeyModifiers.Alt),
+            e.KeyModifiers.HasFlag(KeyModifiers.Control), e.KeyModifiers.HasFlag(KeyModifiers.Shift),
+            e.KeyModifiers.HasFlag(KeyModifiers.Meta));
     }
 
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)

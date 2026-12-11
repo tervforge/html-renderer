@@ -192,6 +192,34 @@ public sealed class FormControlTests
     }
 
     [Fact]
+    public async Task Placeholder_OpacityZero_PaintsTheLabelWithoutThePlaceholder()
+    {
+        var displayList = await LayoutAsync("""
+            <style>::placeholder { opacity: 0; }</style>
+            <label for="field">Email</label><input id="field" placeholder="Input hint">
+            <textarea placeholder="Textarea hint"></textarea>
+            """);
+
+        var text = displayList.Commands.OfType<DrawTextCommand>();
+        Assert.Contains(text, command => command.Text == "Email");
+        Assert.DoesNotContain(text, command => command.Text is "Input hint" or "Textarea hint");
+    }
+
+    [Theory]
+    [InlineData("<input placeholder=\"Name\">")]
+    [InlineData("<textarea placeholder=\"Name\"></textarea>")]
+    public async Task Placeholder_PartialOpacity_AppliesOnlyToPlaceholderPaint(string control)
+    {
+        var displayList = await LayoutAsync($"<style>::placeholder {{ opacity: .4; }}</style>{control}<div>Other text</div>");
+
+        Assert.Collection(displayList.Commands.Where(command => command is PushOpacityCommand or PopOpacityCommand or DrawTextCommand),
+            command => Assert.Equal(.4f, Assert.IsType<PushOpacityCommand>(command).Alpha),
+            command => Assert.Equal("Name", Assert.IsType<DrawTextCommand>(command).Text),
+            command => Assert.IsType<PopOpacityCommand>(command),
+            command => Assert.Equal("Other text", Assert.IsType<DrawTextCommand>(command).Text));
+    }
+
+    [Fact]
     public async Task Placeholder_InAShadowTreeTakesTheRulesOfItsShadowRoot()
     {
         // MDN's sidebar filter is a field in the shadow tree of a custom element

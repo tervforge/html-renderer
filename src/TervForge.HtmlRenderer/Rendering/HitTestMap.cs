@@ -26,7 +26,7 @@ public readonly record struct HitTestResult(IElement Element, string Cursor, boo
 public sealed class HitTestMap
 {
     // larger than any page, yet small enough for the rectangle's right and bottom to be finite
-    private const float Unbounded = 1e9f;
+    private const float Unbounded = HtmlRenderer.OverflowClipUnboundedExtent;
 
     private readonly Entry[] _entries;
     // how far the boxes moved since the map was created, see Shift
@@ -270,12 +270,13 @@ public sealed class HitTestMap
                     path.Add(info.Rank);
                 }
 
-                // what is in a transformed box is hit where it is painted
+                // what is in a transformed box is hit where it is painted; a clip extent left
+                // unbounded on either axis stays unbounded through the transform
                 if (info.Transform is { } ancestorTransform)
                 {
                     box = ancestorTransform.MapBounds(box);
                     fragments = null;
-                    clip = clip.Width >= Unbounded ? clip : ancestorTransform.MapBounds(clip);
+                    clip = clip.Width >= Unbounded || clip.Height >= Unbounded ? clip : ancestorTransform.MapBounds(clip);
                 }
 
                 if (escapes == ClipEscape.None)
@@ -325,6 +326,7 @@ public sealed class HitTestMap
             }
 
             styleMaps.TryGetValue(ancestor, out var style);
+            var axes = style is not null ? HtmlRenderer.ResolveOverflowClipAxes(style) : (false, false);
             info = new AncestorInfo(
                 ancestorMetrics,
                 IsFixed(styleMaps, ancestor),
@@ -332,11 +334,13 @@ public sealed class HitTestMap
                 style is not null && HtmlRenderer.HasTransformLikeEffect(style),
                 style is not null && HtmlRenderer.ActsAsContainingBlock(style, 0f),
                 style is not null && IsScrolling(style),
-                new RenderRect(
-                    ancestorMetrics.BorderBoxX + ancestorMetrics.BorderLeft,
-                    ancestorMetrics.BorderBoxY + ancestorMetrics.BorderTop + offsetY,
-                    ancestorMetrics.BorderBoxWidth - ancestorMetrics.BorderLeft - ancestorMetrics.BorderRight,
-                    ancestorMetrics.BorderBoxHeight - ancestorMetrics.BorderTop - ancestorMetrics.BorderBottom),
+                HtmlRenderer.ResolveOverflowClip(
+                    axes,
+                    new RenderRect(
+                        ancestorMetrics.BorderBoxX + ancestorMetrics.BorderLeft,
+                        ancestorMetrics.BorderBoxY + ancestorMetrics.BorderTop + offsetY,
+                        ancestorMetrics.BorderBoxWidth - ancestorMetrics.BorderLeft - ancestorMetrics.BorderRight,
+                        ancestorMetrics.BorderBoxHeight - ancestorMetrics.BorderTop - ancestorMetrics.BorderBottom)),
                 ancestorMetrics.Layer.IsLayerRoot ? GetRank(ancestor, ancestorMetrics.Layer) : default,
                 GetTransform(styleMaps, ancestor, ancestorMetrics, offsetY));
             ancestors[ancestor] = info;

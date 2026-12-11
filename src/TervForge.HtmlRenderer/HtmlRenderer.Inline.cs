@@ -2836,7 +2836,7 @@ public sealed partial class HtmlRenderer
             var contentWidths = ComputeContentIntrinsicWidths(element, textStyle, containingWidth, context);
             contentWidth = GetContentSizeKeyword(styleMap, "width") == "min-content" ? contentWidths.Min : contentWidths.Max;
         }
-        else if (TryResolveReplacedContentWidth(element, styleMap, containingWidth, out var replacedWidth))
+        else if (TryResolveReplacedContentWidth(element, styleMap, containingWidth, context, out var replacedWidth))
         {
             contentWidth = replacedWidth;
         }
@@ -2855,12 +2855,12 @@ public sealed partial class HtmlRenderer
     /// The used width of a replaced element (<c>&lt;img&gt;</c>, inline <c>&lt;svg&gt;</c>), which
     /// comes from its natural size when no width is authored.
     /// </summary>
-    private static bool TryResolveReplacedContentWidth(ElementRenderNode element, Dictionary<string, string> styleMap, float containingWidth, out float width)
+    private static bool TryResolveReplacedContentWidth(ElementRenderNode element, Dictionary<string, string> styleMap, float containingWidth, LayoutContext context, out float width)
     {
         width = 0f;
 
         if (!IsReplacedElement(element.Ref) ||
-            !TryResolveReplacedElementImage(element, styleMap, containingWidth, 0f, 0f, out _, out var imageRect, out var objectFitClip))
+            !TryResolveReplacedElementImage(element, styleMap, containingWidth, 0f, 0f, context, out _, out var imageRect, out var objectFitClip))
         {
             return false;
         }
@@ -2969,7 +2969,7 @@ public sealed partial class HtmlRenderer
         {
             content = new IntrinsicWidths(authored, authored);
         }
-        else if (TryResolveReplacedContentWidth(element, styleMap, percentageBase, out var replacedWidth))
+        else if (TryResolveReplacedContentWidth(element, styleMap, percentageBase, context, out var replacedWidth))
         {
             content = new IntrinsicWidths(replacedWidth, replacedWidth);
         }

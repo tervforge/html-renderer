@@ -11,6 +11,30 @@ namespace TervForge.HtmlRenderer.Tests;
 public sealed class HtmlRendererTests
 {
     [Fact]
+    public async Task BuildDisplayList_PositionedHeaderDropdownPaintsAbovePageContent()
+    {
+        var document = await ParseAsync("""
+            <html><head><style>html, body { margin: 0; }</style></head><body>
+              <header id="header" style="position:relative; z-index:10; height:60px; background:#ff0000;">
+                <div id="header-layer" style="position:relative; z-index:1;">
+                  <a id="dropdown-link" href="#" style="position:absolute; z-index:2; left:20px; top:40px; width:120px; height:60px; background:#0000ff;">Dropdown</a>
+                </div>
+              </header>
+              <main id="page-content" style="position:relative; z-index:1; height:120px; background:#00ff00;">Page content</main>
+            </body></html>
+            """);
+
+        var commands = BuildDisplayList(document).Commands.ToList();
+        var pageContentIndex = commands.FindIndex(command =>
+            command is FillRectCommand fill && fill.Color == new RenderColor(0, 255, 0));
+        var dropdownIndex = commands.FindIndex(command =>
+            command is FillRectCommand fill && fill.Color == new RenderColor(0, 0, 255));
+
+        Assert.True(pageContentIndex >= 0);
+        Assert.True(dropdownIndex > pageContentIndex);
+    }
+
+    [Fact]
     public async Task BuildDisplayList_IncludesBackgroundAndTextCommands()
     {
         var document = await ParseAsync("<html><body><h1>Title</h1><p>Hello renderer world from AngleSharp.</p></body></html>");
@@ -103,6 +127,23 @@ public sealed class HtmlRendererTests
     }
 
     [Fact]
+    public async Task BuildDisplayList_ObjectFitContainUsesTheNaturalAspectRatio()
+    {
+        var document = await ParseAsync($"""
+            <html><body>
+                <img src="{GeneratedContentTests.PngDataUri(30, 10)}" style="width:40px; height:20px; object-fit:contain;" />
+            </body></html>
+            """);
+
+        var imageCommand = Assert.Single(BuildDisplayList(document).Commands.OfType<DrawImageCommand>());
+
+        Assert.Equal(40f, imageCommand.Rect.Width, precision: 2);
+        Assert.Equal(13.333f, imageCommand.Rect.Height, precision: 2);
+        Assert.Equal(0f, imageCommand.Rect.X, precision: 2);
+        Assert.Equal(3.333f, imageCommand.Rect.Y, precision: 2);
+    }
+
+    [Fact]
     public async Task BuildDisplayList_ObjectFitCoverFillsTheBoxAndClipsTheOverflow()
     {
         var document = await ParseAsync($"""
@@ -133,6 +174,42 @@ public sealed class HtmlRendererTests
         var clip = Assert.Single(displayList.Commands.OfType<PushClipCommand>());
         Assert.Equal(40f, clip.Rect.Width, precision: 2);
         Assert.Equal(20f, clip.Rect.Height, precision: 2);
+        Assert.Single(displayList.Commands.OfType<PopClipCommand>());
+    }
+
+    [Fact]
+    public async Task BuildDisplayList_ObjectFitCoverUsesTheNaturalAspectRatio()
+    {
+        var document = await ParseAsync($"""
+            <html><body>
+                <img src="{GeneratedContentTests.PngDataUri(30, 10)}" style="width:40px; height:20px; object-fit:cover;" />
+            </body></html>
+            """);
+
+        var imageCommand = Assert.Single(BuildDisplayList(document).Commands.OfType<DrawImageCommand>());
+
+        Assert.Equal(60f, imageCommand.Rect.Width, precision: 2);
+        Assert.Equal(20f, imageCommand.Rect.Height, precision: 2);
+        Assert.Equal(-10f, imageCommand.Rect.X, precision: 2);
+        Assert.Equal(0f, imageCommand.Rect.Y, precision: 2);
+    }
+
+    [Fact]
+    public async Task BuildDisplayList_ObjectPositionRightBottomMovesTheCoverPaintRect()
+    {
+        var document = await ParseAsync($"""
+            <html><body>
+                <img src="{GeneratedContentTests.PngDataUri(30, 10)}" style="width:40px; height:20px; object-fit:cover; object-position:right bottom;" />
+            </body></html>
+            """);
+
+        var displayList = BuildDisplayList(document);
+        var imageCommand = Assert.Single(displayList.Commands.OfType<DrawImageCommand>());
+        var clip = Assert.Single(displayList.Commands.OfType<PushClipCommand>());
+
+        Assert.Equal(-20f, imageCommand.Rect.X, precision: 2);
+        Assert.Equal(0f, imageCommand.Rect.Y, precision: 2);
+        Assert.Equal(new RenderRect(0f, 0f, 40f, 20f), clip.Rect);
         Assert.Single(displayList.Commands.OfType<PopClipCommand>());
     }
 
@@ -397,6 +474,65 @@ public sealed class HtmlRendererTests
         // Requested once and reused on the second render - not re-fetched every time the display
         // list is rebuilt, the same guarantee already established for <img>.
         Assert.Equal(1, requester.ContentReadSessionCount);
+    }
+
+    [Fact]
+    public async Task BuildDisplayList_DownloadsBackgroundImagesInParallel()
+    {
+        var requester = new SlowImageRequester(Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQABAA4A4cQTmwAAAABJRU5ErkJggg=="));
+        var configuration = Configuration.Default
+            .WithCss()
+            .With(requester)
+            .WithDefaultLoader(new LoaderOptions { IsResourceLoadingEnabled = true });
+        var document = await ParseAsync("""
+            <html><head><style>.c { width: 20px; height: 20px; background-image: url(http://assets.test/c.png); }</style></head><body>
+                <div style="width:20px; height:20px; background-image: url(http://assets.test/a.png);"></div>
+                <div style="width:20px; height:20px; mask-image: url(http://assets.test/b.png); background: red;"></div>
+                <div class="c"></div>
+                <div style="width:20px; height:20px; background-image: url(http://assets.test/d.png), url(http://assets.test/a.png);"></div>
+            </body></html>
+            """, configuration, "http://example.test/");
+
+        // the full-page layout (what a browser shows first) styles every element up front
+        var (displayList, _) = new HtmlRenderer().BuildFullPageLayoutWithoutSelection(document, new DefaultRenderDevice { ViewPortWidth = 240, ViewPortHeight = 160 });
+
+        Assert.Equal(4, displayList.Commands.OfType<FillRectCommand>().Count(fill => fill.Paint is RenderImagePaint));
+        // each URL once, and all of them in flight together rather than one after another
+        Assert.Equal(4, requester.Requests);
+        Assert.Equal(4, requester.MaxConcurrent);
+    }
+
+    private sealed class SlowImageRequester(byte[] imageData) : BaseRequester
+    {
+        private int _active;
+        private int _requests;
+        private int _maxConcurrent;
+
+        public int Requests => _requests;
+        public int MaxConcurrent => _maxConcurrent;
+
+        public override bool SupportsProtocol(string protocol) =>
+            string.Equals(protocol, "http", StringComparison.OrdinalIgnoreCase);
+
+        protected override async Task<IResponse?> PerformRequestAsync(Request request, CancellationToken cancel)
+        {
+            Interlocked.Increment(ref _requests);
+            var active = Interlocked.Increment(ref _active);
+            int seen;
+            while ((seen = _maxConcurrent) < active && Interlocked.CompareExchange(ref _maxConcurrent, active, seen) != seen)
+            {
+            }
+
+            await Task.Delay(200, cancel);
+            Interlocked.Decrement(ref _active);
+            return new DefaultResponse
+            {
+                Address = request.Address,
+                StatusCode = HttpStatusCode.OK,
+                Headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Content-Type"] = "image/png" },
+                Content = new MemoryStream(imageData),
+            };
+        }
     }
 
     [Fact]
@@ -4796,24 +4932,67 @@ public sealed class HtmlRendererTests
     }
 
     [Fact]
-    public async Task BuildDisplayList_ClipsWhenEitherOverflowAxisIsHidden()
+    public async Task BuildDisplayList_HorizontalOverflowHiddenLeavesVerticalClipUnbounded()
     {
         var document = await ParseAsync("""
             <html><body>
-                <div style="width:50px; height:20px; overflow-x:hidden; overflow-y:visible;"><p>Hi</p></div>
+                <div style="width:50px; height:20px; overflow-x:hidden; overflow-y:visible;">
+                    <div style="height:400px">Hi</div>
+                </div>
             </body></html>
             """);
 
         var renderer = new HtmlRenderer();
-        var displayList = renderer.BuildDisplayList(document, new DefaultRenderDevice
+        var shortViewport = renderer.BuildDisplayList(document, new DefaultRenderDevice
         {
             ViewPortWidth = 300,
             ViewPortHeight = 200,
         });
+        var tallViewport = renderer.BuildDisplayList(document, new DefaultRenderDevice
+        {
+            ViewPortWidth = 300,
+            ViewPortHeight = 400,
+        });
 
-        // This renderer clips with a single rectangle covering both axes together whenever either
-        // axis requests clipping - it does not clip one axis while leaving the other open.
-        Assert.Single(displayList.Commands.OfType<PushClipCommand>());
+        var shortClip = Assert.Single(shortViewport.Commands.OfType<PushClipCommand>());
+        var tallClip = Assert.Single(tallViewport.Commands.OfType<PushClipCommand>());
+
+        Assert.True(float.IsFinite(shortClip.Rect.Width));
+        Assert.Equal(50f, shortClip.Rect.Width, precision: 2);
+        Assert.True(float.IsInfinity(shortClip.Rect.Height) || shortClip.Rect.Height > 400f);
+        Assert.Equal(shortClip.Rect.Height, tallClip.Rect.Height);
+    }
+
+    [Fact]
+    public async Task BuildDisplayList_VerticalOverflowHiddenLeavesHorizontalClipUnbounded()
+    {
+        var document = await ParseAsync("""
+            <html><body>
+                <div style="width:50px; height:20px; overflow-x:visible; overflow-y:hidden;">
+                    <div style="width:400px">Hi</div>
+                </div>
+            </body></html>
+            """);
+
+        var renderer = new HtmlRenderer();
+        var narrowViewport = renderer.BuildDisplayList(document, new DefaultRenderDevice
+        {
+            ViewPortWidth = 300,
+            ViewPortHeight = 200,
+        });
+        var wideViewport = renderer.BuildDisplayList(document, new DefaultRenderDevice
+        {
+            ViewPortWidth = 400,
+            ViewPortHeight = 200,
+        });
+
+        var narrowClip = Assert.Single(narrowViewport.Commands.OfType<PushClipCommand>());
+        var wideClip = Assert.Single(wideViewport.Commands.OfType<PushClipCommand>());
+
+        Assert.True(float.IsInfinity(narrowClip.Rect.Width) || narrowClip.Rect.Width > 400f);
+        Assert.Equal(narrowClip.Rect.Width, wideClip.Rect.Width);
+        Assert.True(float.IsFinite(narrowClip.Rect.Height));
+        Assert.Equal(20f, narrowClip.Rect.Height, precision: 2);
     }
 
     [Fact]

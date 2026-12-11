@@ -587,6 +587,11 @@ public sealed partial class HtmlRenderer
         /// <returns>True if nothing but that changed, false if the subtree is to be laid out again.</returns>
         private bool TryRepaint(IWindow window, IElement element, bool reachesDescendants)
         {
+            // Text controls read their live value and selection when producing draw commands.
+            // A style-only patch would otherwise keep the previous value when CSS did not change.
+            if (element is AngleSharp.Html.Dom.IHtmlInputElement or AngleSharp.Html.Dom.IHtmlTextAreaElement)
+                return false;
+
             if (!_isFrameLayout || !_context.RecordsPaintAnchors || element.ParentElement is not { } parent ||
                 !_pass.Nodes.TryGetValue(parent, out var parentNode) || !_context.StyleMapCache.ContainsKey(element))
             {
@@ -785,12 +790,14 @@ public sealed partial class HtmlRenderer
             "white-space", "word-break", "overflow-wrap", "word-wrap", "hyphens", "tab-size", "direction", "lang", "list-style-type",
             "list-style-position", "writing-mode", "text-orientation", "accent-color", "border-collapse", "border-spacing", "caption-side",
             "empty-cells", "text-decoration", "text-decoration-line", "text-decoration-color", "text-decoration-style", "text-decoration-thickness",
+            "text-underline-offset",
         };
 
         // the properties of the lines painted with text (see ResolveTextStyle)
         private static readonly HashSet<string> s_textDecorationProperties = new(StringComparer.Ordinal)
         {
             "text-decoration", "text-decoration-line", "text-decoration-color", "text-decoration-style", "text-decoration-thickness",
+            "text-underline-offset",
         };
 
         /// <summary>
@@ -899,6 +906,7 @@ public sealed partial class HtmlRenderer
                     DecorationColor = declares ? ParseColor(styleMap.TryGetValue("text-decoration-color", out var decorationColor) ? decorationColor : null, color) : text.DecorationColor,
                     DecorationStyle = declares ? ParseTextDecorationStyle(styleMap, RenderTextDecorationStyle.Solid) : text.DecorationStyle,
                     DecorationThickness = declares ? ParseLength(styleMap, "text-decoration-thickness", text.FontSize, float.NaN, allowAuto: true) : text.DecorationThickness,
+                    UnderlineOffset = declares ? ParseLength(styleMap, "text-underline-offset", text.FontSize, float.NaN, allowAuto: true) : text.UnderlineOffset,
                 };
             }
 

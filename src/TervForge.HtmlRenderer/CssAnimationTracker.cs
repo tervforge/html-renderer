@@ -79,6 +79,16 @@ internal sealed class CssAnimationTracker
     // cascade ran again and every rule of every style sheet was searched for the keyframes.
     private Dictionary<IElement, List<CssAnimationSpec>>? _frameSpecs;
     private readonly Dictionary<(IElement Element, string Name), (CssAnimationPhase Phase, double Iteration)> _phases = [];
+
+    // The animation each running run was last observed with - a style attribute write settles the
+    // runs it re-declares identically (see SettleStyleRewrite), which needs the declaration to
+    // compare the write's against.
+    private readonly Dictionary<(IElement Element, string Name), CssAnimationSpec> _specs = [];
+
+    // Animations a style attribute write settled onto the element's base style, with the
+    // declaration they were settled with: they stay settled - no value, no events, no restart -
+    // while the element's computed declaration matches, and run as declared anew once it changes.
+    private readonly Dictionary<(IElement Element, string Name), CssAnimationSpec> _restyleCanceled = [];
     private readonly Dictionary<IElement, HashSet<string>> _trackedNames = [];
     private readonly HashSet<IDocument> _paintedDocuments = [];
     private readonly HashSet<(IElement Element, string Name)> _pausedNames = [];
@@ -183,6 +193,22 @@ internal sealed class CssAnimationTracker
                 continue;
             }
 
+            var key = (element, spec.Name);
+
+            // a style attribute write settled this animation onto the base style and it is still
+            // declared exactly as it was then: it stays settled instead of starting over
+            if (_restyleCanceled.TryGetValue(key, out var canceled))
+            {
+                if (canceled.Equals(spec))
+                {
+                    (current ??= new(StringComparer.Ordinal)).Add(spec.Name);
+                    continue;
+                }
+
+                // the declaration changed after the settling: the animation runs as declared anew
+                _restyleCanceled.Remove(key);
+            }
+
             (current ??= new(StringComparer.Ordinal)).Add(spec.Name);
             ObserveSpec(element, spec, clockMs);
         }
@@ -248,6 +274,7 @@ internal sealed class CssAnimationTracker
 
         _phases.TryGetValue(key, out var previous);
         _phases[key] = (phase, iteration);
+        _specs[key] = spec;
 
         // the times the events tell, as CSS Animations 1 says (seconds, without the delay)
         var startElapsed = Math.Max(Math.Min(-spec.DelayMs, activeDurationMs), 0d) / 1000d;
@@ -286,9 +313,41 @@ internal sealed class CssAnimationTracker
 
         _phases.Remove(key);
         _pausedNames.Remove(key);
+        _specs.Remove(key);
         _startTimesMs.Remove(key);
         _pausedAccumulatedMs.Remove(key);
         _lastObservedClockMs.Remove(key);
+    }
+
+    /// <summary>
+    /// Settles the animations an element's `style` attribute write has re-declared identically onto
+    /// the element's base style: runs in their delay or active are dropped without events and stay
+    /// dropped - <see cref="Observe"/> and <see cref="GetAnimatedValue"/> skip them - for as long as
+    /// the computed declaration matches the one they were settled with, so the element paints its
+    /// base style without stale animation frames (see the motion invalidation conformance). A write
+    /// that changes the declaration - `animation-play-state`, another duration - leaves the runs
+    /// alone, for the ordinary observe/restart paths to pick up.
+    /// </summary>
+    internal void SettleStyleRewrite(IElement element)
+    {
+        if (_trackedNames.TryGetValue(element, out var names))
+        {
+            var specs = ParseAnimationSpecs(element.ComputeCurrentStyle());
+
+            foreach (var name in names.ToArray())
+            {
+                var key = (element, name);
+
+                if (_phases.TryGetValue(key, out var state) &&
+                    state.Phase is CssAnimationPhase.Before or CssAnimationPhase.Active &&
+                    _specs.TryGetValue(key, out var declared) &&
+                    specs.Any(spec => spec.Name == name && spec.Equals(declared)))
+                {
+                    Forget(element, name, cancelled: false);
+                    _restyleCanceled[key] = declared;
+                }
+            }
+        }
     }
 
     private void ForgetDisconnectedElements()
@@ -305,6 +364,7 @@ internal sealed class CssAnimationTracker
                 foreach (var name in names)
                 {
                     Forget(element, name, cancelled: false);
+                    _restyleCanceled.Remove((element, name));
                 }
 
                 _trackedNames.Remove(element);
@@ -350,6 +410,13 @@ internal sealed class CssAnimationTracker
 
         foreach (var spec in specs)
         {
+            // a style attribute write settled this animation onto the base style with exactly this
+            // declaration: it contributes no value while that declaration stands
+            if (_restyleCanceled.TryGetValue((element, spec.Name), out var canceled) && canceled.Equals(spec))
+            {
+                continue;
+            }
+
             var value = GetAnimatedValueForSpec(element, spec, property, clockMs);
 
             if (value is not null)

@@ -103,7 +103,8 @@ internal sealed class CssTransitionTracker
     /// <summary>
     /// Gets the interpolated value currently in effect for <paramref name="property"/> on
     /// <paramref name="element"/> if a transition is actively running for it (mid-delay returns the
-    /// starting value; a completed run returns null so the natural value shows), or
+    /// starting value; the frame the run ends on returns its target value, so that frame paints
+    /// what the transition settles on), or
     /// null if none is active - the common case, and a signal to the caller to use whatever value
     /// it would otherwise have used.
     /// </summary>
@@ -118,10 +119,11 @@ internal sealed class CssTransitionTracker
 
         var elapsed = _clockMs - run.StartMs - run.Spec.DelayMs;
 
-        // a run that is over is removed once its end is told (see TakeEvents)
+        // a run that reached its end still answers with its target value for the frame that ends
+        // it; runs are only removed once their end is told (see TakeEvents)
         if (elapsed >= run.Spec.DurationMs)
         {
-            return null;
+            return run.To;
         }
 
         if (elapsed <= 0d)
@@ -330,7 +332,9 @@ internal sealed class CssTransitionTracker
                     _pendingEvents.Add(new(key.Element, "transitionstart", key.Property, Math.Max(0d, -run.Spec.DelayMs) / 1000d));
                 }
 
-                if (elapsed >= run.Spec.DurationMs)
+                // the frame a run ends exactly on keeps it (it paints the target value, see
+                // GetTransitioningValue); it is removed once the clock is strictly past its end
+                if (elapsed > run.Spec.DurationMs)
                 {
                     _activeRuns.Remove(key);
                     _pendingEvents.Add(new(key.Element, "transitionend", key.Property, run.Spec.DurationMs / 1000d));
