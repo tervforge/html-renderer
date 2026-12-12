@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Threading.Tasks;
 
 using AngleSharp.Css.Dom;
 using AngleSharp.Dom;
@@ -50,6 +51,30 @@ internal static class FontFaceLoader
         }
 
         return faces;
+    }
+
+    /// <summary>
+    /// Starts the downloads of <c>&lt;link rel="preload" as="font"&gt;</c> hints in the background, so the first
+    /// layout finds those fonts fetched or in flight instead of fetching them one after another.
+    /// </summary>
+    internal static void PreloadLinkedFonts(IDocument document)
+    {
+        if (document.Context.GetService<IDocumentLoader>() is null)
+        {
+            return;
+        }
+
+        foreach (var link in document.QuerySelectorAll("link[rel~='preload' i][as='font' i][href]").Take(8))
+        {
+            var href = link.GetAttribute("href");
+            if (string.IsNullOrWhiteSpace(href) || href.TrimStart().StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var entry = GetFontData(document, new Url(document.BaseUrl, href).Href);
+            _ = Task.Run(() => entry.Value);
+        }
     }
 
     internal static bool TryLoadProgrammaticSource(IDocument document, string source, out byte[] data)

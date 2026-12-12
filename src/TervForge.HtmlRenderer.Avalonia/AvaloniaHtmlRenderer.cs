@@ -478,6 +478,7 @@ public sealed partial class AvaloniaHtmlRenderer : Control
                 var parsed = await ParseDocumentAsync(source, baseUri, baseStylesheet, device, resourceRequester,
                     customElementHost, parse.Token).ConfigureAwait(false);
                 document = parsed;
+                TervForge.HtmlRenderer.FontFaceLoader.PreloadLinkedFonts(parsed);
                 if (initializeDocument is not null)
                     await initializeDocument(parsed, () => RenderPreview(parsed, device, parse), parse.Token).ConfigureAwait(false);
                 await parsed.WaitForReadyAsync().WaitAsync(parse.Token).ConfigureAwait(false);

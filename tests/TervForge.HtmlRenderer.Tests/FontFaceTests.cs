@@ -46,6 +46,35 @@ public sealed class FontFaceTests
         Assert.Equal(new[] { "https://cdn.example/css/main.css", "https://cdn.example/css/used.woff2" }, requester.Addresses);
     }
 
+    [Fact]
+    public async Task PreloadLinkedFonts_PreloadHint_FetchesTheFontOnceBeforeLayout()
+    {
+        var requester = new FontStylesRequester();
+        var configuration = Configuration.Default.WithCss()
+            .WithDefaultLoader(new LoaderOptions { IsResourceLoadingEnabled = true })
+            .Without<IRequester>()
+            .With(requester);
+        using var context = BrowsingContext.New(configuration);
+        var document = await context.OpenAsync(response => response
+            .Address("https://page.example/page.html")
+            .Content("""
+                <link rel='preload' as='font' href='https://cdn.example/css/used.woff2' crossorigin>
+                <link rel='stylesheet' href='https://cdn.example/css/main.css'><p>Example</p>
+                """));
+        await document.WaitForReadyAsync();
+
+        FontFaceLoader.PreloadLinkedFonts(document);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (!requester.Snapshot().Contains("https://cdn.example/css/used.woff2"))
+            await Task.Delay(10, timeout.Token);
+        var (display, _) = new HtmlRenderer().BuildFullPageLayoutWithoutSelection(document,
+            new DefaultRenderDevice { ViewPortWidth = 640, ViewPortHeight = 480 });
+        Assert.True(display.Fonts.TryMatch("used", 400, false, out var used));
+        _ = Assert.Single(used.Sources).Data;
+
+        Assert.Equal(new[] { "https://cdn.example/css/main.css", "https://cdn.example/css/used.woff2" }, requester.Snapshot());
+    }
+
     private sealed class FontStylesRequester : BaseRequester
     {
         private const string Styles = """
@@ -55,11 +84,18 @@ public sealed class FontFaceTests
 
         public List<string> Addresses { get; } = [];
 
+        public string[] Snapshot()
+        {
+            lock (Addresses)
+                return [.. Addresses];
+        }
+
         public override bool SupportsProtocol(string protocol) => protocol == "https";
 
         protected override Task<IResponse?> PerformRequestAsync(Request request, CancellationToken cancellationToken)
         {
-            Addresses.Add(request.Address.Href);
+            lock (Addresses)
+                Addresses.Add(request.Address.Href);
             var stylesheet = request.Address.Href == "https://cdn.example/css/main.css";
             return Task.FromResult<IResponse?>(new DefaultResponse
             {
