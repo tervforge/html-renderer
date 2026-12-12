@@ -136,7 +136,17 @@ public sealed partial class HtmlRenderer
         /// <summary>Downloads <see cref="StartImagePrefetch"/> started, by the same keys as
         /// <see cref="Resources"/>; guarded by the lock on <see cref="Resources"/>.</summary>
         public Dictionary<string, Task<CachedImageResource?>> Pending { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>While set, layout skips images whose download is still running instead of waiting for them.</summary>
+        public volatile bool SkipsPendingDownloads;
     }
+
+    /// <summary>
+    /// Makes the layouts of the document skip, rather than wait for, images still downloading, so a
+    /// preview can be painted before they arrive. Skipped images are not cached and load in a later layout.
+    /// </summary>
+    internal static void SetSkipsPendingImageDownloads(IDocument document, bool skips) =>
+        s_imageCacheByDocument.GetValue(document, static _ => new DocumentImageCache()).SkipsPendingDownloads = skips;
 
     private sealed record CachedImageResource(RenderedImage Image, int NaturalWidth, int NaturalHeight)
     {
@@ -9557,10 +9567,18 @@ public sealed partial class HtmlRenderer
 
         var src = element.GetAttribute("src")?.Trim();
 
-        return string.Equals(selected, src, StringComparison.Ordinal)
-            ? TryGetOrLoadImageResource(element, src, out imageResource)
+        return string.Equals(selected, src, StringComparison.Ordinal) || IsElementDownload(element, selected)
+            ? TryGetOrLoadCachedResource(element, selected, TryLoadImageResource, out imageResource)
             : TryGetOrLoadCachedResource(element, selected, TryLoadBackgroundImageResource, out imageResource);
     }
+
+    /// <summary>
+    /// Whether the element's own download already fetches the URL: AngleSharp may load a srcset candidate
+    /// rather than <c>src</c>, and that candidate must not be downloaded a second time.
+    /// </summary>
+    private static bool IsElementDownload(IElement element, string url) =>
+        element is ILoadableElement { CurrentDownload.Target: { } target } && element.Owner is { } document &&
+        string.Equals(new Url(document.BaseUrl, url).Href, target.Href, StringComparison.Ordinal);
 
     private static bool TryResolveInlineSvg(ElementRenderNode node, Dictionary<string, string> styleMap, float containingWidth, float x, float y, out RenderedImage? image, out RenderRect rect, out RenderRect? clipRect)
     {
@@ -10013,6 +10031,11 @@ public sealed partial class HtmlRenderer
         {
             lock (cache.Resources)
             {
+                if (cache.SkipsPendingDownloads && IsStillDownloading(element, cacheKey, loader, cache))
+                {
+                    return false;
+                }
+
                 cache.Pending.Remove(cacheKey, out pending);
             }
         }
@@ -10037,6 +10060,32 @@ public sealed partial class HtmlRenderer
         }
 
         return loaded;
+    }
+
+    /// <summary>
+    /// Whether the image is still on the network; a URL nothing fetches yet starts downloading. Called
+    /// under the lock on the cache's resources.
+    /// </summary>
+    private static bool IsStillDownloading(IElement element, string cacheKey, ImageResourceLoader loader, DocumentImageCache cache)
+    {
+        if (cache.Pending.TryGetValue(cacheKey, out var pending))
+        {
+            return !pending.IsCompleted;
+        }
+
+        if (loader == TryLoadImageResource)
+        {
+            return element is ILoadableElement { CurrentDownload: { IsCompleted: false } };
+        }
+
+        if (cacheKey.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ||
+            element.Owner is not { } document || document.Context.GetService<IDocumentLoader>() is not { } documentLoader)
+        {
+            return false;
+        }
+
+        cache.Pending[cacheKey] = FetchImageAsync(document, documentLoader, cacheKey);
+        return true;
     }
 
     private static DocumentImageCache? GetImageCache(IElement element)
@@ -10211,7 +10260,8 @@ public sealed partial class HtmlRenderer
 
             if (viewportWidth > 0 && element is IHtmlImageElement && element.HasAttribute("srcset") &&
                 ResponsiveImageSourceSelector.Select(element, viewportWidth, devicePixelRatio) is { } selected &&
-                !string.Equals(selected, element.GetAttribute("src")?.Trim(), StringComparison.Ordinal))
+                !string.Equals(selected, element.GetAttribute("src")?.Trim(), StringComparison.Ordinal) &&
+                !IsElementDownload(element, selected))
             {
                 urls.Add(selected);
             }

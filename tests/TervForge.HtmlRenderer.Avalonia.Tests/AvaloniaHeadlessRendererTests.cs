@@ -38,6 +38,77 @@ public sealed partial class AvaloniaHeadlessRendererTests
         Assert.Equal(640d, height);
     }
 
+    [Fact]
+    public async Task LoadHtmlWithProgressiveInitialization_ImageStillDownloading_PaintsPreviewBeforeInitializer()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var session = HeadlessUnitTestSession.StartNew(typeof(HeadlessTestApplication));
+        var requester = new HeldImageRequester();
+        await session.Dispatch<int>(async () =>
+        {
+            var renderer = new AvaloniaHtmlRenderer { ResourceRequester = requester, IsScriptingEnabled = true };
+            var preview = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var rendered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var styledCalls = 0;
+            var initializerCalls = 0;
+            var previewRequests = 0;
+            renderer.DocumentPreviewRendered += (_, _) => preview.TrySetResult();
+            renderer.DocumentRendered += (_, _) => rendered.TrySetResult();
+            var window = new Window { Width = 400, Height = 300, Content = new ScrollViewer { Content = renderer } };
+            window.Show();
+            try
+            {
+                renderer.LoadHtmlWithProgressiveInitialization(
+                    "<body style='margin:0'><div style='height:100px'>Text</div><img src='https://cdn.test/held.svg' width='10' height='10'></body>",
+                    "https://example.test/", (_, requestPreview, _) =>
+                    {
+                        Interlocked.Increment(ref initializerCalls);
+                        requestPreview();
+                        Interlocked.Increment(ref previewRequests);
+                        return ValueTask.CompletedTask;
+                    }, (_, _) => Interlocked.Increment(ref styledCalls));
+
+                await preview.Task.WaitAsync(timeout.Token);
+                Assert.Equal(1, Volatile.Read(ref styledCalls));
+                Assert.Equal(0, Volatile.Read(ref initializerCalls));
+
+                requester.Release();
+                await rendered.Task.WaitAsync(timeout.Token);
+                Assert.Equal(1, Volatile.Read(ref initializerCalls));
+                Assert.Equal(1, Volatile.Read(ref previewRequests));
+            }
+            finally
+            {
+                requester.Release();
+                window.Close();
+            }
+            return 0;
+        }, timeout.Token);
+    }
+
+    private sealed class HeldImageRequester : BaseRequester
+    {
+        private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Release() => _released.TrySetResult();
+
+        public override bool SupportsProtocol(string protocol) => protocol == "https";
+
+        protected override async Task<IResponse?> PerformRequestAsync(Request request, CancellationToken cancellationToken)
+        {
+            await _released.Task.WaitAsync(cancellationToken);
+            var response = new DefaultResponse
+            {
+                Address = request.Address,
+                StatusCode = System.Net.HttpStatusCode.OK,
+                Content = new System.IO.MemoryStream(
+                    "<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'><rect width='10' height='10'/></svg>"u8.ToArray()),
+            };
+            response.Headers["Content-Type"] = "image/svg+xml";
+            return response;
+        }
+    }
+
     private sealed class StylesheetRequester : BaseRequester
     {
         public override bool SupportsProtocol(string protocol) => protocol == "https";

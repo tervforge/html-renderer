@@ -134,8 +134,8 @@ public sealed partial class AvaloniaHtmlRenderer : Control
     private DisplayList? _layoutList;
 
     private CancellationTokenSource? _parseCancellation;
-    private (string Html, string BaseUri, Func<IDocument, Action, CancellationToken, ValueTask> Initialize)?
-        _documentInitialization;
+    private (string Html, string BaseUri, Func<IDocument, Action, CancellationToken, ValueTask> Initialize,
+        Action<IDocument, CancellationToken>? Styled)? _documentInitialization;
     private bool _showingPreview;
     private bool _loadStopped;
 
@@ -278,10 +278,18 @@ public sealed partial class AvaloniaHtmlRenderer : Control
     /// <summary>
     /// Loads HTML on the worker. The initializer may request a read-only frame before initialization finishes.
     /// </summary>
+    /// <param name="html">The markup.</param>
+    /// <param name="baseUri">The document address.</param>
+    /// <param name="initializeDocument">Runs on the worker once the document and all its resources have loaded.</param>
+    /// <param name="documentStyled">
+    /// Runs on the worker, before a preview painted while images and media still download, once the
+    /// document's scripts and stylesheets are ready. It may read the document but must not change it.
+    /// </param>
     public void LoadHtmlWithProgressiveInitialization(
-        string html, string baseUri, Func<IDocument, Action, CancellationToken, ValueTask>? initializeDocument)
+        string html, string baseUri, Func<IDocument, Action, CancellationToken, ValueTask>? initializeDocument,
+        Action<IDocument, CancellationToken>? documentStyled = null)
     {
-        _documentInitialization = initializeDocument is null ? null : (html, baseUri, initializeDocument);
+        _documentInitialization = initializeDocument is null ? null : (html, baseUri, initializeDocument, documentStyled);
         BaseUri = baseUri;
         if (Html == html)
             InvalidateDocument();
@@ -468,6 +476,7 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         var customElementHost = CustomElementHost;
         var initializeDocument = _documentInitialization is { } initialization && initialization.BaseUri == baseUri
             ? initialization.Initialize : null;
+        var documentStyled = initializeDocument is null ? null : _documentInitialization!.Value.Styled;
         IDocument? document = null;
         PageLayout? layout = null;
 
@@ -475,12 +484,41 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         {
             await Task.Run(async () =>
             {
-                var parsed = await ParseDocumentAsync(source, baseUri, baseStylesheet, device, resourceRequester,
-                    customElementHost, parse.Token).ConfigureAwait(false);
+                // With an initializer, the document is handed over once its styles are ready, so a preview can
+                // be painted while images and media still download; the initializer still waits for them.
+                var styled = initializeDocument is not null && device.IsScripting
+                    ? new TaskCompletionSource<IDocument>(TaskCreationOptions.RunContinuationsAsynchronously)
+                    : null;
+                var opening = ParseDocumentAsync(source, baseUri, baseStylesheet, device, resourceRequester,
+                    customElementHost, parse.Token, styled);
+                var previewed = false;
+                if (styled is not null && await Task.WhenAny(opening, styled.Task).ConfigureAwait(false) == styled.Task)
+                {
+                    var early = styled.Task.Result;
+                    documentStyled?.Invoke(early, parse.Token);
+                    TervForge.HtmlRenderer.FontFaceLoader.PreloadLinkedFonts(early);
+                    TervForge.HtmlRenderer.HtmlRenderer.SetSkipsPendingImageDownloads(early, true);
+                    try
+                    {
+                        previewed = RenderPreview(early, device, parse, whileLoading: true);
+                    }
+                    finally
+                    {
+                        TervForge.HtmlRenderer.HtmlRenderer.SetSkipsPendingImageDownloads(early, false);
+                    }
+                }
+
+                var parsed = await opening.ConfigureAwait(false);
                 document = parsed;
-                TervForge.HtmlRenderer.FontFaceLoader.PreloadLinkedFonts(parsed);
+                if (!previewed)
+                    TervForge.HtmlRenderer.FontFaceLoader.PreloadLinkedFonts(parsed);
                 if (initializeDocument is not null)
-                    await initializeDocument(parsed, () => RenderPreview(parsed, device, parse), parse.Token).ConfigureAwait(false);
+                    await initializeDocument(parsed, () =>
+                    {
+                        // A second preview would only delay the scripts; images appear with the full layout.
+                        if (!previewed)
+                            RenderPreview(parsed, device, parse);
+                    }, parse.Token).ConfigureAwait(false);
                 await parsed.WaitForReadyAsync().WaitAsync(parse.Token).ConfigureAwait(false);
             });
 
@@ -543,12 +581,12 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         }
     }
 
-    private void RenderPreview(IDocument document, DefaultRenderDevice device, CancellationTokenSource parse)
+    private bool RenderPreview(IDocument document, DefaultRenderDevice device, CancellationTokenSource parse, bool whileLoading = false)
     {
         parse.Token.ThrowIfCancellationRequested();
         // A preview must not delay scripts while the document is still loading its resources.
-        if (document.ReadyState != DocumentReadyState.Complete)
-            return;
+        if (!whileLoading && document.ReadyState != DocumentReadyState.Complete)
+            return false;
 
         DisplayList list;
         double height;
@@ -570,10 +608,10 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException))
         {
             System.Diagnostics.Trace.TraceWarning($"TervForge.HtmlRenderer: preview layout failed ({exception.GetType().Name}).");
-            return;
+            return false;
         }
         if (height <= 0 || list.Commands.Count == 0)
-            return;
+            return false;
 
         Dispatcher.UIThread.Post(() =>
         {
@@ -586,19 +624,57 @@ public sealed partial class AvaloniaHtmlRenderer : Control
             UpdateLayoutSize(height);
             DocumentPreviewRendered?.Invoke(this, EventArgs.Empty);
         });
+        return true;
     }
 
     private static async Task<IDocument> ParseDocumentAsync(
         string source, string? baseUri, string? baseStylesheet, DefaultRenderDevice device, IRequester? resourceRequester,
-        ICustomElementHost? customElementHost, CancellationToken cancellationToken)
+        ICustomElementHost? customElementHost, CancellationToken cancellationToken,
+        TaskCompletionSource<IDocument>? styled = null)
     {
+        var baseStylesheetAdded = 0;
+        var pageParsing = 0;
+        void AddBaseStylesheet(IDocument document)
+        {
+            if (baseStylesheet is { Length: > 0 } css && document.QuerySelector("head") is { } head &&
+                Interlocked.Exchange(ref baseStylesheetAdded, 1) == 0)
+            {
+                var style = document.CreateElement("style");
+                style.TextContent = css;
+                head.InsertBefore(style, head.FirstChild);
+            }
+        }
+
         var configuration = Configuration.Default
             .WithCss()
             .WithRendering()
             .WithRenderDevice(device);
         if (device.IsScripting)
             configuration = configuration.WithOnly<IHtmlParser>(context =>
-                new HtmlParser(new HtmlParserOptions { IsScripting = true }, context));
+            {
+                var parser = new HtmlParser(new HtmlParserOptions { IsScripting = true }, context);
+                if (styled is not null)
+                {
+                    // DOMContentLoaded comes before the load event, which waits for every image and media download.
+                    parser.Parsing += (_, parsing) =>
+                    {
+                        // Only the page itself: documents scripts parse later reuse this parser.
+                        if (Interlocked.Exchange(ref pageParsing, 1) != 0)
+                            return;
+                        var parsed = ((AngleSharp.Html.Dom.Events.HtmlParseEvent)parsing).Document;
+                        parsed.AddEventListener(EventNames.DomContentLoaded, (_, _) =>
+                        {
+                            AddBaseStylesheet(parsed);
+                            parsed.WaitForReadyAsync().ContinueWith(ready =>
+                            {
+                                if (ready.IsCompletedSuccessfully)
+                                    styled.TrySetResult(parsed);
+                            }, TaskScheduler.Default);
+                        });
+                    };
+                }
+                return parser;
+            });
         if (resourceRequester is not null)
             configuration = configuration.With(resourceRequester);
         if (customElementHost is not null)
@@ -618,14 +694,7 @@ public sealed partial class AvaloniaHtmlRenderer : Control
                 request.Content(source);
             }, cancellationToken).ConfigureAwait(false);
 
-            if (baseStylesheet is { Length: > 0 } css &&
-                document.QuerySelector("head") is { } head)
-            {
-                var style = document.CreateElement("style");
-                style.TextContent = css;
-                head.InsertBefore(style, head.FirstChild);
-            }
-
+            AddBaseStylesheet(document);
             cancellationToken.ThrowIfCancellationRequested();
             return document;
         }

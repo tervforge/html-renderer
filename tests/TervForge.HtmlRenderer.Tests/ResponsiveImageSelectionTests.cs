@@ -218,6 +218,63 @@ public sealed class ResponsiveImageSelectionTests
         Assert.Equal(30, image.Image.Width);
     }
 
+    [Fact]
+    public async Task SrcsetCandidateTheImageAlreadyDownloads_IsNotFetchedAgain()
+    {
+        var requester = new PngUrlRequester(new Dictionary<string, byte[]>
+        {
+            ["http://localhost/small.png"] = Png(10, 10, SKColors.Red),
+            ["http://localhost/large.png"] = Png(30, 30, SKColors.Green),
+        });
+        var context = BrowsingContext.New(Configuration.Default
+            .WithCss()
+            .WithRendering()
+            .WithRenderDevice(CreateDevice(400))
+            .WithDefaultLoader(new LoaderOptions { IsResourceLoadingEnabled = true })
+            .With(requester));
+        var document = await context.OpenAsync(request => request.Content("""
+            <html><body><img alt="" src="http://localhost/small.png" srcset="http://localhost/large.png 2x"></body></html>
+            """));
+        await document.WaitForReadyAsync();
+        var element = (AngleSharp.Html.Dom.IHtmlImageElement)document.QuerySelector("img")!;
+        var downloaded = ((ILoadableElement)element).CurrentDownload!.Target.Href;
+
+        var image = SingleDrawnImage(document, CreateDevice(400, devicePixelRatio: 2d));
+
+        Assert.Equal(30, image.Image.Width);
+        Assert.Equal(1, requester.Requests["http://localhost/large.png"]);
+        Assert.Equal(1, requester.Requests[downloaded]);
+    }
+
+    [Fact]
+    public async Task SkipsPendingImageDownloads_ImageStillDownloading_IsLeftOutThenDrawnOnceLoaded()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requester = new PngUrlRequester(new Dictionary<string, byte[]>
+        {
+            ["http://localhost/held.png"] = Png(10, 10, SKColors.Red),
+        }, release.Task);
+        var context = BrowsingContext.New(Configuration.Default
+            .WithCss()
+            .WithRendering()
+            .WithRenderDevice(CreateDevice(400))
+            .WithDefaultLoader(new LoaderOptions { IsResourceLoadingEnabled = true })
+            .With(requester));
+        var document = await context.OpenAsync(request => request.Content("""
+            <html><body><div style="width:20px;height:20px;background-image:url(http://localhost/held.png)"></div></body></html>
+            """));
+
+        HtmlRenderer.SetSkipsPendingImageDownloads(document, true);
+        var preview = new HtmlRenderer().BuildDisplayList(document, CreateDevice(400));
+        HtmlRenderer.SetSkipsPendingImageDownloads(document, false);
+        release.SetResult();
+        var loaded = new HtmlRenderer().BuildDisplayList(document, CreateDevice(400));
+
+        Assert.DoesNotContain(preview.Commands, command => command is FillRectCommand { Paint: RenderImagePaint });
+        Assert.Contains(loaded.Commands, command => command is FillRectCommand { Paint: RenderImagePaint });
+        Assert.Equal(1, requester.Requests["http://localhost/held.png"]);
+    }
+
     private static DrawImageCommand SingleDrawnImage(IDocument document, DefaultRenderDevice device)
     {
         var displayList = new HtmlRenderer().BuildDisplayList(document, device);
@@ -257,25 +314,33 @@ public sealed class ResponsiveImageSelectionTests
     /// <summary>
     /// Serves a fixed PNG payload per requested URL, so a test can tell which URL was fetched.
     /// </summary>
-    private sealed class PngUrlRequester(Dictionary<string, byte[]> images) : BaseRequester
+    private sealed class PngUrlRequester(Dictionary<string, byte[]> images, Task? held = null) : BaseRequester
     {
+        public System.Collections.Concurrent.ConcurrentDictionary<string, int> Requests { get; } = new();
+
         public override bool SupportsProtocol(string protocol) =>
             string.Equals(protocol, "http", StringComparison.OrdinalIgnoreCase);
 
-        protected override Task<IResponse?> PerformRequestAsync(Request request, CancellationToken cancel)
+        protected override async Task<IResponse?> PerformRequestAsync(Request request, CancellationToken cancel)
         {
-            if (!images.TryGetValue(request.Address.Href, out var png))
+            Requests.AddOrUpdate(request.Address.Href, 1, (_, count) => count + 1);
+            if (held is not null)
             {
-                return Task.FromResult<IResponse?>(null);
+                await held.WaitAsync(cancel);
             }
 
-            return Task.FromResult<IResponse?>(new DefaultResponse
+            if (!images.TryGetValue(request.Address.Href, out var png))
+            {
+                return null;
+            }
+
+            return new DefaultResponse
             {
                 Address = request.Address,
                 StatusCode = HttpStatusCode.OK,
                 Headers = new Dictionary<string, string> { ["Content-Type"] = "image/png" },
                 Content = new MemoryStream(png),
-            });
+            };
         }
     }
 
