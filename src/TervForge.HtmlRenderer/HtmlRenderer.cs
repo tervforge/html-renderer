@@ -1311,10 +1311,14 @@ public sealed partial class HtmlRenderer
 
         static bool HasBackground(BoxStyle box) => box.BackgroundColor.A > 0 || box.BackgroundLayers is { Count: > 0 };
 
-        static bool IsOverflowVisible(Dictionary<string, string> styleMap) =>
-            new[] { "overflow", "overflow-x", "overflow-y" }.All(key =>
+        static bool IsOverflowVisible(Dictionary<string, string> styleMap)
+        {
+            return Visible("overflow") && Visible("overflow-x") && Visible("overflow-y");
+
+            bool Visible(string key) =>
                 !styleMap.TryGetValue(key, out var value) || string.IsNullOrWhiteSpace(value) ||
-                value.Trim().Equals("visible", StringComparison.OrdinalIgnoreCase));
+                value.Trim().Equals("visible", StringComparison.OrdinalIgnoreCase);
+        }
 
         static void RemoveOverflow(Dictionary<string, string> styleMap)
         {
@@ -1465,6 +1469,15 @@ public sealed partial class HtmlRenderer
 
         if (formControlKind != FormControlKind.None)
         {
+            // Legacy container alignment centers the control, not its editable text.
+            if (formControlKind == FormControlKind.TextArea &&
+                styleMap.GetValueOrDefault("text-align") is "-webkit-center" or "-webkit-right")
+            {
+                currentTextStyle = currentTextStyle with
+                {
+                    TextAlign = currentTextStyle.Direction == TextDirection.Rtl ? TextAlign.Right : TextAlign.Left,
+                };
+            }
             ApplyFormControlDefaults(formControlKind, element, styleMap, currentTextStyle, context);
         }
 
@@ -5280,8 +5293,10 @@ public sealed partial class HtmlRenderer
         return (null, startSpan ?? endSpan ?? 1);
     }
 
+    private static readonly char[] s_gridLineSeparators = [' ', '\t', '\r', '\n'];
+
     private static string[] SplitGridLineTokens(string part) =>
-        part.Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        part.Split(s_gridLineSeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     private static int? ResolveGridLine(string[] tokens, GridLines lines, string nameSuffix)
     {
@@ -8838,7 +8853,7 @@ public sealed partial class HtmlRenderer
             {
                 var childStyleMap = GetOrCreateStyleMap(context, elementChild.Ref, elementChild.ComputedStyle);
 
-                if (IsOutOfFlowPositioned(childStyleMap) || HasExplicitZIndex(childStyleMap))
+                if (PaintsAboveFlow(childStyleMap))
                 {
                     var z = ParseZIndex(childStyleMap);
 
@@ -8947,7 +8962,7 @@ public sealed partial class HtmlRenderer
             {
                 var styleMap = GetOrCreateStyleMap(context, element.Ref, element.ComputedStyle);
 
-                if ((IsOutOfFlowPositioned(styleMap) || HasExplicitZIndex(styleMap)) && ParseZIndex(styleMap) >= 0)
+                if (PaintsAboveFlow(styleMap) && ParseZIndex(styleMap) >= 0)
                 {
                     _raised.Add((ParseZIndex(styleMap), _raised.Count, displayList.Commands[start], count, element.Ref));
                 }
@@ -8974,6 +8989,10 @@ public sealed partial class HtmlRenderer
             }
         }
     }
+
+    private static bool PaintsAboveFlow(Dictionary<string, string> styleMap) =>
+        IsOutOfFlowPositioned(styleMap) || HasExplicitZIndex(styleMap) ||
+        string.Equals(GetPosition(styleMap), "relative", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsOutOfFlowPositioned(Dictionary<string, string> styleMap)
     {

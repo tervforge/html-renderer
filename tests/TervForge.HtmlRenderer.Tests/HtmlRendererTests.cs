@@ -9538,6 +9538,28 @@ public sealed class HtmlRendererTests
     }
 
     [Fact]
+    public async Task BuildDisplayList_AbsoluteSuggestionsInsideRelativeBoxCoverFollowingActions()
+    {
+        var document = await ParseAsync("""
+            <body style="margin:0">
+                <div style="position:relative;height:40px">
+                    <div style="position:absolute;top:40px;height:60px;width:160px;background:#ff0000;z-index:2"></div>
+                </div>
+                <div style="height:30px;background:#00ff00"></div>
+            </body>
+            """);
+
+        var list = BuildDisplayList(document);
+        var fills = list.Commands.OfType<FillRectCommand>().ToList();
+        var suggestions = SingleFill(list, Red);
+        var actions = SingleFill(list, Green);
+
+        Assert.Equal(40f, actions.Rect.Y);
+        Assert.Equal(actions.Rect.Y, suggestions.Rect.Y);
+        Assert.True(fills.IndexOf(suggestions) > fills.IndexOf(actions));
+    }
+
+    [Fact]
     public async Task BuildDisplayList_ZIndexedBoxKeepsItsPlaceButPaintsAbove()
     {
         // found on GitHub: its header (position: relative; z-index: 32) moved below the page

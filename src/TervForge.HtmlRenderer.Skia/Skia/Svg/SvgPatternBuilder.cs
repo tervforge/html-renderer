@@ -27,7 +27,7 @@ internal static class SvgPatternBuilder
         {
             var contentSource = ResolveContentSource(patternElement, context.ElementsById);
 
-            if (contentSource is null || !contentSource.Children.Any())
+            if (contentSource is null)
             {
                 return null;
             }
@@ -144,7 +144,7 @@ internal static class SvgPatternBuilder
 
         while (current is not null && visited.Add(current))
         {
-            if (current.Children.Any())
+            if (current.ChildElementCount > 0)
             {
                 return current;
             }

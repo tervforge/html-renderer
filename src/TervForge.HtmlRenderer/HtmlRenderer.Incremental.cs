@@ -435,6 +435,7 @@ public sealed partial class HtmlRenderer
         private CanvasPaint? _canvas;
         // the commands of the children appended to the body since the frame (see TryPatch)
         private readonly List<RenderCommand> _appended = [];
+        private readonly List<RaisedChild> _appendedRelative = [];
 
         /// <summary>
         /// Gets the display list of the whole page and its height, as laid out to read geometry
@@ -992,6 +993,44 @@ public sealed partial class HtmlRenderer
 
         internal IReadOnlyDictionary<IElement, SubframeEntry> Subframes => _context.Subframes;
 
+        internal bool HasStickyBoxes => _stickies.Count != 0;
+
+        // A native scroll viewer moves the whole page. Compensate only the sticky ranges
+        // and keep the original frame immutable for the next scroll or incremental patch.
+        internal DisplayList WithStickyOffsets(DisplayList source, float scrollY)
+        {
+            var viewport = GetStickyViewport(_context);
+            viewport = viewport with { Y = viewport.Y + scrollY };
+            var ranges = new List<(int Index, RenderCommand Command)>();
+            foreach (var record in _stickies.Values)
+            {
+                var box = record.Box;
+                var (_, y) = ComputeStickyOffset(box, record.ContainingBlock, viewport);
+                var delta = y - record.OffsetY;
+                if (delta == 0f)
+                    continue;
+
+                var start = IndexOf(source, box.FirstCommand);
+                if (start < 0 || start + box.Count > source.Commands.Count)
+                    continue;
+
+                ranges.Add((start, new PushTransformCommand(RenderTransform2D.Translate(0, delta))));
+                ranges.Add((start + box.Count, new PopTransformCommand()));
+            }
+
+            if (ranges.Count == 0)
+                return source;
+
+            var result = new DisplayList { Fonts = source.Fonts };
+            result.InsertRange(0, source.Commands);
+            foreach (var range in ranges.OrderByDescending(r => r.Index).ThenBy(r => r.Command is PopTransformCommand))
+                result.InsertRange(range.Index, [range.Command]);
+            return result;
+        }
+
+        internal HitTestMap StickyHitTestMap(float scrollY) =>
+            HitTestMap.Create(_document, ToViewport(0, scrollY), StyleMaps, scrollY, Subframes);
+
         internal void ResolveSubframes() => HtmlRenderer.ResolveSubframes(_document, _context);
 
         public static LayoutSnapshot Capture(IDocument document, IRenderDevice renderDevice) =>
@@ -1407,7 +1446,7 @@ public sealed partial class HtmlRenderer
                         continue;
                     }
 
-                    // a block of the flow, painted in it (not raised to the end, see PaintOrder)
+                    var commandStart = displayList.Commands.Count;
                     var styleMap = GetOrCreateStyleMap(_context, element, node.ComputedStyle);
 
                     if (IsOutOfFlowPositioned(styleMap) || IsFloated(styleMap) || IsStickyPositioned(styleMap) || HasExplicitZIndex(styleMap) ||
@@ -1436,6 +1475,10 @@ public sealed partial class HtmlRenderer
                         return false;
                     }
 
+                    if (PaintsAboveFlow(styleMap) && displayList.Commands.Count > commandStart)
+                    {
+                        _appendedRelative.Add(new RaisedChild(element, 0, displayList.Commands[commandStart], displayList.Commands.Count - commandStart));
+                    }
                     UpdateRelationalMatches(element);
                 }
             }
@@ -1535,7 +1578,9 @@ public sealed partial class HtmlRenderer
         private bool TryInsertAppended(DisplayList displayList, IReadOnlyList<RenderCommand> commands)
         {
             var flow = _bodyFlow!;
-            var position = flow.Raised.FirstOrDefault() is { } raised ? IndexOf(displayList, raised.First) : IndexOf(displayList, flow.End) is >= 0 and var last ? last + 1 : -1;
+            var position = flow.Raised.Count > 0
+                ? IndexOf(displayList, flow.Raised[0].First)
+                : IndexOf(displayList, flow.End) is >= 0 and var last ? last + 1 : -1;
 
             if (position < 0)
             {
@@ -1546,7 +1591,21 @@ public sealed partial class HtmlRenderer
             {
                 displayList.InsertRange(position, commands);
 
-                if (flow.Raised.Count == 0)
+                if (_appendedRelative.Count > 0)
+                {
+                    // Append new relative boxes after existing auto/zero layers and before positive ones.
+                    var raisedChildren = flow.Raised.Concat(_appendedRelative).OrderBy(child => child.ZIndex).ToArray();
+                    foreach (var child in raisedChildren)
+                    {
+                        var index = IndexOf(displayList, child.First);
+                        if (index < 0 || index + child.Count > displayList.Commands.Count)
+                            return false;
+                        displayList.MoveRangeToEnd(index, child.Count);
+                    }
+                    _bodyFlow = flow with { Raised = raisedChildren };
+                    _appendedRelative.Clear();
+                }
+                else if (flow.Raised.Count == 0)
                 {
                     _bodyFlow = flow with { End = commands[^1] };
                 }

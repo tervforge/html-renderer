@@ -145,11 +145,21 @@ public sealed partial class AvaloniaHtmlRenderer : Control
     protected override void OnAttachedToVisualTree(global::Avalonia.VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        if (Parent is ScrollViewer viewer)
+        {
+            _pageViewer = viewer;
+            viewer.ScrollChanged += OnPageScroll;
+        }
         RenderHtml(Html);
     }
 
     protected override void OnDetachedFromVisualTree(global::Avalonia.VisualTreeAttachmentEventArgs e)
     {
+        if (_pageViewer is { } viewer)
+        {
+            viewer.ScrollChanged -= OnPageScroll;
+            _pageViewer = null;
+        }
         CancelParse();
         _displayList = null;
         _layoutList = null;
@@ -356,6 +366,18 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         previous?.Cancel();
     }
 
+    private ScrollViewer? _pageViewer;
+
+    private TervForge.HtmlRenderer.HtmlRenderer.LayoutSnapshot? StickyLayout =>
+        _interaction is InteractiveHtmlRendererState state && (Document?.Dom ?? _parsedDocument) is { } document
+            ? state.GetLastFullFrameLayout(document) : null;
+
+    private void OnPageScroll(object? sender, ScrollChangedEventArgs args)
+    {
+        if (args.OffsetDelta.Y != 0 && StickyLayout is { HasStickyBoxes: true })
+            InvalidateVisual();
+    }
+
     public override void Render(DrawingContext context)
     {
         base.Render(context);
@@ -364,7 +386,10 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         {
             // ICustomDrawOperation.Bounds is local to this control. Visual.Bounds also carries the
             // control's offset in its parent, which becomes wrong as the ScrollViewer translates it.
-            context.Custom(new AvaloniaSkiaDisplayListOperation(new Rect(Bounds.Size), _displayList, AvaloniaRendererComposition.SkiaBackend));
+            var list = _displayList;
+            if (_pageViewer is { Offset.Y: > 0 } viewer && StickyLayout is { HasStickyBoxes: true } layout)
+                list = layout.WithStickyOffsets(list, (float)viewer.Offset.Y);
+            context.Custom(new AvaloniaSkiaDisplayListOperation(new Rect(Bounds.Size), list, AvaloniaRendererComposition.SkiaBackend));
         }
     }
 

@@ -212,16 +212,26 @@ public sealed partial class HtmlRenderer
             return;
         }
 
-        if (children.OfType<ElementRenderNode>().FirstOrDefault() is { Parent: ElementRenderNode { Ref: var container } } && container == container.Owner?.Body)
-        {
-            capture.BodyFlow = new PaintLayer(paintOrder.Applied, displayList.Commands[^1]);
-        }
-
+        var firstElement = true;
         PaintLayer? layer = null;
 
         foreach (var child in children)
         {
-            if (child is ElementRenderNode element && !GeneratesBoxes(element))
+            if (child is not ElementRenderNode element)
+            {
+                continue;
+            }
+
+            if (firstElement)
+            {
+                firstElement = false;
+                if (element.Parent is ElementRenderNode { Ref: var container } && container == container.Owner?.Body)
+                {
+                    capture.BodyFlow = new PaintLayer(paintOrder.Applied, displayList.Commands[^1]);
+                }
+            }
+
+            if (!GeneratesBoxes(element))
             {
                 layers[element.Ref] = layer ??= new PaintLayer(paintOrder.Applied, displayList.Commands[^1]);
             }
