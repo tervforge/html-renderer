@@ -186,6 +186,9 @@ public sealed partial class AvaloniaHtmlRenderer : Control
     /// <summary>Optional HTTP requester for resources loaded by the next document.</summary>
     public IRequester? ResourceRequester { get; set; }
 
+    /// <summary>Optional host factory for documents created in this page and its nested contexts.</summary>
+    public IDocumentFactory? DocumentFactory { get; set; }
+
     /// <summary>Optional host that supplies custom element constructors and callbacks for the next document.</summary>
     public ICustomElementHost? CustomElementHost { get; set; }
 
@@ -473,6 +476,7 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         var baseUri = BaseUri;
         var baseStylesheet = GetValue(BaseStylesheetProperty);
         var resourceRequester = ResourceRequester;
+        var documentFactory = DocumentFactory;
         var customElementHost = CustomElementHost;
         var initializeDocument = _documentInitialization is { } initialization && initialization.BaseUri == baseUri
             ? initialization.Initialize : null;
@@ -490,7 +494,7 @@ public sealed partial class AvaloniaHtmlRenderer : Control
                     ? new TaskCompletionSource<IDocument>(TaskCreationOptions.RunContinuationsAsynchronously)
                     : null;
                 var opening = ParseDocumentAsync(source, baseUri, baseStylesheet, device, resourceRequester,
-                    customElementHost, parse.Token, styled);
+                    customElementHost, documentFactory, parse.Token, styled);
                 var previewed = false;
                 if (styled is not null && await Task.WhenAny(opening, styled.Task).ConfigureAwait(false) == styled.Task)
                 {
@@ -629,7 +633,7 @@ public sealed partial class AvaloniaHtmlRenderer : Control
 
     private static async Task<IDocument> ParseDocumentAsync(
         string source, string? baseUri, string? baseStylesheet, DefaultRenderDevice device, IRequester? resourceRequester,
-        ICustomElementHost? customElementHost, CancellationToken cancellationToken,
+        ICustomElementHost? customElementHost, IDocumentFactory? documentFactory, CancellationToken cancellationToken,
         TaskCompletionSource<IDocument>? styled = null)
     {
         var baseStylesheetAdded = 0;
@@ -677,6 +681,8 @@ public sealed partial class AvaloniaHtmlRenderer : Control
             });
         if (resourceRequester is not null)
             configuration = configuration.With(resourceRequester);
+        if (documentFactory is not null)
+            configuration = configuration.WithOnly<IDocumentFactory>(_ => documentFactory);
         if (customElementHost is not null)
             configuration = configuration.With(customElementHost);
         configuration = configuration.WithDefaultLoader(new LoaderOptions { IsResourceLoadingEnabled = true });
