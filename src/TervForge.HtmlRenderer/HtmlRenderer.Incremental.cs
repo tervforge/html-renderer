@@ -1876,8 +1876,14 @@ public sealed partial class HtmlRenderer
         // enclosing root is to be laid out instead (`escalates`).
         private bool TryLayOutAgain(IWindow window, IElement root, out bool escalates)
         {
-            var entry = _entries[root];
             escalates = false;
+
+            // shortcut: a root whose entry an earlier attempt of this update forgot falls back to the full
+            // layout; find which attempt drops it if full layouts show up in incremental metrics.
+            if (!_entries.TryGetValue(root, out var entry))
+            {
+                return false;
+            }
 
             // a subtree of its own shadow tree, or in a vertical writing mode, is not taken apart
             if (entry.Node.Parent is not { } parent || root.GetRoot() is not IDocument ||
