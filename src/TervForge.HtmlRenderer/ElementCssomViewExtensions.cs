@@ -338,7 +338,9 @@ public static class ElementCssomViewExtensions
         }
 
         var offsetParent = GetOffsetParent(element);
-        if (offsetParent is null || !metricsMap.TryGetValue(offsetParent, out var parentMetrics))
+        // CSSOM View: with the body (or no) offset parent the offset is from the initial containing block.
+        if (offsetParent is null || ReferenceEquals(offsetParent, element.Owner?.Body) ||
+            !metricsMap.TryGetValue(offsetParent, out var parentMetrics))
         {
             return (int)Math.Round(metrics.BorderBoxX);
         }
@@ -363,7 +365,9 @@ public static class ElementCssomViewExtensions
         }
 
         var offsetParent = GetOffsetParent(element);
-        if (offsetParent is null || !metricsMap.TryGetValue(offsetParent, out var parentMetrics))
+        // CSSOM View: with the body (or no) offset parent the offset is from the initial containing block.
+        if (offsetParent is null || ReferenceEquals(offsetParent, element.Owner?.Body) ||
+            !metricsMap.TryGetValue(offsetParent, out var parentMetrics))
         {
             return (int)Math.Round(metrics.BorderBoxY);
         }

@@ -96,6 +96,25 @@ public sealed class ElementCssomViewExtensionsTests
     }
 
     [Fact]
+    public async Task OffsetTopAndLeft_BodyOffsetParent_AreMeasuredFromTheInitialContainingBlock()
+    {
+        var document = await ParseAsync("""
+            <html>
+              <head><style>html, body { margin: 0; padding: 0; } body { border-top: 0; }</style></head>
+              <body>
+                <div id="target" style="margin-top:50px; margin-left:30px; width:20px; height:10px;"></div>
+              </body>
+            </html>
+            """);
+
+        var target = document.QuerySelector("#target")!;
+
+        Assert.Same(document.Body, target.GetOffsetParent());
+        Assert.Equal(30, target.GetOffsetLeft());
+        Assert.Equal(50, target.GetOffsetTop());
+    }
+
+    [Fact]
     public async Task OffsetParent_AndOffsets_AreResolvedFromPositionedAncestor()
     {
         var document = await ParseAsync("""
