@@ -4,6 +4,7 @@ using AngleSharp;
 using AngleSharp.Css;
 using AngleSharp.Dom;
 using TervForge.HtmlRenderer.Rendering;
+using TervForge.HtmlRenderer.Skia;
 
 /// <summary>
 /// Transitions and animations of <c>transform</c>, <c>filter</c> and the individual transform
@@ -12,6 +13,20 @@ using TervForge.HtmlRenderer.Rendering;
 public sealed class TransformFilterAnimationTests
 {
     private static readonly DefaultRenderDevice Device = new() { ViewPortWidth = 300, ViewPortHeight = 200, FontSize = 16 };
+
+    [Theory]
+    [InlineData("skewY(45deg)", 1f, 0f)]
+    [InlineData("skewX(45deg)", 0f, 1f)]
+    [InlineData("scale(1) skewY(45deg)", 1f, 0f)]
+    public async Task StylesheetSkewOnOneAxis_RendersInsteadOfThrowing(string transform, float b, float c)
+    {
+        var (document, _) = await OpenAsync($"#target {{ transform: {transform}; }}");
+
+        var matrix = Transform(document);
+
+        Assert.Equal(b, matrix.B, precision: 3);
+        Assert.Equal(c, matrix.C, precision: 3);
+    }
 
     [Fact]
     public async Task TransformTransition_InterpolatesMatchingFunctions()
@@ -193,7 +208,7 @@ public sealed class TransformFilterAnimationTests
 
     private static async Task<(IDocument Document, IDomHarness Harness)> OpenAsync(string css)
     {
-        var configuration = Configuration.Default.WithCss().WithRenderDevice(Device);
+        var configuration = Configuration.Default.WithCss().WithRendering().WithRenderDevice(Device);
         var context = BrowsingContext.New(configuration);
         var document = await context.OpenAsync(request => request.Content($$"""
             <html><head><style>
