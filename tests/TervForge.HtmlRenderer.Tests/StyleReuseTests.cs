@@ -1,0 +1,202 @@
+namespace TervForge.HtmlRenderer.Tests;
+
+using AngleSharp;
+using AngleSharp.Css;
+using AngleSharp.Dom;
+using AngleSharp.Html.Dom;
+
+/// <summary>
+/// A frame takes the style maps of the last layout for the elements whose styles cannot have
+/// changed since; whatever changed, its styles are those of the page laid out from scratch.
+/// </summary>
+public sealed class StyleReuseTests
+{
+    private const string Page = """
+        <style>
+          body { margin: 0; font: 14px sans-serif }
+          .on { color: rgb(200, 0, 0); padding-left: 3px }
+          input:checked + label { color: rgb(0, 120, 0) }
+          input:focus { outline: 2px solid rgb(0, 0, 200) }
+          a:hover { color: rgb(150, 0, 150) }
+          @media (max-width: 400px) { p { margin-left: 7px } }
+        </style>
+        <div id="box"><p>Text <b>bold</b> <span>inherits</span></p></div>
+        <p><input id="check" type="checkbox"><label for="check">label</label></p>
+        <p><input id="field" value="x"> <a href="#" id="link">link <i>inside</i></a></p>
+        <ul><li>one</li><li>two</li><li>three</li></ul>
+        """;
+
+    [Fact]
+    public async Task AFrameOfAnUnchangedPageTakesAllStyles()
+    {
+        var (document, device, state) = await OpenAsync();
+        state.PrepareFrame();
+
+        var layout = Frame(state, document);
+
+        Assert.Equal(layout.StyleMaps.Count, layout.StylesTaken);
+        Assert.True(layout.NodesTaken > 0);
+        AssertStylesAsLaidOutAnew(document, device, layout);
+    }
+
+    [Fact]
+    public async Task AnElementHiddenAndOneAddedAreStyledAnew()
+    {
+        var (document, device, state) = await OpenAsync(".gone { display: none }");
+        state.PrepareFrame();
+
+        document.QuerySelector("li")!.ClassList.Add("gone");
+        var item = document.QuerySelector("ul")!.AppendChild(document.CreateElement("li"));
+        item.TextContent = "four";
+        document.QuerySelector("b")!.TextContent = "changed";
+        var layout = Frame(state, document);
+
+        Assert.True(layout.NodesTaken > 0);
+        AssertStylesAsLaidOutAnew(document, device, layout);
+    }
+
+    [Fact]
+    public async Task GeneratedContentOfAnElementTakenStays()
+    {
+        var (document, device, state) = await OpenAsync("li::before { content: '- ' } ul { counter-reset: n } li::after { content: counter(n) }");
+        state.PrepareFrame();
+
+        document.GetElementById("box")!.ClassList.Add("on");
+        var layout = Frame(state, document);
+
+        Assert.True(layout.NodesTaken > 0);
+        AssertStylesAsLaidOutAnew(document, device, layout);
+        var expected = new HtmlRenderer().PrepareFrame(document, device, 0, 0, out _);
+        Assert.Equal(Describe(expected.DisplayList), Describe(state.PrepareFrame().DisplayList));
+    }
+
+    [Fact]
+    public async Task AChangedClassIsStyledAnewWithItsSubtree()
+    {
+        var (document, device, state) = await OpenAsync();
+        state.PrepareFrame();
+
+        document.GetElementById("box")!.ClassList.Add("on");
+        var layout = Frame(state, document);
+
+        Assert.InRange(layout.StylesTaken, 1, layout.StyleMaps.Count - 4);
+        AssertStylesAsLaidOutAnew(document, device, layout);
+    }
+
+    [Fact]
+    public async Task ABoxCheckedByAScriptIsStyledAnew()
+    {
+        var (document, device, state) = await OpenAsync();
+        state.PrepareFrame();
+
+        ((IHtmlInputElement)document.GetElementById("check")!).IsChecked = true;
+
+        AssertStylesAsLaidOutAnew(document, device, Frame(state, document));
+    }
+
+    [Fact]
+    public async Task AFocusedFieldIsStyledAnew()
+    {
+        var (document, device, state) = await OpenAsync();
+        state.PrepareFrame();
+
+        ((IHtmlElement)document.GetElementById("field")!).DoFocus();
+
+        AssertStylesAsLaidOutAnew(document, device, Frame(state, document));
+    }
+
+    [Fact]
+    public async Task AHoveredLinkIsStyledAnew()
+    {
+        var (document, device, state) = await OpenAsync();
+        state.PrepareFrame();
+
+        state.SetHoveredElement(document.GetElementById("link"));
+
+        AssertStylesAsLaidOutAnew(document, device, Frame(state, document));
+    }
+
+    [Fact]
+    public async Task AChangedStyleSheetTakesNoStyles()
+    {
+        var (document, device, state) = await OpenAsync();
+        state.PrepareFrame();
+
+        document.QuerySelector("style")!.TextContent += "li { color: rgb(1, 2, 3) }";
+        var layout = Frame(state, document);
+
+        Assert.Equal(0, layout.StylesTaken);
+        AssertStylesAsLaidOutAnew(document, device, layout);
+    }
+
+    [Fact]
+    public async Task ADisabledStyleSheetTakesNoStyles()
+    {
+        var (document, device, state) = await OpenAsync();
+        state.PrepareFrame();
+
+        document.StyleSheets[0].IsDisabled = true;
+        var layout = Frame(state, document);
+
+        Assert.Equal(0, layout.StylesTaken);
+        AssertStylesAsLaidOutAnew(document, device, layout);
+    }
+
+    [Fact]
+    public async Task AnotherViewportTakesNoStyles()
+    {
+        var (document, device, state) = await OpenAsync();
+        state.PrepareFrame();
+
+        device.ViewPortWidth = 380;
+        var layout = Frame(state, document);
+
+        Assert.Equal(0, layout.StylesTaken);
+        AssertStylesAsLaidOutAnew(document, device, layout);
+    }
+
+    [Fact]
+    public async Task AFrameAfterAMeasureTakesItsStyles()
+    {
+        var (document, device, state) = await OpenAsync();
+        _ = document.DocumentElement!.GetScrollWidth();
+
+        document.QuerySelector("li")!.TextContent = "changed";
+        var layout = Frame(state, document);
+
+        Assert.True(layout.StylesTaken > 0);
+        AssertStylesAsLaidOutAnew(document, device, layout);
+    }
+
+    private static HtmlRenderer.LayoutSnapshot Frame(InteractiveHtmlRendererState state, IDocument document)
+    {
+        state.PrepareFrame();
+        return state.GetLastFullFrameLayout(document)!;
+    }
+
+    private static void AssertStylesAsLaidOutAnew(IDocument document, IRenderDevice device, HtmlRenderer.LayoutSnapshot layout)
+    {
+        var expected = new HtmlRenderer().CaptureLayout(document, device).StyleMaps;
+
+        Assert.Equal(expected.Count, layout.StyleMaps.Count);
+
+        // a pseudo-element is another object in every render tree: its styles show in the display list
+        foreach (var (element, map) in expected.Where(static entry => entry.Key is not IPseudoElement))
+        {
+            Assert.True(layout.StyleMaps.TryGetValue(element, out var actual), element.LocalName);
+            Assert.Equal(map.OrderBy(static entry => entry.Key, StringComparer.Ordinal), actual.OrderBy(static entry => entry.Key, StringComparer.Ordinal));
+        }
+    }
+
+    private static string Describe(Rendering.DisplayList list) => string.Join('\n', list.Commands.Select(command => command.ToString()));
+
+    private static async Task<(IDocument Document, DefaultRenderDevice Device, InteractiveHtmlRendererState State)> OpenAsync(string extraRules = "")
+    {
+        var device = new DefaultRenderDevice { ViewPortWidth = 500, ViewPortHeight = 300, FontSize = 16 };
+        var context = BrowsingContext.New(Configuration.Default.WithCss().WithRenderDevice(device));
+        var document = await context.OpenAsync(request => request.Content($"<html><head><style>{extraRules}</style></head><body>{Page}</body></html>"));
+        var state = (InteractiveHtmlRendererState)context.GetDomHarness();
+        state.IsTextSelectionEnabled = false;
+        return (document, device, state);
+    }
+}

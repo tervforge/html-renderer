@@ -100,8 +100,12 @@ public sealed partial class HtmlRenderer
     /// <summary>
     /// Lays out the document unscrolled for geometry reads, measuring text like the frames do.
     /// </summary>
-    internal LayoutSnapshot CaptureLayout(IDocument document, IRenderDevice renderDevice) =>
-        LayoutSnapshot.LayOut(document, renderDevice, _textMeasurer, 0f, 0, isFrame: false, out _);
+    /// <param name="document">The document.</param>
+    /// <param name="renderDevice">The device.</param>
+    /// <param name="styleReuse">The style maps of an earlier layout to take, if any.</param>
+    /// <param name="keepsStyleMaps">Whether the style maps are kept for a later layout (see <see cref="StyleReuse"/>).</param>
+    internal LayoutSnapshot CaptureLayout(IDocument document, IRenderDevice renderDevice, StyleReuse? styleReuse = null, bool keepsStyleMaps = false) =>
+        LayoutSnapshot.LayOut(document, renderDevice, _textMeasurer, 0f, 0, isFrame: false, out _, styleReuse: styleReuse, keepsStyleMaps: keepsStyleMaps);
 
     /// <summary>
     /// Lays out the document for a frame scrolled to <paramref name="scrollTop"/>. The frame's
@@ -115,7 +119,7 @@ public sealed partial class HtmlRenderer
     /// Lays out the document for a frame (see above), which also gives the layout to answer
     /// geometry reads from until the document changes.
     /// </summary>
-    internal RenderedFrame PrepareFrame(IDocument document, IRenderDevice renderDevice, double scrollTop, int overscan, out LayoutSnapshot snapshot, bool viewportOnly = false)
+    internal RenderedFrame PrepareFrame(IDocument document, IRenderDevice renderDevice, double scrollTop, int overscan, out LayoutSnapshot snapshot, bool viewportOnly = false, StyleReuse? styleReuse = null, bool keepsStyleMaps = false)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(renderDevice);
@@ -124,7 +128,7 @@ public sealed partial class HtmlRenderer
         var scrollOffsetY = (float)scrollTop - overscan;
         // the whole page is laid out: hit testing below the viewport and the scroll extent need
         // it, unless the frame is to show the viewport only
-        snapshot = LayoutSnapshot.LayOut(document, renderDevice, _textMeasurer, scrollOffsetY, 2 * overscan, isFrame: true, out var displayList, viewportOnly);
+        snapshot = LayoutSnapshot.LayOut(document, renderDevice, _textMeasurer, scrollOffsetY, 2 * overscan, isFrame: true, out var displayList, viewportOnly, styleReuse, keepsStyleMaps);
         var frame = CreateFrame(document, snapshot, displayList, scrollTop, overscan);
         frame.IsPartial = snapshot.IsPartial;
         return frame;

@@ -36,6 +36,13 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
     private readonly Dictionary<IElement, bool> _pendingRestyles = new(ReferenceEqualityComparer.Instance);
     private const int MaxPendingMutations = 256;
     private (int Width, int Height) _metricsViewport;
+    // the layout whose style maps the next one may take (see HtmlRenderer.StyleReuse), with the
+    // changes of the DOM and the elements styled anew by their states since
+    private HtmlRenderer.LayoutSnapshot? _styleSource;
+    private IDocument? _styleSourceDocument;
+    private readonly List<IMutationRecord> _styleMutations = [];
+    private readonly Dictionary<IElement, bool> _styleRestyles = new(ReferenceEqualityComparer.Instance);
+    private const int MaxStyleMutations = 4096;
 
     private sealed class ElementInteractionState
     {
@@ -331,6 +338,7 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
             switch (GetStateEffect(element, pseudoClass))
             {
                 case HtmlRenderer.StateEffect.Unconfined:
+                    DropStyleSource();
                     OnPaintInvalidated();
                     return;
                 case HtmlRenderer.StateEffect.Confined:
@@ -354,6 +362,11 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
         foreach (var (element, reachesDescendants) in elements)
         {
             _pendingRestyles[element] = reachesDescendants || _pendingRestyles.GetValueOrDefault(element);
+
+            if (_styleSource is not null)
+            {
+                _styleRestyles[element] = true;
+            }
         }
     }
 
@@ -373,6 +386,7 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
     {
         if (_metrics is null)
         {
+            DropStyleSource();
             OnPaintInvalidated();
             return;
         }
@@ -381,6 +395,7 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
         {
             if (GetStateEffect(element, state) == HtmlRenderer.StateEffect.Unconfined)
             {
+                DropStyleSource();
                 OnPaintInvalidated();
                 return;
             }
@@ -394,6 +409,7 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
             switch (GetStateEffect(ancestor, "focus-within"))
             {
                 case HtmlRenderer.StateEffect.Unconfined:
+                    DropStyleSource();
                     OnPaintInvalidated();
                     return;
                 case HtmlRenderer.StateEffect.Confined:
@@ -576,11 +592,14 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
         using (_animationTracker.BeginFrame(targetDocument))
         {
             _transitionTracker.BeginFrame();
-            var frame = _renderer.PrepareFrame(targetDocument, RenderDevice, scrollTop, _isFrameScrollShiftable ? overscan : 0, out var snapshot, viewportOnly);
+            var styleReuse = TakeStyleReuse(targetDocument);
+            var frame = _renderer.PrepareFrame(targetDocument, RenderDevice, scrollTop, _isFrameScrollShiftable ? overscan : 0, out var snapshot, viewportOnly, styleReuse, keepsStyleMaps: true);
 
             if (frame.OverscanTop > 0 && !frame.IsScrollShiftable)
             {
-                frame = _renderer.PrepareFrame(targetDocument, RenderDevice, scrollTop, 0, out snapshot, viewportOnly);
+                // nothing changed since the first try
+                styleReuse = snapshot.CreateStyleReuse([], _styleRestyles, RenderDevice);
+                frame = _renderer.PrepareFrame(targetDocument, RenderDevice, scrollTop, 0, out snapshot, viewportOnly, styleReuse, keepsStyleMaps: true);
             }
 
             _transitionTracker.EndFrame();
@@ -590,6 +609,7 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
             _metricsObserver!.Flush();
             _pendingMutations.Clear();
             _pendingRestyles.Clear();
+            KeepStyleSource(targetDocument, snapshot);
             // a frame of the viewport only answers no geometry reads and is not patched (the
             // next one lays out the whole page), and the observers wait for that one
             _metrics = frame.IsPartial ? null : snapshot;
@@ -650,10 +670,13 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
             metrics = null;
         }
 
+        var isNew = false;
+
         if (metrics is null || _metricsViewport != viewport)
         {
-            metrics = _renderer.CaptureLayout(document, RenderDevice);
+            metrics = _renderer.CaptureLayout(document, RenderDevice, TakeStyleReuse(document), keepsStyleMaps: true);
             _metricsViewport = viewport;
+            isNew = true;
         }
 
         // the changes the layout made itself (see PrepareDocumentForRendering) are in already
@@ -661,6 +684,12 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
         _pendingMutations.Clear();
         _pendingRestyles.Clear();
         _metrics = metrics;
+
+        if (isNew)
+        {
+            KeepStyleSource(document, metrics);
+        }
+
         return metrics;
     }
 
@@ -760,7 +789,42 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
             _metricsObserver.Connect(document, childList: true, subtree: true, attributes: true, characterData: true, attributeOldValue: true);
             _metricsDocument = document;
             _metrics = null;
+            DropStyleSource();
         }
+    }
+
+    /// <summary>
+    /// Gets the style maps of the last layout of the document for the next one (see
+    /// <see cref="HtmlRenderer.StyleReuse"/>), given what changed since, and keeps them no more:
+    /// the next layout keeps its own.
+    /// </summary>
+    private HtmlRenderer.StyleReuse? TakeStyleReuse(IDocument document)
+    {
+        if (_metricsObserver is { } observer && ReferenceEquals(_metricsDocument, document))
+        {
+            KeepMutations(observer.Flush());
+        }
+
+        var reuse = _styleSource is { } source && ReferenceEquals(_styleSourceDocument, document)
+            ? source.CreateStyleReuse(_styleMutations, _styleRestyles, RenderDevice)
+            : null;
+        DropStyleSource();
+        return reuse;
+    }
+
+    private void KeepStyleSource(IDocument document, HtmlRenderer.LayoutSnapshot snapshot)
+    {
+        DropStyleSource();
+        _styleSource = snapshot;
+        _styleSourceDocument = document;
+    }
+
+    private void DropStyleSource()
+    {
+        _styleSource = null;
+        _styleSourceDocument = null;
+        _styleMutations.Clear();
+        _styleRestyles.Clear();
     }
 
     // Many changes before the next read are cheaper laid out all at once, and kept around
@@ -787,6 +851,16 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
                 record.Target is IElement element)
             {
                 _animationTracker.SettleStyleRewrite(element);
+            }
+        }
+
+        if (_styleSource is not null)
+        {
+            _styleMutations.AddRange(mutations);
+
+            if (_styleMutations.Count > MaxStyleMutations)
+            {
+                DropStyleSource();
             }
         }
 

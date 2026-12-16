@@ -1,5 +1,6 @@
 namespace TervForge.HtmlRenderer;
 
+using System.Globalization;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -8,6 +9,7 @@ using AngleSharp.Css;
 using AngleSharp.Css.Dom;
 using AngleSharp.Css.RenderTree;
 using AngleSharp.Dom;
+using AngleSharp.Html.Dom;
 using TervForge.HtmlRenderer.Rendering;
 
 /// <summary>
@@ -991,6 +993,12 @@ public sealed partial class HtmlRenderer
         /// <summary>Gets the style maps of the laid out elements.</summary>
         public IReadOnlyDictionary<IElement, Dictionary<string, string>> StyleMaps => _context.StyleMapCache;
 
+        /// <summary>How many style maps the layout took from an earlier one (see <see cref="StyleReuse"/>).</summary>
+        public int StylesTaken { get; private set; }
+
+        /// <summary>How many nodes of its render tree the layout took from an earlier one (see <see cref="StyleReuse.TryRebuild"/>).</summary>
+        public int NodesTaken { get; private set; }
+
         internal IReadOnlyDictionary<IElement, SubframeEntry> Subframes => _context.Subframes;
 
         internal bool HasStickyBoxes => _stickies.Count != 0;
@@ -1042,11 +1050,17 @@ public sealed partial class HtmlRenderer
         /// than the viewport, or, for <paramref name="viewportOnly"/>, just as much of it as
         /// the surface shows (see <see cref="IsPartial"/>).
         /// </summary>
-        public static LayoutSnapshot LayOut(IDocument document, IRenderDevice renderDevice, ITextMeasurer textMeasurer, float scrollOffsetY, int surfaceExtraHeight, bool isFrame, out DisplayList displayList, bool viewportOnly = false)
+        public static LayoutSnapshot LayOut(IDocument document, IRenderDevice renderDevice, ITextMeasurer textMeasurer, float scrollOffsetY, int surfaceExtraHeight, bool isFrame, out DisplayList displayList, bool viewportOnly = false, StyleReuse? styleReuse = null, bool keepsStyleMaps = false)
         {
             var pass = new LayoutPass();
             var setupStart = RenderMetricsRecorder.Now;
-            var context = CreateLayoutContext(document, renderDevice, textMeasurer) with { RecordsPaintAnchors = isFrame };
+            var context = CreateLayoutContext(document, renderDevice, textMeasurer) with
+            {
+                RecordsPaintAnchors = isFrame,
+                StyleReuse = styleReuse,
+                CreatedStyleMaps = keepsStyleMaps ? new Dictionary<IElement, StyleMap>(ReferenceEqualityComparer.Instance) : null,
+                KeptRenderTree = keepsStyleMaps ? new StrongBox<RenderTreeRecord?>() : null,
+            };
             pass.Metrics.Setup += RenderMetricsRecorder.Since(setupStart);
             var viewport = new RenderViewport(context.Width, context.Height);
             var capture = new LayoutCapture
@@ -1070,6 +1084,14 @@ public sealed partial class HtmlRenderer
                 pass.Metrics.HitTesting += RenderMetricsRecorder.Since(hitTestingStart);
                 var snapshot = new LayoutSnapshot(document, renderDevice, context, pass, capture, metrics, scrollOffsetY, isFrame);
 
+                snapshot.StylesTaken = styleReuse?.Taken ?? 0;
+                snapshot.NodesTaken = styleReuse?.NodesTaken ?? 0;
+
+                if (keepsStyleMaps)
+                {
+                    snapshot.KeepStyleStates(renderDevice);
+                }
+
                 if (!isFrame && !viewportOnly && scrollOffsetY == 0f && surfaceExtraHeight == 0)
                 {
                     // the boxes laid out, kept once: those of anonymous table boxes are not needed for the height
@@ -1081,7 +1103,194 @@ public sealed partial class HtmlRenderer
             finally
             {
                 s_layoutCapture.Value = previous;
+                styleReuse?.Close();
             }
+        }
+
+        /// <summary>
+        /// Gets the style maps of this layout for a later one of the document in the same
+        /// viewport (see <see cref="StyleReuse"/>), given the changes since: the elements in the
+        /// subtrees they reach are styled anew, as by <see cref="TryUpdate"/>. Null if the layout
+        /// kept no maps, or a change may restyle anything (e.g. a style sheet changed).
+        /// </summary>
+        /// <param name="records">The changes of the DOM since this layout.</param>
+        /// <param name="restyled">The elements styled anew since without a change of the DOM (e.g. by hovering), and whether their descendants are, too.</param>
+        /// <param name="renderDevice">The device the later layout is for.</param>
+        public StyleReuse? CreateStyleReuse(IEnumerable<IMutationRecord> records, IReadOnlyDictionary<IElement, bool> restyled, IRenderDevice renderDevice)
+        {
+            if (_context.CreatedStyleMaps is not { Count: > 0 } maps || _styleStates is not { } states ||
+                !string.Equals(_document.Url, states.Url, StringComparison.Ordinal) ||
+                !string.Equals(GetDeviceKey(renderDevice), states.Device, StringComparison.Ordinal) ||
+                !GetStyleSheetKey(_document).SequenceEqual(states.StyleSheets) ||
+                s_untrackedStates.Any(state => MentionsState(_document, state, partsOnly: false)))
+            {
+                return null;
+            }
+
+            var subtrees = new HashSet<IElement>(ReferenceEqualityComparer.Instance);
+
+            foreach (var record in records)
+            {
+                if (GetChangedSubtree(record) is not { } changed)
+                {
+                    return null;
+                }
+
+                subtrees.Add(changed);
+            }
+
+            // an element styled anew only for itself still has its descendants inherit from it
+            subtrees.UnionWith(restyled.Keys);
+
+            // the states that change with no change of the DOM (e.g. by a script focusing an element
+            // or checking a box), whose changes nobody may have told
+            if (!ReferenceEquals(_document.ActiveElement, states.Focused) &&
+                (!TryRestyleState(states.Focused, subtrees) || !TryRestyleState(_document.ActiveElement, subtrees)))
+            {
+                return null;
+            }
+
+            foreach (var (control, state) in states.Controls)
+            {
+                if (GetControlState(control) != state && !TryRestyleState(control, subtrees))
+                {
+                    return null;
+                }
+            }
+
+            return new StyleReuse(maps, subtrees, _context.KeptRenderTree?.Value);
+        }
+
+        // the pseudo-classes of states that change with no change of the DOM and are not looked at
+        // for a reuse of style maps (see CreateStyleReuse), whose mention takes none
+        private static readonly string[] s_untrackedStates = ["defined", "modal", "popover-open", "fullscreen", "playing", "paused"];
+
+        // the pseudo-classes of an element's own state that change with no change of the DOM
+        private static readonly string[] s_ownStates =
+        [
+            "focus", "focus-visible", "active", "checked", "indeterminate", "placeholder-shown", "valid", "invalid",
+            "user-valid", "user-invalid", "autofill", "default", "in-range", "out-of-range", "blank",
+        ];
+
+        // the states the styles of this layout were created in (see CreateStyleReuse)
+        private (string Url, string Device, List<object> StyleSheets, IElement? Focused, Dictionary<IElement, ControlState> Controls)? _styleStates;
+
+        // what the media queries of the styles look at
+        private static string GetDeviceKey(IRenderDevice device)
+        {
+            var key = new StringBuilder();
+            key.Append(CultureInfo.InvariantCulture, $"{device.ViewPortWidth}|{device.ViewPortHeight}|{device.DeviceWidth}|{device.DeviceHeight}|{device.Resolution}|");
+            key.Append(CultureInfo.InvariantCulture, $"{device.FontSize}|{device.Category}|{device.IsScripting}|{device.IsGrid}|{device.IsInterlaced}|{device.ColorBits}|{device.MonochromeBits}|{device.Frequency}");
+
+            if (device is IRenderDevicePreferences { Preferences: { } preferences })
+            {
+                foreach (var (name, value) in preferences.OrderBy(static entry => entry.Key, StringComparer.Ordinal))
+                {
+                    key.Append('|').Append(name).Append('=').Append(value);
+                }
+            }
+
+            return key.ToString();
+        }
+
+        // the style sheets of the document, which may change with no change of the DOM: a sheet
+        // (or one it imports) that arrived, was disabled, or got rules inserted or deleted (the
+        // rules a script changes in place are not looked at)
+        private static List<object> GetStyleSheetKey(IDocument document)
+        {
+            var key = new List<object>();
+
+            foreach (var sheet in document.StyleSheets)
+            {
+                Add(sheet);
+            }
+
+            return key;
+
+            void Add(IStyleSheet sheet)
+            {
+                key.Add(sheet);
+                key.Add(sheet.IsDisabled);
+
+                if (sheet is ICssStyleSheet { Rules: var rules })
+                {
+                    key.Add(rules.Length);
+
+                    foreach (var rule in rules)
+                    {
+                        if (rule is ICssImportRule import)
+                        {
+                            key.Add((object?)import.Sheet ?? false);
+
+                            if (import.Sheet is { } imported)
+                            {
+                                Add(imported);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        private readonly record struct ControlState(bool IsChecked, bool IsIndeterminate, bool IsSelected, string? Value);
+
+        private static ControlState? GetControlState(IElement element) => element switch
+        {
+            IHtmlInputElement input => new ControlState(input.IsChecked, input.IsIndeterminate, false, input.Value),
+            IHtmlTextAreaElement textArea => new ControlState(false, false, false, textArea.Value),
+            IHtmlOptionElement option => new ControlState(false, false, option.IsSelected, null),
+            _ => null,
+        };
+
+        private void KeepStyleStates(IRenderDevice renderDevice)
+        {
+            var controls = new Dictionary<IElement, ControlState>(ReferenceEqualityComparer.Instance);
+
+            foreach (var element in _context.CreatedStyleMaps!.Keys)
+            {
+                if (GetControlState(element) is { } state)
+                {
+                    controls[element] = state;
+                }
+            }
+
+            _styleStates = (_document.Url, GetDeviceKey(renderDevice), GetStyleSheetKey(_document), _document.ActiveElement, controls);
+        }
+
+        // takes the change of the element's own state into the subtrees styled anew, as far as the
+        // selectors of the document tell (see GetStateEffect); false if anything may change
+        private bool TryRestyleState(IElement? element, HashSet<IElement> subtrees)
+        {
+            if (element is null)
+            {
+                return true;
+            }
+
+            foreach (var state in s_ownStates)
+            {
+                switch (GetStateEffect(element, state))
+                {
+                    case StateEffect.Unconfined:
+                        return false;
+                    case StateEffect.Confined or StateEffect.Self:
+                        subtrees.Add(element);
+                        break;
+                }
+            }
+
+            for (var ancestor = element.ParentElement; ancestor is not null; ancestor = ancestor.ParentElement)
+            {
+                switch (GetStateEffect(ancestor, "focus-within"))
+                {
+                    case StateEffect.Unconfined:
+                        return false;
+                    case StateEffect.Confined or StateEffect.Self:
+                        subtrees.Add(ancestor);
+                        break;
+                }
+            }
+
+            return true;
         }
 
         private ElementLayoutMetrics ToPage(ElementLayoutMetrics metrics) =>
@@ -1732,7 +1941,8 @@ public sealed partial class HtmlRenderer
 
             bool Mentions(ICssRuleList rules) => rules.Any(rule => rule switch
             {
-                ICssStyleRule style => (style.SelectorText.Contains(":" + pseudoClass, StringComparison.OrdinalIgnoreCase) &&
+                // a rule whose selector is not understood has none
+                ICssStyleRule style => (style.SelectorText?.Contains(":" + pseudoClass, StringComparison.OrdinalIgnoreCase) == true &&
                     (!partsOnly || style.SelectorText.Contains("::part", StringComparison.OrdinalIgnoreCase))) || Mentions(style.Rules),
                 ICssGroupingRule group => Mentions(group.Rules),
                 ICssImportRule { Sheet: { } sheet } => Mentions(sheet.Rules),

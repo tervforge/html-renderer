@@ -248,6 +248,15 @@ public sealed partial class HtmlRenderer
         /// <summary>The style maps elements styled alike share (see <see cref="HtmlRenderer.StyleSharing"/>), if they may.</summary>
         public StyleSharing? StyleSharing { get; init; }
 
+        /// <summary>The style maps of an earlier layout this one may take (see <see cref="HtmlRenderer.StyleReuse"/>), if any.</summary>
+        public StyleReuse? StyleReuse { get; init; }
+
+        /// <summary>The style maps this layout created, kept for a later one (see <see cref="HtmlRenderer.StyleReuse"/>), if it is to.</summary>
+        public Dictionary<IElement, StyleMap>? CreatedStyleMaps { get; init; }
+
+        /// <summary>The render tree this layout built, kept for a later one (see <see cref="HtmlRenderer.RenderTreeRecord"/>), if it is to.</summary>
+        public System.Runtime.CompilerServices.StrongBox<RenderTreeRecord?>? KeptRenderTree { get; init; }
+
         /// <summary>
         /// Gets the rules the element is styled with: those of its shadow root, if it is in a
         /// shadow tree, else those of the document.
@@ -1076,7 +1085,15 @@ public sealed partial class HtmlRenderer
         }
         else
         {
-            renderTree = context.StyleCollection is { } styles ? window.RenderDocument(styles) : window.Render(renderDevice);
+            renderTree = context.StyleCollection is { } styles
+                ? (IRenderNode?)context.StyleReuse?.TryRebuild(document, window, styles) ?? window.RenderDocument(styles)
+                : window.Render(renderDevice);
+
+            if (context.KeptRenderTree is { } kept)
+            {
+                kept.Value = RenderTreeRecord.Capture(renderTree);
+            }
+
             BuildAnonymousTableBoxes(renderTree);
             CollectSpecifiedStyles(renderTree, context);
             ResolveWritingModeSystems(renderTree, WritingModeKind.HorizontalTb, context);
@@ -7530,14 +7547,19 @@ public sealed partial class HtmlRenderer
             return cached;
         }
 
+        if (context.StyleReuse?.TryTake(element) is { } taken)
+        {
+            return CompleteStyleMap(context, element, style, KeepCreatedStyleMap(context, element, taken));
+        }
+
         if (context.StyleSharing?.TryCopy(element) is { } copy)
         {
-            return CompleteStyleMap(context, element, style, copy);
+            return CompleteStyleMap(context, element, style, KeepCreatedStyleMap(context, element, copy));
         }
 
         var map = CreateComputedStyleMap(style, element, context);
         context.StyleSharing?.Keep(element, map);
-        return CompleteStyleMap(context, element, style, map);
+        return CompleteStyleMap(context, element, style, KeepCreatedStyleMap(context, element, map));
     }
 
     /// <summary>
@@ -7792,7 +7814,7 @@ public sealed partial class HtmlRenderer
     /// provably computing the same thing from the same underlying value, just skipping the
     /// string round-trip in the middle for the fast one.
     /// </summary>
-    private sealed class StyleMap : Dictionary<string, string>
+    internal sealed class StyleMap : Dictionary<string, string>
     {
         // a few lengths per element, kept for every element of the page: an array is a third of a dictionary
         private (string Name, CssLengthValue Value)[]? _rawLengths;
@@ -8316,6 +8338,8 @@ public sealed partial class HtmlRenderer
         }
 
         var maps = new Dictionary<string, string>?[nodes.Count];
+        // the maps of an earlier layout that are taken as they were (see StyleReuse)
+        var taken = new StyleMap?[nodes.Count];
         // of the elements styled alike, the first is created on the threads and the others copy it after
         var sharing = context.StyleSharing;
         var created = new List<int>(nodes.Count);
@@ -8323,7 +8347,11 @@ public sealed partial class HtmlRenderer
 
         for (var i = 0; i < nodes.Count; i++)
         {
-            if (sharing?.KindOf(nodes[i].Ref) is not (>= 0 and var kind) || (!sharing.HasTemplate(kind) && kinds.Add(kind)))
+            if (context.StyleReuse?.TryTake(nodes[i].Ref) is { } map)
+            {
+                taken[i] = map;
+            }
+            else if (sharing?.KindOf(nodes[i].Ref) is not (>= 0 and var kind) || (!sharing.HasTemplate(kind) && kinds.Add(kind)))
             {
                 created.Add(i);
             }
@@ -8345,20 +8373,23 @@ public sealed partial class HtmlRenderer
 
         for (var i = 0; i < nodes.Count; i++)
         {
-            if (maps[i] is { } map)
+            Dictionary<string, string>? map = taken[i] ?? maps[i];
+
+            if (map is null)
+            {
+                map = sharing?.TryCopy(nodes[i].Ref);
+
+                if (map is null)
+                {
+                    continue;
+                }
+            }
+            else if (taken[i] is null)
             {
                 sharing?.Keep(nodes[i].Ref, map);
             }
-            else if (sharing?.TryCopy(nodes[i].Ref) is { } copy)
-            {
-                map = copy;
-            }
-            else
-            {
-                continue;
-            }
 
-            CompleteStyleMap(context, nodes[i].Ref, nodes[i].ComputedStyle, map);
+            CompleteStyleMap(context, nodes[i].Ref, nodes[i].ComputedStyle, KeepCreatedStyleMap(context, nodes[i].Ref, map));
         }
 
         static void CollectElementNodes(IRenderNode node, List<ElementRenderNode> nodes, LayoutContext context)
