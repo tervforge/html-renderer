@@ -13662,7 +13662,7 @@ public sealed partial class HtmlRenderer
                         repeatY is RenderBackgroundRepeat.Space or RenderBackgroundRepeat.Round ? repeatY : null);
                 }
             }
-            else if (ParseGradientPaint(item, RenderColor.Transparent, ParseLength(styleMap, "font-size", 16f, 16f, allowAuto: false)) is RenderGradientPaint gradient)
+            else if (ParseLayerGradient(item, ParseLength(styleMap, "font-size", 16f, 16f, allowAuto: false)) is RenderGradientPaint gradient)
             {
                 // A gradient fills the whole area unless it is explicitly sized, positioned or
                 // repeated differently.
@@ -13689,6 +13689,37 @@ public sealed partial class HtmlRenderer
 
         return layers;
     }
+
+    /// <summary>
+    /// The gradient of one image layer, parsed once per distinct (value, em size) pair. The same
+    /// gradient text repeats across many elements and is resolved again for every box-style query
+    /// of an element in one layout, while parsing it through AngleSharp.Css is costly and contends
+    /// on its shared string-builder pool. The parsed paint is an immutable record, so one instance
+    /// is safely shared between elements and layouts.
+    /// </summary>
+    private static RenderPaint ParseLayerGradient(string item, float emBase)
+    {
+        var key = (item, emBase);
+
+        if (s_layerGradientCache.TryGetValue(key, out var cached))
+        {
+            return cached;
+        }
+
+        var paint = ParseGradientPaint(item, RenderColor.Transparent, emBase);
+
+        if (s_layerGradientCache.Count >= LayerGradientCacheLimit)
+        {
+            s_layerGradientCache.Clear();
+        }
+
+        s_layerGradientCache[key] = paint;
+        return paint;
+    }
+
+    private const int LayerGradientCacheLimit = 1024;
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Item, float EmBase), RenderPaint> s_layerGradientCache = new();
 
     private static bool TryExtractCssUrl(string value, out string url)
     {
@@ -14824,12 +14855,20 @@ public sealed partial class HtmlRenderer
             return [];
         }
 
+        // Most values are a single item ("none", one color, one duration).
+        if (!value.Contains(','))
+        {
+            return [value.Trim()];
+        }
+
         var parts = new List<string>();
-        var current = new StringBuilder();
+        var start = 0;
         var depth = 0;
 
-        foreach (var character in value)
+        for (var index = 0; index < value.Length; index++)
         {
+            var character = value[index];
+
             if (character == '(')
             {
                 depth++;
@@ -14840,26 +14879,23 @@ public sealed partial class HtmlRenderer
             }
             else if (character == ',' && depth == 0)
             {
-                var part = current.ToString().Trim();
-                if (part.Length > 0)
-                {
-                    parts.Add(part);
-                }
-
-                current.Clear();
-                continue;
+                AddPart(value.AsSpan(start, index - start));
+                start = index + 1;
             }
-
-            current.Append(character);
         }
 
-        var last = current.ToString().Trim();
-        if (last.Length > 0)
-        {
-            parts.Add(last);
-        }
-
+        AddPart(value.AsSpan(start));
         return parts.ToArray();
+
+        void AddPart(ReadOnlySpan<char> part)
+        {
+            part = part.Trim();
+
+            if (part.Length > 0)
+            {
+                parts.Add(part.ToString());
+            }
+        }
     }
 
     /// <summary>
