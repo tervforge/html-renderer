@@ -10,6 +10,7 @@ namespace TervForge.HtmlRenderer.Avalonia;
 public sealed partial class AvaloniaHtmlRenderer
 {
     private IHtmlElement? _textInput;
+    private IHtmlInputElement? _spacePressedInput;
 
     /// <summary>Occurs when the user submits a GET or URL-encoded POST form.</summary>
     public event EventHandler<HtmlFormSubmittedEventArgs>? FormSubmitted;
@@ -33,18 +34,71 @@ public sealed partial class AvaloniaHtmlRenderer
         return null;
     }
 
+    private static bool IsCheckable(IHtmlInputElement input) => input.Type is "checkbox" or "radio";
+
+    private static bool IsSameRadioGroup(IHtmlInputElement first, IHtmlInputElement second) =>
+        first.Type == "radio" && second.Type == "radio" && !string.IsNullOrEmpty(first.Name) &&
+        first.Name == second.Name && ReferenceEquals(first.Form, second.Form) &&
+        ReferenceEquals(first.GetRoot(), second.GetRoot());
+
+    private void ActivateCheckableInput(IHtmlInputElement input, IDomHarness harness)
+    {
+        if (!input.IsConnected() || input.IsDisabled())
+            return;
+
+        BlurTextInput();
+        _disclosureFocus = null;
+        input.DoFocus();
+        if (!ReferenceEquals(_interaction, harness) || !input.IsConnected())
+            return;
+
+        var wasChecked = input.IsChecked;
+        var wasIndeterminate = input.IsIndeterminate;
+        var isCheckbox = input.Type == "checkbox";
+        var previousRadio = !isCheckbox && !wasChecked && !string.IsNullOrEmpty(input.Name) &&
+            input.GetRoot() is IParentNode root
+            ? root.QuerySelectorAll("input").OfType<IHtmlInputElement>().FirstOrDefault(candidate =>
+                candidate.IsChecked && IsSameRadioGroup(input, candidate))
+            : null;
+
+        // AngleSharp clears the previous radio in the group when the new one is checked.
+        var didChange = isCheckbox || !wasChecked;
+        if (didChange)
+            input.IsChecked = !isCheckbox || !wasChecked;
+        if (isCheckbox)
+            input.IsIndeterminate = false;
+        if (!RaiseDocumentEvent(input, "click", cancelable: true))
+        {
+            input.IsChecked = wasChecked;
+            if (isCheckbox)
+                input.IsIndeterminate = wasIndeterminate;
+            if (previousRadio is not null && IsSameRadioGroup(input, previousRadio))
+                previousRadio.IsChecked = true;
+        }
+        else if (didChange && ReferenceEquals(_interaction, harness) && input.IsConnected())
+        {
+            RaiseDocumentEvent(input, "input", cancelable: false);
+            if (ReferenceEquals(_interaction, harness) && input.IsConnected())
+                RaiseDocumentEvent(input, "change", cancelable: false);
+        }
+
+        ScheduleFormRepaint(input);
+        if (previousRadio is not null)
+            ScheduleFormRepaint(previousRadio);
+    }
+
     private bool ActivateFormControl(IElement? control)
     {
         if (control is IHtmlElement input &&
             input is IHtmlInputElement { Type: "text" or "search" } or IHtmlTextAreaElement && !input.IsDisabled())
         {
-            if (_textInput != input)
+            if (!input.IsFocused)
             {
                 BlurTextInput();
-                _textInput = input;
                 input.DoFocus();
             }
 
+            _textInput = input;
             CollapseSelection(input);
             ScheduleFormRepaint(input);
             return true;
@@ -114,24 +168,35 @@ public sealed partial class AvaloniaHtmlRenderer
 
     private void BlurTextInput()
     {
-        if (_textInput is not { } input)
+        var input = GetFocusedTextInput();
+        _textInput = null;
+        if (input is null)
             return;
 
-        _textInput = null;
         input.DoBlur();
         ScheduleFormRepaint(input);
+    }
+
+    private IHtmlElement? GetFocusedTextInput()
+    {
+        var focused = (Document?.Dom ?? _parsedDocument)?.ActiveElement ??
+            (_textInput is { IsFocused: true } previous ? previous : null);
+        return focused is IHtmlElement element && element.IsConnected() && !element.IsDisabled() &&
+            element is IHtmlInputElement { Type: "text" or "search" } or IHtmlTextAreaElement
+            ? element : null;
     }
 
     protected override void OnLostFocus(FocusChangedEventArgs e)
     {
         base.OnLostFocus(e);
+        _spacePressedInput = null;
         BlurTextInput();
     }
 
     protected override void OnTextInput(TextInputEventArgs e)
     {
         base.OnTextInput(e);
-        if (!e.Handled && _textInput is { } input && !string.IsNullOrEmpty(e.Text))
+        if (!e.Handled && GetFocusedTextInput() is { } input && !string.IsNullOrEmpty(e.Text))
         {
             InsertText(input, e.Text);
             e.Handled = true;
@@ -143,9 +208,16 @@ public sealed partial class AvaloniaHtmlRenderer
         base.OnKeyDown(e);
         if (e.Handled)
             return;
+        if (e.Key == Key.Space && GetFocusedCheckableInput() is { } checkable)
+        {
+            _spacePressedInput = RaiseDocumentEvent(checkable, "keydown", cancelable: true, keyboard: e)
+                ? checkable : null;
+            e.Handled = true;
+            return;
+        }
         if (ActivateFocusedSummary(e))
             return;
-        if (_textInput is not { } input)
+        if (GetFocusedTextInput() is not { } input)
             return;
         if (!RaiseDocumentEvent(input, "keydown", cancelable: true, keyboard: e))
         {
@@ -187,7 +259,7 @@ public sealed partial class AvaloniaHtmlRenderer
             try
             {
                 var text = await clipboard.TryGetTextAsync();
-                if (_textInput == input && text is not null)
+                if (GetFocusedTextInput() == input && text is not null)
                     InsertText(input, text);
             }
             catch (Exception exception)
@@ -200,9 +272,28 @@ public sealed partial class AvaloniaHtmlRenderer
     protected override void OnKeyUp(KeyEventArgs e)
     {
         base.OnKeyUp(e);
-        if (!e.Handled && _textInput is { } input)
+        if (e.Key == Key.Space)
+        {
+            var pressed = _spacePressedInput;
+            _spacePressedInput = null;
+            if (!e.Handled && GetFocusedCheckableInput() is { } checkable)
+            {
+                var harness = _interaction;
+                if (RaiseDocumentEvent(checkable, "keyup", cancelable: true, keyboard: e) &&
+                    pressed == checkable && harness is not null && ReferenceEquals(_interaction, harness) &&
+                    GetFocusedCheckableInput() == checkable)
+                    ActivateCheckableInput(checkable, harness);
+                e.Handled = true;
+                return;
+            }
+        }
+        if (!e.Handled && GetFocusedTextInput() is { } input)
             e.Handled = !RaiseDocumentEvent(input, "keyup", cancelable: true, keyboard: e);
     }
+
+    private IHtmlInputElement? GetFocusedCheckableInput() =>
+        (Document?.Dom ?? _parsedDocument)?.ActiveElement is IHtmlInputElement input &&
+        IsCheckable(input) && !input.IsDisabled() && input.IsConnected() ? input : null;
 
     private static bool HasSingleImplicitField(IHtmlFormElement form) =>
         form.Elements.OfType<IHtmlInputElement>().Count(input => input.Type is

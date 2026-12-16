@@ -11,6 +11,129 @@ namespace TervForge.HtmlRenderer.Avalonia.Tests;
 
 public sealed partial class AvaloniaHeadlessRendererTests
 {
+    [Theory]
+    [InlineData(false, false, false, false)]
+    [InlineData(true, false, false, false)]
+    [InlineData(false, true, false, false)]
+    [InlineData(false, false, true, false)]
+    [InlineData(false, false, false, true)]
+    [InlineData(false, true, false, true)]
+    public async Task Checkbox_Activation_UpdatesStateAndHonorsCancellation(bool viaLabel, bool cancel, bool disabled, bool viaSpace)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var session = HeadlessUnitTestSession.StartNew(typeof(HeadlessTestApplication));
+        await session.Dispatch<int>(async () =>
+        {
+            var renderer = new AvaloniaHtmlRenderer { Focusable = true };
+            var window = new Window { Width = 500, Height = 300, Content = new ScrollViewer { Content = renderer } };
+            var events = new List<(string Type, bool Checked)>();
+            renderer.DocumentEvent += (_, args) =>
+            {
+                if (args.Element is IHtmlInputElement input)
+                {
+                    events.Add((args.Type, input.IsChecked));
+                    if (args.Type == "click" && cancel)
+                        args.Handled = true;
+                }
+            };
+            window.Show();
+            try
+            {
+                renderer.LoadHtml($$"""
+                    <style>body{margin:0}input,label{position:absolute;top:5px;width:40px;height:30px;margin:0}
+                    label{left:60px}</style>
+                    <input type="checkbox" id="done" {{(disabled ? "disabled" : "")}}><label for="done">Done</label>
+                    """, "https://example.test/");
+                while (renderer.InspectionRoot is null)
+                    await Task.Delay(10, timeout.Token);
+                window.UpdateLayout();
+                var checkbox = Assert.IsAssignableFrom<IHtmlInputElement>(renderer.InspectionRoot.QuerySelector("#done"));
+                checkbox.IsIndeterminate = true;
+
+                if (viaSpace)
+                {
+                    Assert.True(renderer.Focus());
+                    checkbox.DoFocus();
+                    window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+                    Assert.False(checkbox.IsChecked);
+                    window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+                }
+                else
+                {
+                    Click(window, renderer, new Point(viaLabel ? 75 : 18, 15));
+                }
+
+                Assert.Equal(!cancel && !disabled, checkbox.IsChecked);
+                Assert.Equal(cancel || disabled, checkbox.IsIndeterminate);
+                (string, bool)[] activation = disabled ? [] : cancel ? [("click", true)] : [("click", true), ("input", true), ("change", true)];
+                Assert.Equal(viaSpace ? [("keydown", false), ("keyup", false), ..activation] : activation, events);
+                return 0;
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, timeout.Token);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Radio_Click_ChangesOnlyItsGroupAndRestoresSelectionOnCancellation(bool cancel)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var session = HeadlessUnitTestSession.StartNew(typeof(HeadlessTestApplication));
+        await session.Dispatch<int>(async () =>
+        {
+            var renderer = new AvaloniaHtmlRenderer { Focusable = true };
+            var window = new Window { Width = 500, Height = 300, Content = new ScrollViewer { Content = renderer } };
+            var events = new List<string>();
+            renderer.DocumentEvent += (_, args) =>
+            {
+                if (args.Element is IHtmlInputElement input)
+                {
+                    events.Add($"{args.Type}:{input.Id}:{input.IsChecked}");
+                    args.Handled = cancel && args.Type == "click";
+                }
+            };
+            window.Show();
+            try
+            {
+                renderer.LoadHtml("""
+                    <style>body{margin:0}input{position:absolute;top:5px;width:32px;height:30px;margin:0}</style>
+                    <form><input id="first" type="radio" name="option" checked>
+                    <input id="second" type="radio" name="option" style="left:50px"></form>
+                    <form><input id="other" type="radio" name="option" style="left:100px" checked></form>
+                    """, "https://example.test/");
+                while (renderer.InspectionRoot is null)
+                    await Task.Delay(10, timeout.Token);
+                window.UpdateLayout();
+                var root = renderer.InspectionRoot;
+                var first = Assert.IsAssignableFrom<IHtmlInputElement>(root.QuerySelector("#first"));
+                var second = Assert.IsAssignableFrom<IHtmlInputElement>(root.QuerySelector("#second"));
+                var other = Assert.IsAssignableFrom<IHtmlInputElement>(root.QuerySelector("#other"));
+
+                Click(window, renderer, new Point(65, 15));
+
+                Assert.Equal(cancel, first.IsChecked);
+                Assert.Equal(!cancel, second.IsChecked);
+                Assert.True(other.IsChecked);
+                Assert.Equal(cancel ? ["click:second:True"] : ["click:second:True", "input:second:True", "change:second:True"], events);
+                if (!cancel)
+                {
+                    events.Clear();
+                    Click(window, renderer, new Point(65, 15));
+                    Assert.Equal(["click:second:True"], events);
+                }
+                return 0;
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, timeout.Token);
+    }
+
     [Fact]
     public async Task BrowserInput_ReportsEditedValueAndAllowsHostToCancelSubmission()
     {

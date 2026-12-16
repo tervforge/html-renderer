@@ -345,6 +345,7 @@ public sealed partial class AvaloniaHtmlRenderer : Control
     {
         _loadStopped = false;
         _textInput = null;
+        _spacePressedInput = null;
         _interaction?.EndTextSelection();
         _interaction = null;
         _hitTestMap = null;

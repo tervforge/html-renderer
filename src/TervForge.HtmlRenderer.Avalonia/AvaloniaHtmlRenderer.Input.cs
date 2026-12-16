@@ -101,11 +101,24 @@ public sealed partial class AvaloniaHtmlRenderer
             hit = harness.HoveredElement;
         }
 
+        if (hit is IHtmlInputElement input && IsCheckable(input))
+        {
+            ActivateCheckableInput(input, harness);
+            return;
+        }
+
         if (hit is not null && (!RaiseDocumentEvent(hit, "click", cancelable: true) ||
             !ReferenceEquals(_interaction, harness)))
             return;
 
-        if (ActivateFormControl(FindFormControl(hit)))
+        var control = FindFormControl(hit);
+        if (control is IHtmlInputElement labeledInput && IsCheckable(labeledInput))
+        {
+            ActivateCheckableInput(labeledInput, harness);
+            return;
+        }
+
+        if (ActivateFormControl(control))
             return;
 
         if (ActivateDisclosure(hit))
