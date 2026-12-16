@@ -237,19 +237,51 @@ sealed partial class SkiaRenderBackend : IPixelRenderBackend, ITextMeasurer, IFo
         canvas.Concat(ref matrix);
     }
 
-    private static void PushOpacity(SKCanvas canvas, PushOpacityCommand command)
+    private static void PushOpacity(SKCanvas canvas, PushOpacityCommand command, SKRect? bounds = null)
     {
         var alpha = (byte)Math.Round(Math.Clamp(command.Alpha, 0f, 1f) * 255f);
         using var paint = new SKPaint { Color = new SKColor(255, 255, 255, alpha) };
-        canvas.SaveLayer(paint);
+        SaveLayer(canvas, paint, bounds);
     }
 
-    private static void PushBlendMode(SKCanvas canvas, PushBlendModeCommand command)
+    private static void PushBlendMode(SKCanvas canvas, PushBlendModeCommand command, SKRect? bounds = null)
     {
         // The layer collects the group in isolation; restoring it composites the group onto the
         // backdrop with the paint's blend mode.
         using var paint = new SKPaint { BlendMode = ToSkiaBlendMode(command.Mode) };
-        canvas.SaveLayer(paint);
+        SaveLayer(canvas, paint, bounds);
+    }
+
+    /// <summary>
+    /// Starts the layer of an opacity, blend or filter scope limited to the given bounds (in the
+    /// canvas's local coordinates), which hold everything the scope paints.
+    /// </summary>
+    private static void PushLayer(SKCanvas canvas, RenderCommand push, SKRect bounds)
+    {
+        switch (push)
+        {
+            case PushOpacityCommand opacity:
+                PushOpacity(canvas, opacity, bounds);
+                break;
+            case PushBlendModeCommand blendMode:
+                PushBlendMode(canvas, blendMode, bounds);
+                break;
+            case PushFilterCommand filter:
+                PushFilter(canvas, filter, bounds);
+                break;
+        }
+    }
+
+    private static void SaveLayer(SKCanvas canvas, SKPaint paint, SKRect? bounds)
+    {
+        if (bounds is { } rect)
+        {
+            canvas.SaveLayer(rect, paint);
+        }
+        else
+        {
+            canvas.SaveLayer(paint);
+        }
     }
 
     private static SKBlendMode ToSkiaBlendMode(RenderBlendMode mode) => mode switch
@@ -272,10 +304,10 @@ sealed partial class SkiaRenderBackend : IPixelRenderBackend, ITextMeasurer, IFo
         _ => SKBlendMode.SrcOver,
     };
 
-    private static void PushFilter(SKCanvas canvas, PushFilterCommand command)
+    private static void PushFilter(SKCanvas canvas, PushFilterCommand command, SKRect? bounds = null)
     {
         using var paint = new SKPaint { ImageFilter = BuildFilterChain(command.Functions) };
-        canvas.SaveLayer(paint);
+        SaveLayer(canvas, paint, bounds);
     }
 
     private static SKImageFilter? BuildFilterChain(IReadOnlyList<RenderFilterFunction> functions)

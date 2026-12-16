@@ -50,11 +50,12 @@ sealed partial class SkiaRenderBackend
 
     private static PaintNode[]? BuildPaintIndex(IReadOnlyList<RenderCommand> commands)
     {
-        // A filter can paint outside the bounds of what it filters, and a backdrop filter reads
-        // what was painted under it: neither works on a part of the page.
+        // A backdrop filter reads what was painted under it, which does not work on a part of the
+        // page. (A filter paints outside what it filters by no more than its blurs and shadows
+        // reach, which its scope's bounds include.)
         foreach (var command in commands)
         {
-            if (command is PushFilterCommand or DrawBackdropFilterCommand)
+            if (command is DrawBackdropFilterCommand)
             {
                 return null;
             }
@@ -112,7 +113,7 @@ sealed partial class SkiaRenderBackend
     }
 
     private static bool IsPush(RenderCommand command) =>
-        command is PushClipCommand or PushClipShapeCommand or PushTransformCommand or PushOpacityCommand or PushBlendModeCommand or PushMaskCommand;
+        command is PushClipCommand or PushClipShapeCommand or PushTransformCommand or PushOpacityCommand or PushBlendModeCommand or PushMaskCommand or PushFilterCommand;
 
     /// <summary>The type of the push the command pops, if it is a pop.</summary>
     private static Type? PoppedScope(RenderCommand command) => command switch
@@ -122,6 +123,7 @@ sealed partial class SkiaRenderBackend
         PopOpacityCommand => typeof(PushOpacityCommand),
         PopBlendModeCommand => typeof(PushBlendModeCommand),
         PopMaskCommand => typeof(PushMaskCommand),
+        PopFilterCommand => typeof(PushFilterCommand),
         _ => null,
     };
 
@@ -187,10 +189,48 @@ sealed partial class SkiaRenderBackend
                 var matrix = new SKMatrix(t.A, t.C, t.E, t.B, t.D, t.F, 0f, 0f, 1f);
                 var mapped = matrix.MapRect(content);
                 return IsFinite(mapped) ? mapped : Everywhere;
+            case PushFilterCommand filter:
+                return FilterBounds(filter.Functions, content);
             default:
                 // opacity, blending and masks paint no more than what they enclose
                 return content;
         }
+    }
+
+    /// <summary>
+    /// Where a filter chain paints, from where what it filters paints: a blur reaches three sigmas
+    /// (sigma being half its radius) and a drop shadow adds an offset, blurred copy. The color
+    /// functions keep transparent pixels transparent, so they paint no more than their input.
+    /// </summary>
+    private static SKRect FilterBounds(IReadOnlyList<RenderFilterFunction> functions, SKRect content)
+    {
+        if (!IsFinite(content))
+        {
+            return Everywhere;
+        }
+
+        var bounds = content;
+
+        foreach (var function in functions)
+        {
+            var reach = Math.Max(0f, function.Amount) * 1.5f;
+
+            switch (function.Kind)
+            {
+                case RenderFilterFunctionKind.Blur:
+                    bounds.Inflate(reach, reach);
+                    break;
+                case RenderFilterFunctionKind.DropShadow:
+                    var shadow = bounds;
+                    shadow.Offset(function.OffsetX, function.OffsetY);
+                    shadow.Inflate(reach, reach);
+                    bounds = SKRect.Union(bounds, shadow);
+                    break;
+            }
+        }
+
+        bounds.Inflate(1, 1);
+        return IsFinite(bounds) ? bounds : Everywhere;
     }
 
     private static bool IsFinite(SKRect rect) =>
@@ -295,6 +335,12 @@ sealed partial class SkiaRenderBackend
                     break;
                 case PaintNodeKind.Group:
                     DrawNodes(canvas, node.Children, commands, fonts, state, clip);
+                    break;
+                case PaintNodeKind.Scope when IsFinite(bounds) && commands[node.Start] is PushOpacityCommand or PushBlendModeCommand or PushFilterCommand:
+                    // the layer only needs to hold what the scope paints, not the whole canvas
+                    PushLayer(canvas, commands[node.Start], bounds);
+                    DrawNodes(canvas, node.Children, commands, fonts, state, canvas.LocalClipBounds);
+                    DrawCommand(canvas, commands[node.End], fonts, state);
                     break;
                 case PaintNodeKind.Scope:
                     DrawCommand(canvas, commands[node.Start], fonts, state);
