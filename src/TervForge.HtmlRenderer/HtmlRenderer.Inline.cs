@@ -417,7 +417,7 @@ public sealed partial class HtmlRenderer
 
         public string Text { get; init; } = string.Empty;
 
-        public RenderTextStyle Style { get; init; }
+        public required RenderTextStyle Style { get; init; }
 
         /// <summary>Identifies pieces that share one resolved text style, so they can be painted as one run.</summary>
         public int StyleId { get; init; }

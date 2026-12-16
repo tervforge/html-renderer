@@ -242,6 +242,9 @@ public sealed partial class HtmlRenderer
 
         public System.Collections.Concurrent.ConcurrentDictionary<IShadowRoot, IStyleCollection>? ShadowStyleCollections { get; init; }
 
+        /// <summary>The text styles resolved from each style map, kept as long as the map (see <see cref="HtmlRenderer.ResolveTextStyle"/>).</summary>
+        public System.Runtime.CompilerServices.ConditionalWeakTable<Dictionary<string, string>, TextStyleMemo> TextStyles { get; } = new();
+
         /// <summary>The style maps elements styled alike share (see <see cref="HtmlRenderer.StyleSharing"/>), if they may.</summary>
         public StyleSharing? StyleSharing { get; init; }
 
@@ -1518,7 +1521,7 @@ public sealed partial class HtmlRenderer
 
         // On a box, `vertical-align` only positions the box itself within its line; it must not
         // also shift the text inside it.
-        currentTextStyle = currentTextStyle with { VerticalAlignOffset = 0f };
+        currentTextStyle = WithoutVerticalAlign(currentTextStyle);
 
         var floatSide = GetFloat(styleMap);
         var isFloat = floatSide is "left" or "right";
@@ -6835,7 +6838,43 @@ public sealed partial class HtmlRenderer
         return false;
     }
 
+    /// <summary>
+    /// The text style of an element with the given style map, inheriting from
+    /// <paramref name="inherited"/>. An element's text style is asked for many times in one layout
+    /// (trial layouts, intrinsic widths, painting), always from the same style map and the same
+    /// inherited instance, so the last result is kept with the map. A changed style gets a new map,
+    /// and a changed parent a new inherited instance, so neither can reuse a stale result.
+    /// </summary>
     private static RenderTextStyle ResolveTextStyle(Dictionary<string, string> styleMap, RenderTextStyle inherited, LayoutContext context)
+    {
+        var memo = context.TextStyles.GetValue(styleMap, static _ => new TextStyleMemo());
+
+        if (ReferenceEquals(memo.Inherited, inherited) && memo.Resolved is { } resolved)
+        {
+            return resolved;
+        }
+
+        resolved = ResolveTextStyleCore(styleMap, inherited, context);
+        memo.Inherited = inherited;
+        memo.Resolved = resolved;
+        return resolved;
+    }
+
+    /// <summary>
+    /// The text style without a `vertical-align` shift, the same instance when it has none, so the
+    /// descendants keep inheriting from one instance (see <see cref="ResolveTextStyle"/>).
+    /// </summary>
+    private static RenderTextStyle WithoutVerticalAlign(RenderTextStyle style) =>
+        style.VerticalAlignOffset == 0f ? style : style with { VerticalAlignOffset = 0f };
+
+    /// <summary>The last text style resolved from one style map (see <see cref="ResolveTextStyle"/>).</summary>
+    private sealed class TextStyleMemo
+    {
+        public RenderTextStyle? Inherited;
+        public RenderTextStyle? Resolved;
+    }
+
+    private static RenderTextStyle ResolveTextStyleCore(Dictionary<string, string> styleMap, RenderTextStyle inherited, LayoutContext context)
     {
         var fontSize = ParseLength(styleMap, "font-size", inherited.FontSize, inherited.FontSize, allowAuto: false);
         var fontFamily = styleMap.TryGetValue("font-family", out var family) && !string.IsNullOrWhiteSpace(family)
@@ -15986,7 +16025,7 @@ public sealed partial class HtmlRenderer
         return preserveNewlines ? sb.ToString() : sb.ToString().Trim(CollapsibleWhiteSpace);
     }
 
-    private readonly record struct RenderTextStyle(
+    private sealed record RenderTextStyle(
         float FontSize,
         RenderColor Color,
         string FontFamily,
