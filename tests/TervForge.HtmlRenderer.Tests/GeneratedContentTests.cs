@@ -176,17 +176,37 @@ public sealed class GeneratedContentTests
         return "data:image/png;base64," + Convert.ToBase64String(data.ToArray());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PseudoElementBackground_WithOmittedLayerSize_RendersGeneratedText(bool fullPage)
+    {
+        var displayList = await LayoutAsync("""
+            <style>
+                p::before {
+                    content: 'prefix';
+                    background: linear-gradient(red, blue) center / cover, linear-gradient(white, black);
+                }
+            </style>
+            <p>body</p>
+            """, fullPage);
+
+        Assert.Equal("prefixbody", string.Concat(displayList.Commands.OfType<DrawTextCommand>().Select(command => command.Text)));
+    }
+
     private static async Task<IReadOnlyList<string>> DrawnTextsAsync(string body)
     {
         var displayList = await LayoutAsync(body);
         return displayList.Commands.OfType<DrawTextCommand>().Select(command => command.Text).ToList();
     }
 
-    private static async Task<DisplayList> LayoutAsync(string body)
+    private static async Task<DisplayList> LayoutAsync(string body, bool fullPage = false)
     {
         var context = BrowsingContext.New(Configuration.Default.WithCss());
         var document = await context.OpenAsync(request => request.Content($"<html><body>{body}</body></html>"));
-        return new HtmlRenderer().BuildDisplayList(document, new DefaultRenderDevice { ViewPortWidth = 400, ViewPortHeight = 300 });
+        var renderer = new HtmlRenderer();
+        var device = new DefaultRenderDevice { ViewPortWidth = 400, ViewPortHeight = 300 };
+        return fullPage ? renderer.BuildFullPageDisplayList(document, device) : renderer.BuildDisplayList(document, device);
     }
 }
 

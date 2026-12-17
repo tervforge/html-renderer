@@ -14,7 +14,7 @@
     <PackageTags>html;html5;css;css3;dom;rendering;canvas;dotnet;avalonia</PackageTags>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
     <AngleSharpVersion Condition=" '$(AngleSharpVersion)' == '' ">1.10.0</AngleSharpVersion>
-    <AngleSharpCssVersion Condition=" '$(AngleSharpCssVersion)' == '' ">1.4.1</AngleSharpCssVersion>
+    <AngleSharpCssVersion Condition=" '$(AngleSharpCssVersion)' == '' ">1.5.0</AngleSharpCssVersion>
   </PropertyGroup>
 
   <ItemGroup>
