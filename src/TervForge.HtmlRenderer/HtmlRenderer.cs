@@ -1234,13 +1234,18 @@ public sealed partial class HtmlRenderer
         if (canvasBackground is { } propagated)
         {
             var canvasBuffer = new DisplayList();
-            var canvasHeight = Math.Max(viewport.Height + surfaceExtraHeight + scrollOffsetY, cursorY + scrollOffsetY);
+            // the content may reach past the root's box (html { height: 100% } with a taller body),
+            // and the canvas still covers it: a full page reaches down to its last box
+            var contentBottom = cursorY;
+            if (measureFullExtent && s_layoutCapture.Value is { } extentCapture)
+                contentBottom = Math.Max(contentBottom, (float)GetIntrinsicContentHeight(document, extentCapture.Snapshot(), context.StyleMapCache));
+            var canvasHeight = Math.Max(viewport.Height + surfaceExtraHeight + scrollOffsetY, contentBottom + scrollOffsetY);
             PaintBoxBackground(canvasBuffer, propagated.StyleMap, propagated.Box, 0f, -scrollOffsetY, viewport.Width, canvasHeight, default, default);
             displayList.InsertRange(1, canvasBuffer.Commands);
 
             if (s_layoutCapture.Value is { } canvasCapture)
             {
-                canvasCapture.Canvas = new CanvasPaint(propagated.StyleMap, propagated.Box, viewport.Width, viewport.Height + surfaceExtraHeight + scrollOffsetY, cursorY + scrollOffsetY, scrollOffsetY, [.. canvasBuffer.Commands]);
+                canvasCapture.Canvas = new CanvasPaint(propagated.StyleMap, propagated.Box, viewport.Width, viewport.Height + surfaceExtraHeight + scrollOffsetY, contentBottom + scrollOffsetY, scrollOffsetY, [.. canvasBuffer.Commands]);
             }
         }
 

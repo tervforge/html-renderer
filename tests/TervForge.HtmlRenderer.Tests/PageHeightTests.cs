@@ -1,6 +1,7 @@
 using AngleSharp;
 using AngleSharp.Css;
 using AngleSharp.Dom;
+using TervForge.HtmlRenderer.Rendering;
 
 namespace TervForge.HtmlRenderer.Tests;
 
@@ -43,6 +44,20 @@ public sealed class PageHeightTests
         var (_, height) = new HtmlRenderer().BuildFullPageLayout(document, device);
 
         Assert.Equal(1500, height);
+    }
+
+    [Fact]
+    public async Task CanvasBackground_CoversContentReachingPastTheRoot()
+    {
+        // the MkDocs Material pattern: a viewport-tall root and a taller body whose background is the canvas's
+        var device = CreateDevice();
+        var document = await ParseAsync("<html style='height:100%'><body style='margin:0;min-height:100%;background:#112233'><div style='height:2000px'></div></body></html>", device);
+
+        var (list, height) = new HtmlRenderer().BuildFullPageLayout(document, device);
+
+        Assert.Equal(2000, height);
+        var canvas = list.Commands.OfType<FillRectCommand>().Where(fill => fill.Color == new RenderColor(0x11, 0x22, 0x33));
+        Assert.Contains(canvas, fill => fill.Rect.Y <= 0 && fill.Rect.Y + fill.Rect.Height >= 2000);
     }
 
     private static DefaultRenderDevice CreateDevice() =>
