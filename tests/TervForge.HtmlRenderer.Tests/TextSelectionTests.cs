@@ -671,6 +671,31 @@ public sealed class TextSelectionTests
         Assert.Equal(laidOut.Commands.Count, repainted.Commands.Count);
     }
 
+    // a map made anew asks the cascade about the whole page again, which made every pointer move of a drag slow
+    [Fact]
+    public async Task WithSelection_WhileDragging_KeepsTheTextMapUntilTheDocumentChanges()
+    {
+        var (document, harness) = await OpenAsync(string.Concat(Enumerable.Range(0, 20).Select(index => $"""<div id="d{index}" style="{Style}">Hello World</div>""")));
+        var state = (InteractiveHtmlRendererState)harness;
+        var list = harness.PrepareFrame().DisplayList;
+        harness.BeginTextSelection(CharWidth * 2, 15);
+        harness.ExtendTextSelection(CharWidth * 8, 15);
+        var map = state.GetTextMap(document, list);
+
+        for (var line = 1; line < 10; line++)
+        {
+            harness.ExtendTextSelection(CharWidth * 8, 15 + (line * 30));
+            var painted = HtmlRenderer.WithSelection(document, list);
+
+            // a highlight for each line selected
+            Assert.Equal(list.Commands.Count + line + 1, painted.Commands.Count);
+            Assert.Same(map, state.GetTextMap(document, list));
+        }
+
+        document.GetElementById("d3")!.SetAttribute("style", Style + "user-select: none");
+        Assert.NotSame(map, state.GetTextMap(document, list));
+    }
+
     private static async Task<(IDocument Document, IDomHarness Harness)> OpenAsync(string body, bool createHarness = true, bool withSelectionPseudoElement = false)
     {
         var configuration = Configuration.Default.WithCss().WithRenderDevice(Device);

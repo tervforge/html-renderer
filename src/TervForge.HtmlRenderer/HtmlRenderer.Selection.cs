@@ -185,6 +185,12 @@ public sealed partial class HtmlRenderer
         /// <summary>The horizontal extent of the characters from one index to another, whole clusters.</summary>
         public (float Left, float Right) GetExtent(int start, int end)
         {
+            // most runs of a long selection are selected whole, which takes no caret stops
+            if (start == 0 && end == Text.Length)
+            {
+                return (X, X + Width);
+            }
+
             var (boundaries, stops) = Carets;
             var first = 0;
             var last = boundaries.Length - 1;
@@ -487,9 +493,9 @@ public sealed partial class HtmlRenderer
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(displayList);
 
-        if (ShouldRecordTextFragments(document) && Selection.TryGet(document) is { Range: { IsCollapsed: false } range })
+        if (GetTextRecordingState(document) is { } state && Selection.TryGet(document) is { Range: { IsCollapsed: false } range })
         {
-            var map = new TextMap(displayList, 0, document);
+            var map = state.GetTextMap(document, displayList);
             return PaintSelection(displayList, map, map.Resolve(range));
         }
 
@@ -497,9 +503,11 @@ public sealed partial class HtmlRenderer
     }
 
     /// <summary>Gets if layouts of the document are to record where their text comes from.</summary>
-    private static bool ShouldRecordTextFragments(IDocument document) =>
+    private static bool ShouldRecordTextFragments(IDocument document) => GetTextRecordingState(document) is not null;
+
+    private static InteractiveHtmlRendererState? GetTextRecordingState(IDocument document) =>
         document.Context is { } browsingContext && browsingContext.TryGetDomHarness(out var harness) &&
-        harness is InteractiveHtmlRendererState state && (state.IsTextSelectionEnabled || state.IsRangeGeometryEnabled);
+        harness is InteractiveHtmlRendererState state && (state.IsTextSelectionEnabled || state.IsRangeGeometryEnabled) ? state : null;
 
     /// <summary>A selection in terms of the text nodes in tree order; its end is exclusive.</summary>
     internal readonly record struct TextSelectionRange((int Node, int Offset) Start, (int Node, int Offset) End);
@@ -846,12 +854,6 @@ public sealed partial class HtmlRenderer
         public (int Start, int End)? GetSelectedCharacters(TextFragment fragment, TextSelectionRange selection)
         {
             var order = GetTextOrder();
-
-            if (GetUserSelect(fragment.Segments[0].Node.ParentElement) == "none")
-            {
-                return null;
-            }
-
             var start = -1;
             var end = -1;
 
@@ -862,17 +864,37 @@ public sealed partial class HtmlRenderer
                     continue;
                 }
 
-                for (var index = segment.Start; index < segment.Start + segment.Length; index++)
+                // from both ends, for not going through all of the text of a long selection
+                var last = segment.Start + segment.Length - 1;
+
+                while (last >= segment.Start && !IsSelected(last, node))
                 {
-                    if (fragment.GetSource(index) is { } source && Compare((node, source.Offset), selection.Start) >= 0 && Compare((node, source.Offset), selection.End) < 0)
+                    last--;
+                }
+
+                if (last < segment.Start)
+                {
+                    continue;
+                }
+
+                end = last + 1;
+
+                if (start < 0)
+                {
+                    start = segment.Start;
+
+                    while (!IsSelected(start, node))
                     {
-                        start = start < 0 ? index : start;
-                        end = index + 1;
+                        start++;
                     }
                 }
             }
 
-            return start < 0 ? null : (start, end);
+            // asked last: it takes the cascade, which a page has too many elements for
+            return start < 0 || GetUserSelect(fragment.Segments[0].Node.ParentElement) == "none" ? null : (start, end);
+
+            bool IsSelected(int index, int node) =>
+                fragment.GetSource(index) is { } source && Compare((node, source.Offset), selection.Start) >= 0 && Compare((node, source.Offset), selection.End) < 0;
         }
 
         private static int Compare((int Node, int Offset) first, (int Node, int Offset) second) =>

@@ -835,6 +835,11 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
         // took, so what comes in is kept once, whatever the caller handed over
         var mutations = records as IReadOnlyCollection<IMutationRecord> ?? records.ToArray();
 
+        if (mutations.Count > 0)
+        {
+            _textMap = null;
+        }
+
         // the document of an iframe has nobody else watching it
         if (Context.Parent is not null && !_isPreparingFrame && mutations.Count > 0)
         {
@@ -884,6 +889,8 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
     // the pointer is (see GetLayoutMetrics), so scrolling the page and moving the pointer keep them
     private void OnPaintInvalidated(bool keepsMetrics = false)
     {
+        _textMap = null;
+
         if (!keepsMetrics)
         {
             _metrics = null;

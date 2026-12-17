@@ -17,6 +17,9 @@ internal sealed partial class InteractiveHtmlRendererState
     // what the last frame shows, for not painting it again
     private (RenderedFrame Base, RenderedFrame Shown, HtmlRenderer.TextSelectionRange? Selection)? _shownSelection;
 
+    // see GetTextMap
+    private (DisplayList List, int Version, HtmlRenderer.TextMap Map)? _textMap;
+
     private sealed record SelectionGesture(int ClickCount, TextCaret AnchorStart, TextCaret AnchorEnd);
 
     private readonly record struct TextCaret(IText Node, int Offset);
@@ -161,7 +164,32 @@ internal sealed partial class InteractiveHtmlRendererState
         return map.GetText(map.Resolve(range));
     }
 
-    internal void OnSelectionChanged() => OnPaintInvalidated(keepsMetrics: true);
+    // a selection changes neither the layout nor the text map
+    internal void OnSelectionChanged() => PaintInvalidated?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>
+    /// Gets the text map of a list a host shows, the same one until the document or the list changes: a drag paints
+    /// the selection on every pointer move, and what the map knows of the styles takes the cascade to find out.
+    /// </summary>
+    internal HtmlRenderer.TextMap GetTextMap(IDocument document, DisplayList displayList)
+    {
+        // only the changes of the active document are watched
+        if (!ReferenceEquals(document, Context.Active))
+        {
+            return new HtmlRenderer.TextMap(displayList, 0, document);
+        }
+
+        WatchMutations(document);
+        KeepMutations(_metricsObserver!.Flush());
+
+        if (_textMap is not var (list, version, map) || !ReferenceEquals(list, displayList) || version != displayList.Version)
+        {
+            map = new HtmlRenderer.TextMap(displayList, 0, document);
+            _textMap = (displayList, displayList.Version, map);
+        }
+
+        return map;
+    }
 
     private bool FireSelectStart(INode node) =>
         node.Dispatch(new Event("selectstart", bubbles: true, cancelable: true));
