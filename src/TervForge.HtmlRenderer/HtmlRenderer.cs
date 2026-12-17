@@ -6866,14 +6866,14 @@ public sealed partial class HtmlRenderer
     {
         var memo = context.TextStyles.GetValue(styleMap, static _ => new TextStyleMemo());
 
-        if (ReferenceEquals(memo.Inherited, inherited) && memo.Resolved is { } resolved)
+        // one read of the pair, so a thread never takes the result of another inherited style
+        if (Volatile.Read(ref memo.Last) is { } last && ReferenceEquals(last.Inherited, inherited))
         {
-            return resolved;
+            return last.Resolved;
         }
 
-        resolved = ResolveTextStyleCore(styleMap, inherited, context);
-        memo.Inherited = inherited;
-        memo.Resolved = resolved;
+        var resolved = ResolveTextStyleCore(styleMap, inherited, context);
+        Volatile.Write(ref memo.Last, new TextStyleMemo.Entry(inherited, resolved));
         return resolved;
     }
 
@@ -6887,8 +6887,9 @@ public sealed partial class HtmlRenderer
     /// <summary>The last text style resolved from one style map (see <see cref="ResolveTextStyle"/>).</summary>
     private sealed class TextStyleMemo
     {
-        public RenderTextStyle? Inherited;
-        public RenderTextStyle? Resolved;
+        public Entry? Last;
+
+        public sealed record Entry(RenderTextStyle Inherited, RenderTextStyle Resolved);
     }
 
     private static RenderTextStyle ResolveTextStyleCore(Dictionary<string, string> styleMap, RenderTextStyle inherited, LayoutContext context)
