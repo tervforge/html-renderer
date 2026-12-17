@@ -897,7 +897,8 @@ public sealed partial class HtmlRenderer
         try
         {
             var displayList = BuildDisplayList(document, viewport, context, renderDevice, measureFullExtent: true);
-            var height = GetIntrinsicContentHeight(document, capture.Snapshot(), context.StyleMapCache);
+            // with the layers, so boxes clipped by overflow do not count, as on the interactive path
+            var height = GetIntrinsicContentHeight(document, AddHitTestLayers(capture.Snapshot(), context), context.StyleMapCache);
             return (displayList, height);
         }
         finally
@@ -942,7 +943,10 @@ public sealed partial class HtmlRenderer
                 ? styleMap.GetValueOrDefault("position")?.Trim()
                 : null;
 
-            if (string.Equals(position, "fixed", StringComparison.OrdinalIgnoreCase) ||
+            // a fixed box and everything in it is in the viewport, not on the page: it does not
+            // make the page longer, however far its content reaches
+            if (elementMetrics.IsViewportAnchored ||
+                string.Equals(position, "fixed", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(position, "sticky", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
