@@ -2,6 +2,8 @@ using System.Runtime.CompilerServices;
 using AngleSharp;
 using AngleSharp.Css;
 using AngleSharp.Dom;
+using AngleSharp.Dom.Events;
+using AngleSharp.Html.Dom;
 using AngleSharp.Html.Parser;
 using AngleSharp.Io;
 using TervForge.HtmlRenderer.Rendering;
@@ -768,10 +770,11 @@ public sealed partial class AvaloniaHtmlRenderer : Control
                         if (Interlocked.Exchange(ref pageParsing, 1) != 0)
                             return;
                         var parsed = ((AngleSharp.Html.Dom.Events.HtmlParseEvent)parsing).Document;
+                        var stylesheetsSettled = TrackStylesheets(parsed);
                         parsed.AddEventListener(EventNames.DomContentLoaded, (_, _) =>
                         {
                             AddBaseStylesheet(parsed);
-                            parsed.WaitForReadyAsync().ContinueWith(ready =>
+                            Task.WhenAll(parsed.WaitForReadyAsync(), stylesheetsSettled()).ContinueWith(ready =>
                             {
                                 if (ready.IsCompletedSuccessfully)
                                     styled.TrySetResult(parsed);
@@ -811,6 +814,51 @@ public sealed partial class AvaloniaHtmlRenderer : Control
             context.Dispose();
             throw;
         }
+    }
+
+    /// <summary>
+    /// Watches the stylesheet links of a document about to be parsed. The function returned gives a task
+    /// that ends once each of them has its sheet or failed: AngleSharp's WaitForReadyAsync only waits for
+    /// the responses, whose bodies are read and parsed later.
+    /// </summary>
+    private static Func<Task> TrackStylesheets(IDocument document)
+    {
+        var gate = new object();
+        var settled = new HashSet<object>();
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        IHtmlLinkElement[]? links = null;
+
+        void Check()
+        {
+            lock (gate)
+                if (links?.All(link => link.Sheet is not null || settled.Contains(link)) == true)
+                    done.TrySetResult();
+        }
+
+        void Settle(object sender, Event e)
+        {
+            lock (gate)
+                if (e.OriginalTarget is { } target)
+                    settled.Add(target);
+            Check();
+        }
+
+        // neither event bubbles, so they are captured
+        document.AddEventListener(EventNames.Load, Settle, true);
+        document.AddEventListener(EventNames.Error, Settle, true);
+
+        return () =>
+        {
+            // a link without an address or of another type loads nothing and fires no event
+            var loading = document.QuerySelectorAll("link[rel~=stylesheet][href]").OfType<IHtmlLinkElement>()
+                .Where(link => link.GetAttribute("href") is { Length: > 0 } &&
+                    (string.IsNullOrEmpty(link.Type) || link.Type.Equals(MimeTypeNames.Css, StringComparison.OrdinalIgnoreCase)))
+                .ToArray();
+            lock (gate)
+                links = loading;
+            Check();
+            return done.Task;
+        };
     }
 
     private void RetireParsedDocument()

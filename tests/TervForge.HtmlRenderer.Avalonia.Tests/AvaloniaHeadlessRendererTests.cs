@@ -86,6 +86,71 @@ public sealed partial class AvaloniaHeadlessRendererTests
         }, timeout.Token);
     }
 
+    [Fact]
+    public async Task LoadHtmlWithProgressiveInitialization_SlowAndFailedStylesheets_PreviewsWithTheSlowOne()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var session = HeadlessUnitTestSession.StartNew(typeof(HeadlessTestApplication));
+        var images = new HeldImageRequester();
+        var sheets = await session.Dispatch<bool[]>(async () =>
+        {
+            var renderer = new AvaloniaHtmlRenderer { ResourceRequester = new SlowStylesheetRequester(images), IsScriptingEnabled = true };
+            var styled = new TaskCompletionSource<bool[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var window = new Window { Width = 400, Height = 300, Content = new ScrollViewer { Content = renderer } };
+            window.Show();
+            try
+            {
+                // the held image keeps the load from ending, so only the early preview can report
+                renderer.LoadHtmlWithProgressiveInitialization("""
+                    <link rel='stylesheet' href='https://cdn.test/slow.css'><link rel='stylesheet' href='https://cdn.test/failed.css'>
+                    <link rel='stylesheet' href=''><link rel='stylesheet' type='text/less' href='https://cdn.test/other.less'>
+                    <div>Text</div><img src='https://cdn.test/held.svg'>
+                    """, "https://example.test/", (_, _, _) => ValueTask.CompletedTask,
+                    (document, _) => styled.TrySetResult([.. document.QuerySelectorAll("link")
+                        .Select(link => ((AngleSharp.Html.Dom.IHtmlLinkElement)link).Sheet is not null)]));
+                return await styled.Task.WaitAsync(timeout.Token);
+            }
+            finally
+            {
+                images.Release();
+                window.Close();
+            }
+        }, timeout.Token);
+
+        Assert.Equal([true, false, false, false], sheets);
+    }
+
+    // slow.css answers at once with a body that takes a while, failed.css gets no response
+    private sealed class SlowStylesheetRequester(IRequester images) : BaseRequester
+    {
+        public override bool SupportsProtocol(string protocol) => protocol == "https";
+
+        protected override Task<IResponse?> PerformRequestAsync(Request request, CancellationToken cancellationToken)
+        {
+            if (request.Address.Path == "held.svg")
+                return images.RequestAsync(request, cancellationToken);
+            if (request.Address.Path != "slow.css")
+                return Task.FromResult<IResponse?>(null);
+            var response = new DefaultResponse
+            {
+                Address = request.Address,
+                StatusCode = System.Net.HttpStatusCode.OK,
+                Content = new SlowStream("div{height:640px}"u8.ToArray()),
+            };
+            response.Headers["Content-Type"] = "text/css";
+            return Task.FromResult<IResponse?>(response);
+        }
+    }
+
+    private sealed class SlowStream(byte[] body) : System.IO.MemoryStream(body)
+    {
+        public override async Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        {
+            await Task.Delay(200, cancellationToken);
+            return Read(buffer, offset, count);
+        }
+    }
+
     private sealed class HeldImageRequester : BaseRequester
     {
         private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
