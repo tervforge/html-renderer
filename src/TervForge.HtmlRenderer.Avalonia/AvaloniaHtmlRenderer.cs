@@ -9,6 +9,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using TervForge.HtmlRenderer.Skia;
 
 namespace TervForge.HtmlRenderer.Avalonia;
@@ -475,9 +476,9 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         var device = new DefaultRenderDevice
         {
             ViewPortWidth = Math.Max(1, (int)Math.Round(Bounds.Width)),
-            // Keep the renderer viewport equal to the visible control. The full-page display-list
-            // path below lays out content beyond it without confusing the viewport with page size.
-            ViewPortHeight = Math.Max(1, (int)Math.Round(Bounds.Height)),
+            // The viewport is what shows of the page, not the control: the control is as tall as
+            // the page it laid out, so its height would make 100vh the whole page again.
+            ViewPortHeight = ResolveViewportHeight(),
             FontSize = 16,
             IsScripting = IsScriptingEnabled,
         };
@@ -494,6 +495,26 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         }
 
         ApplyPageLayout(document, BuildPageLayout(document, device));
+    }
+
+    /// <summary>
+    /// Gets the height of the viewport the page is shown in: the scroll viewer's around it, or
+    /// else the window's. The control's own height is the laid out page's, and a viewport that
+    /// tall makes vh units, percentages of the root and window.innerHeight grow the page with
+    /// every new layout.
+    /// </summary>
+    private int ResolveViewportHeight()
+    {
+        double height = 0;
+        if (this.FindAncestorOfType<ScrollViewer>() is { } viewer)
+            height = viewer.Viewport.Height > 0 ? viewer.Viewport.Height : viewer.Bounds.Height;
+        else if (TopLevel.GetTopLevel(this) is { } top)
+            height = top.ClientSize.Height;
+
+        if (height <= 0)
+            height = Bounds.Height;
+
+        return Math.Max(1, (int)Math.Round(height));
     }
 
     private static PageLayout BuildPageLayout(IDocument document, DefaultRenderDevice device)
@@ -622,7 +643,7 @@ public sealed partial class AvaloniaHtmlRenderer : Control
                 device = new DefaultRenderDevice
                 {
                     ViewPortWidth = width,
-                    ViewPortHeight = Math.Max(1, (int)Math.Round(Bounds.Height)),
+                    ViewPortHeight = ResolveViewportHeight(),
                     FontSize = device.FontSize,
                     IsScripting = device.IsScripting,
                 };
