@@ -189,6 +189,8 @@ public sealed partial class AvaloniaHtmlRenderer
     protected override void OnLostFocus(FocusChangedEventArgs e)
     {
         base.OnLostFocus(e);
+        // Keys released while another control has focus never report their keyup here.
+        _keysDown.Clear();
         _spacePressedInput = null;
         BlurTextInput();
     }
@@ -206,6 +208,8 @@ public sealed partial class AvaloniaHtmlRenderer
     protected override async void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
+        // A keydown for a key that is still held down is the system's key repeat.
+        _keyRepeat = e.PhysicalKey != PhysicalKey.None && !_keysDown.Add(e.PhysicalKey);
         if (e.Handled)
             return;
         if (e.Key == Key.Space && GetFocusedCheckableInput() is { } checkable)
@@ -272,6 +276,7 @@ public sealed partial class AvaloniaHtmlRenderer
     protected override void OnKeyUp(KeyEventArgs e)
     {
         base.OnKeyUp(e);
+        _keysDown.Remove(e.PhysicalKey);
         if (e.Key == Key.Space)
         {
             var pressed = _spacePressedInput;

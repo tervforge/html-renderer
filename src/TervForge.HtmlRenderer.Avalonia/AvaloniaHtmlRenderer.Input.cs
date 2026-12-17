@@ -217,7 +217,11 @@ public sealed partial class AvaloniaHtmlRenderer
         return true;
     }
 
-    private static HtmlKeyboardEvent ReadKeyboard(KeyEventArgs e)
+    // Physical keys held down, so a second keydown for the same key reports a repeat.
+    private readonly HashSet<PhysicalKey> _keysDown = [];
+    private bool _keyRepeat;
+
+    private HtmlKeyboardEvent ReadKeyboard(KeyEventArgs e)
     {
         var (key, code) = e.Key switch
         {
@@ -230,8 +234,27 @@ public sealed partial class AvaloniaHtmlRenderer
         };
         return new HtmlKeyboardEvent(key, code, e.KeyModifiers.HasFlag(KeyModifiers.Alt),
             e.KeyModifiers.HasFlag(KeyModifiers.Control), e.KeyModifiers.HasFlag(KeyModifiers.Shift),
-            e.KeyModifiers.HasFlag(KeyModifiers.Meta));
+            e.KeyModifiers.HasFlag(KeyModifiers.Meta), ReadKeyCode(e.PhysicalKey), ReadKeyLocation(e.PhysicalKey),
+            e.RoutedEvent == KeyDownEvent && _keyRepeat);
     }
+
+    /// <summary>The UI Events code value of a physical key. Avalonia names most keys the same way,
+    /// apart from letters (A for KeyA) and the numeric keypad (NumPad1 for Numpad1).</summary>
+    internal static string ReadKeyCode(PhysicalKey key) => key switch
+    {
+        PhysicalKey.None => string.Empty,
+        >= PhysicalKey.A and <= PhysicalKey.Z => "Key" + key,
+        _ when key.ToString() is var name && name.StartsWith("NumPad", StringComparison.Ordinal) => "Numpad" + name[6..],
+        _ => key.ToString(),
+    };
+
+    internal static int ReadKeyLocation(PhysicalKey key) => key switch
+    {
+        PhysicalKey.ShiftLeft or PhysicalKey.ControlLeft or PhysicalKey.AltLeft or PhysicalKey.MetaLeft => 1,
+        PhysicalKey.ShiftRight or PhysicalKey.ControlRight or PhysicalKey.AltRight or PhysicalKey.MetaRight => 2,
+        _ when key.ToString().StartsWith("NumPad", StringComparison.Ordinal) => 3,
+        _ => 0,
+    };
 
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
