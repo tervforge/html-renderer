@@ -330,9 +330,64 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         }
     }
 
+    private bool _restoringHistoryDocument;
+
+    /// <summary>Transfers ownership of the loaded DOM to its history entry.</summary>
+    public IDocument? TakeHistoryDocument()
+    {
+        if (_parseCancellation is not null || Document is not null || _parsedDocument is not { } document)
+            return null;
+
+        _interaction?.EndTextSelection();
+        _interaction = null;
+        _hitTestMap = null;
+        _textInput = null;
+        _spacePressedInput = null;
+        _parsedDocument = null;
+        _documentInitialization = null;
+        return document;
+    }
+
+    /// <summary>Takes ownership of a loaded history document and lays it out at the current viewport.</summary>
+    public void RestoreHistoryDocument(IDocument document, string html, string baseUri)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        CancelParse();
+        RetireParsedDocument();
+        _interaction = null;
+        _hitTestMap = null;
+        _textInput = null;
+        _spacePressedInput = null;
+        _loadStopped = false;
+        _documentInitialization = null;
+        _restoringHistoryDocument = true;
+        try
+        {
+            BaseUri = baseUri;
+            SetCurrentValue(HtmlProperty, html);
+        }
+        finally
+        {
+            _restoringHistoryDocument = false;
+        }
+        _parsedDocument = document;
+        try
+        {
+            RenderHtml(html);
+        }
+        catch
+        {
+            _parsedDocument = null;
+            throw;
+        }
+    }
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
+
+        if (_restoringHistoryDocument && change.Property == HtmlProperty)
+            return;
 
         if (change.Property == HtmlProperty && _documentInitialization is { } initialization && initialization.Html != Html)
             _documentInitialization = null;
