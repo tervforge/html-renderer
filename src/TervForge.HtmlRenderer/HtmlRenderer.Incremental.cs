@@ -1381,10 +1381,23 @@ public sealed partial class HtmlRenderer
             }
 
             var roots = new List<IElement>();
+            // the elements whose class or inline style changed: styled anew, they may only paint differently
+            Dictionary<IElement, bool>? restyledByAttributes = null;
 
             foreach (var record in records)
             {
-                if (GetChangedSubtree(record) is not { } changed || !AddRoot(changed))
+                if (GetChangedSubtree(record) is not { } changed)
+                {
+                    return false;
+                }
+
+                if (record.Type == "attributes" && record.AttributeName is "class" or "style")
+                {
+                    // a class may be the one of a descendant's selector, an inline style is the element's own
+                    restyledByAttributes ??= new Dictionary<IElement, bool>(ReferenceEqualityComparer.Instance);
+                    restyledByAttributes[changed] = restyledByAttributes.GetValueOrDefault(changed) || record.AttributeName == "class";
+                }
+                else if (!AddRoot(changed))
                 {
                     return false;
                 }
@@ -1429,6 +1442,15 @@ public sealed partial class HtmlRenderer
                     }
                 }
 
+                // unlike a state, a class or an inline style may give a box to what had none (or take it)
+                foreach (var (element, reachesDescendants) in restyledByAttributes ?? new Dictionary<IElement, bool>())
+                {
+                    if (element.Owner == _document && _document.Contains(element) && !TryRepaint(window, element, reachesDescendants) && !AddRoot(element))
+                    {
+                        return false;
+                    }
+                }
+
                 return true;
             }
 
@@ -1461,6 +1483,15 @@ public sealed partial class HtmlRenderer
                     if (laidOut.Any(other => other.Contains(root)))
                     {
                         continue;
+                    }
+
+                    // a root holding most of the document is laid out faster with the rest of it, whose
+                    // full layout reuses the styles of the elements that did not change
+                    var size = root.DescendantsAndSelf<IElement>().Count();
+
+                    if (size > MinElementsLaidOutAnyway && size * 2 > _document.DocumentElement.DescendantsAndSelf<IElement>().Count())
+                    {
+                        return false;
                     }
 
                     var current = root;
