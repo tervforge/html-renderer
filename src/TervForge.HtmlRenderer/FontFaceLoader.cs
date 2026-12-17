@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 using AngleSharp.Css.Dom;
@@ -43,7 +44,7 @@ internal static class FontFaceLoader
                 ? document.BaseUrl : new Url(document.BaseUrl, sheet.Href);
             foreach (var rule in sheet.Rules.OfType<ICssFontFaceRule>())
             {
-                if (TryCreateFace(document, baseUrl, rule, deferNetwork, out var face))
+                if (GetFace(document, baseUrl, rule, deferNetwork) is { } face)
                 {
                     faces.Add(face);
                 }
@@ -97,6 +98,52 @@ internal static class FontFaceLoader
 
     internal static bool TryDecodeProgrammaticData(byte[] bytes, out byte[] data) =>
         WebFontDecoder.TryDecode(bytes, out data);
+
+    /// <summary>
+    /// The face of a rule as created the last time it was asked for, while the rule's
+    /// declarations, the document and the base URL are the same: reading the descriptors of a rule
+    /// serializes them, which for a font inlined as a data URI copies all of its text again on
+    /// every layout.
+    /// </summary>
+    private static FontFace? GetFace(IDocument document, Url? baseUrl, ICssFontFaceRule rule, bool deferNetwork)
+    {
+        var declarations = GetDeclarations(rule);
+        var faces = s_facesByRule.GetValue(rule, static _ => new CachedFace?[2]);
+        var slot = deferNetwork ? 1 : 0;
+
+        if (Volatile.Read(ref faces[slot]) is { } cached && ReferenceEquals(cached.Document, document) &&
+            cached.BaseUrl == baseUrl?.Href && cached.Declarations.AsSpan().SequenceEqual(declarations, ReferenceEqualityComparer.Instance))
+        {
+            return cached.Face;
+        }
+
+        var face = TryCreateFace(document, baseUrl!, rule, deferNetwork, out var created) ? created : null;
+        Volatile.Write(ref faces[slot], new CachedFace(document, baseUrl?.Href, declarations, face));
+        return face;
+    }
+
+    /// <summary>
+    /// The declarations of a rule and their values, which a change through the CSSOM replaces (a
+    /// descriptor set anew, the rule's text set anew), so a rule whose objects are all the same
+    /// still says what it said.
+    /// </summary>
+    private static object[] GetDeclarations(ICssFontFaceRule rule)
+    {
+        var declarations = new List<object>();
+
+        foreach (var property in rule)
+        {
+            declarations.Add(property);
+            declarations.Add((object?)property.RawValue ?? property.Value);
+        }
+
+        return declarations.ToArray();
+    }
+
+    private sealed record CachedFace(IDocument Document, string? BaseUrl, object[] Declarations, FontFace? Face);
+
+    // the faces created from a rule, without and with deferring network fonts
+    private static readonly ConditionalWeakTable<ICssFontFaceRule, CachedFace?[]> s_facesByRule = new();
 
     private static bool TryCreateFace(IDocument document, Url baseUrl, ICssFontFaceRule rule, bool deferNetwork, out FontFace face)
     {
