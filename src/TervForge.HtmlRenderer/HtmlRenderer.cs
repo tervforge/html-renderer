@@ -7818,6 +7818,7 @@ public sealed partial class HtmlRenderer
     {
         // a few lengths per element, kept for every element of the page: an array is a third of a dictionary
         private (string Name, CssLengthValue Value)[]? _rawLengths;
+        private int _rawLengthCount;
 
         // Gets if a CSS animation replaced this map's `transform` entry with its interpolated
         // value: the element opens its transform scope for every such frame, even while the
@@ -7846,9 +7847,18 @@ public sealed partial class HtmlRenderer
                 return;
             }
 
-            var count = _rawLengths?.Length ?? 0;
-            Array.Resize(ref _rawLengths, count + 1);
-            _rawLengths[count] = (propertyName, value);
+            // Grows by doubling: a map collects a few dozen lengths one by one, and growing by one
+            // slot each time copied the whole array on every add.
+            if (_rawLengths is null)
+            {
+                _rawLengths = new (string, CssLengthValue)[8];
+            }
+            else if (_rawLengthCount == _rawLengths.Length)
+            {
+                Array.Resize(ref _rawLengths, _rawLengths.Length * 2);
+            }
+
+            _rawLengths[_rawLengthCount++] = (propertyName, value);
         }
 
         public bool TryGetRawLength(string propertyName, out CssLengthValue value)
@@ -7867,7 +7877,7 @@ public sealed partial class HtmlRenderer
         {
             if (_rawLengths is { } lengths)
             {
-                for (var i = 0; i < lengths.Length; i++)
+                for (var i = 0; i < _rawLengthCount; i++)
                 {
                     if (ReferenceEquals(lengths[i].Name, propertyName) || string.Equals(lengths[i].Name, propertyName, StringComparison.OrdinalIgnoreCase))
                     {
@@ -7893,7 +7903,9 @@ public sealed partial class HtmlRenderer
         {
             if (IndexOfRawLength(propertyName) is var index and >= 0)
             {
-                _rawLengths = _rawLengths!.Length == 1 ? null : [.. _rawLengths[..index], .. _rawLengths[(index + 1)..]];
+                _rawLengthCount--;
+                Array.Copy(_rawLengths!, index + 1, _rawLengths!, index, _rawLengthCount - index);
+                _rawLengths![_rawLengthCount] = default;
             }
         }
 
@@ -7907,7 +7919,8 @@ public sealed partial class HtmlRenderer
                 copy[name] = value;
             }
 
-            copy._rawLengths = ((string, CssLengthValue)[]?)_rawLengths?.Clone();
+            copy._rawLengths = _rawLengthCount == 0 ? null : _rawLengths![.._rawLengthCount];
+            copy._rawLengthCount = _rawLengthCount;
 
             return copy;
         }
