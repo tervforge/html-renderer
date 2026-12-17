@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 
 using AngleSharp.Css.Dom;
+using AngleSharp.Css.Values;
 using AngleSharp.Dom;
 using AngleSharp.Io;
 using TervForge.HtmlRenderer.Rendering;
@@ -151,7 +152,9 @@ internal static class FontFaceLoader
 
         var family = Unquote(rule.Family);
 
-        if (string.IsNullOrWhiteSpace(family) || string.IsNullOrWhiteSpace(rule.Source))
+        // The sources and font-display are read from the parsed values: the text of the rule and
+        // of its src descriptor holds every inlined font again, escaped character by character.
+        if (string.IsNullOrWhiteSpace(family) || ReadSources(rule, out var display) is not { Count: > 0 } parsed)
         {
             return false;
         }
@@ -162,29 +165,30 @@ internal static class FontFaceLoader
 
         // The declaration order is preserved. Whether a local() source exists is a property of the
         // machine, so that decision belongs to the backend rather than to this loader.
-        foreach (var source in SplitSources(rule.Source))
+        foreach (var (localFamily, url, format) in parsed)
         {
-            if (TryParseLocal(source, out var localFamily))
+            if (localFamily is not null)
             {
                 sources.Add(FontFaceSource.FromLocal(localFamily));
+                continue;
             }
-            else if (TryParseUrl(source, out var url, out var format))
-            {
-                if (format is not null && UnsupportedFormats.Contains(format))
-                {
-                    continue;
-                }
 
-                var target = new Url(baseUrl, url);
-                if (target.Scheme == "data" || !deferNetwork)
-                {
-                    if (TryLoadFontData(document, target.Href, out var data))
-                        sources.Add(FontFaceSource.FromData(data));
-                }
-                else if (document.Context.GetService<IDocumentLoader>() is not null)
-                {
-                    sources.Add(new FontFaceSource(null, null) { DeferredData = GetFontData(document, target.Href) });
-                }
+            if (format is not null && UnsupportedFormats.Contains(format))
+            {
+                continue;
+            }
+
+            // A data URI is its own address: parsing it as a URL would copy the whole font again.
+            var isData = IsDataUri(url!);
+            var href = isData ? url! : new Url(baseUrl, url!).Href;
+            if (isData || !deferNetwork)
+            {
+                if (TryLoadFontData(document, href, out var data))
+                    sources.Add(FontFaceSource.FromData(data));
+            }
+            else if (document.Context.GetService<IDocumentLoader>() is not null)
+            {
+                sources.Add(new FontFaceSource(null, null) { DeferredData = GetFontData(document, href) });
             }
         }
 
@@ -193,27 +197,107 @@ internal static class FontFaceLoader
             return false;
         }
 
-        face = new FontFace(family, weight, isItalic, sources, rule.Weight, rule.Style, rule.Stretch, rule.Range, ParseFontDisplay(rule.CssText));
+        face = new FontFace(family, weight, isItalic, sources, rule.Weight, rule.Style, rule.Stretch, rule.Range, display);
         return true;
     }
 
-    private static string ParseFontDisplay(string cssText)
+    /// <summary>
+    /// The sources of a rule in order, each a local family or a URL with its format, and the rule's
+    /// font-display. A src value of a shape not known here is read from its text instead.
+    /// </summary>
+    private static List<(string? Local, string? Url, string? Format)>? ReadSources(ICssFontFaceRule rule, out string display)
     {
-        foreach (var declaration in cssText.Split(';'))
+        display = "auto";
+        ICssProperty? src = null;
+
+        foreach (var property in rule)
         {
-            var colon = declaration.IndexOf(':');
-
-            if (colon < 0 || !string.Equals(declaration[..colon].Trim().TrimStart('{').Trim(), "font-display", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(property.Name, "src", StringComparison.OrdinalIgnoreCase))
             {
-                continue;
+                src = property;
             }
-
-            var value = declaration[(colon + 1)..].Split('}')[0].Trim();
-            return value.Length > 0 ? value : "auto";
+            else if (string.Equals(property.Name, "font-display", StringComparison.OrdinalIgnoreCase) &&
+                property.Value?.Trim() is { Length: > 0 } value)
+            {
+                display = value;
+            }
         }
 
-        return "auto";
+        if (src is null)
+        {
+            return null;
+        }
+
+        var sources = new List<(string?, string?, string?)>();
+        if (src.RawValue is ICssMultipleValue list && list.All(item => TryReadSource(item, sources)))
+        {
+            return sources;
+        }
+
+        sources.Clear();
+        var text = src.Value;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+
+        foreach (var source in SplitSources(text))
+        {
+            if (TryParseLocal(source, out var localFamily))
+                sources.Add((localFamily, null, null));
+            else if (TryParseUrl(source, out var url, out var format))
+                sources.Add((null, url, format));
+        }
+
+        return sources;
     }
+
+    /// <summary>
+    /// Adds one source of a parsed src value: a url() with an optional format(), or a local().
+    /// False for a part not known here, so the whole value is read from its text.
+    /// </summary>
+    private static bool TryReadSource(ICssValue item, List<(string?, string?, string?)> sources)
+    {
+        string? local = null, url = null, format = null;
+
+        foreach (var part in item is ICssMultipleValue tuple ? tuple : (IEnumerable<ICssValue>)[item])
+        {
+            switch (part)
+            {
+                case null:
+                    break;
+                case CssUrlValue value when url is null && local is null:
+                    url = value.Path;
+                    break;
+                case ICssFunctionValue function when local is null && url is null &&
+                    function.Name.Equals("local", StringComparison.OrdinalIgnoreCase):
+                    if (!TryParseLocal(function.CssText, out var named))
+                        return false;
+                    local = named;
+                    break;
+                case ICssFunctionValue function when url is not null && format is null &&
+                    function.Name.Equals("format", StringComparison.OrdinalIgnoreCase):
+                    format = function.Arguments is [CssStringValue name]
+                        ? name.Value
+                        : ExtractFunctionArgument(function.CssText, "format") is { } argument ? Unquote(argument) : null;
+                    break;
+                default:
+                    return false;
+            }
+        }
+
+        if (local is not null)
+            sources.Add((local, null, null));
+        else if (!string.IsNullOrEmpty(url))
+            sources.Add((null, url, format));
+        else
+            return false;
+
+        return true;
+    }
+
+    private static bool IsDataUri(string url) =>
+        url.AsSpan().TrimStart().StartsWith("data:", StringComparison.OrdinalIgnoreCase);
 
     private static bool TryLoadFontData(IDocument document, string url, out byte[] data)
     {
@@ -425,12 +509,24 @@ internal static class FontFaceLoader
         var limit = base64 ? (WebFontDecoder.MaxSfntBytes + 2) / 3 * 4 : WebFontDecoder.MaxSfntBytes * 3;
         if (payload.Length > limit) return false;
 
+        if (base64)
+        {
+            // Decoded from the URI itself, not from a copy of its payload. A payload without
+            // whitespace gets an array of its exact size; any other is decoded and then trimmed.
+            payload = payload.Trim();
+            var padding = payload.EndsWith("==") ? 2 : payload.EndsWith("=") ? 1 : 0;
+            var exact = payload.Length % 4 == 0 && payload.IndexOfAny(" \t\r\n\f") < 0;
+            var bytes = new byte[exact ? payload.Length / 4 * 3 - padding : payload.Length / 4 * 3 + 3];
+            if (bytes.Length == 0 || !Convert.TryFromBase64Chars(payload, bytes, out var written) || written == 0)
+                return false;
+
+            data = written == bytes.Length ? bytes : bytes.AsSpan(0, written).ToArray();
+            return true;
+        }
+
         try
         {
-            data = base64
-                ? Convert.FromBase64String(payload.ToString())
-                : Encoding.ASCII.GetBytes(Uri.UnescapeDataString(payload.ToString()));
-
+            data = Encoding.ASCII.GetBytes(Uri.UnescapeDataString(payload.ToString()));
             return data.Length > 0;
         }
         catch (FormatException)
