@@ -8036,11 +8036,22 @@ public sealed partial class HtmlRenderer
     /// <see cref="CssLengthValue"/> - when the property's raw value actually is one - into the
     /// map's fast-path side channel.
     /// </summary>
-    private static void AddLengthProperty(StyleMap map, ICssStyleDeclaration style, string propertyName, ICssStyleDeclaration? explicitDeclarations = null)
+    private static void AddLengthProperty(StyleMap map, ICssStyleDeclaration style, string propertyName, ICssStyleDeclaration? explicitDeclarations = null, LayoutContext? context = null)
     {
         // The explicit declaration is only needed for percentages (which `.Compute()` resolves
         // against the viewport); any other unit (`em`, `rem`, `vw`, ...) needs the computed value.
         var explicitProperty = explicitDeclarations?.GetProperty(propertyName);
+
+        // `.Compute()` takes `ch` and `ex` as half an em; they are the advance of "0" and the
+        // x-height of the element's own font.
+        if (context is { } fontContext &&
+            explicitProperty?.RawValue is CssLengthValue { Type: CssLengthValue.Unit.Ch or CssLengthValue.Unit.Ex } fontRelative)
+        {
+            var pixels = ResolveFontRelativeLength(fontRelative, style, explicitDeclarations!, fontContext);
+            map.SetRawLength(propertyName, new CssLengthValue(pixels, CssLengthValue.Unit.Px));
+            map[propertyName] = pixels.ToString(System.Globalization.CultureInfo.InvariantCulture) + "px";
+            return;
+        }
 
         if (explicitProperty?.RawValue?.CssText is not { } explicitText || !explicitText.Contains('%') || !UsesExplicitValue(explicitText))
         {
@@ -8060,6 +8071,36 @@ public sealed partial class HtmlRenderer
         AddIfPresent(map, propertyName, string.IsNullOrWhiteSpace(rawValue)
             ? string.IsNullOrWhiteSpace(explicitValue) ? property?.Value : explicitValue
             : rawValue);
+    }
+
+    private static double ResolveFontRelativeLength(CssLengthValue length, ICssStyleDeclaration style, ICssStyleDeclaration explicitDeclarations, LayoutContext context)
+    {
+        var family = style.GetPropertyValue("font-family");
+        family = string.IsNullOrWhiteSpace(family) ? context.FontFamily : family;
+        var fontSize = TryParsePixels(style.GetPropertyValue("font-size"), out var computedSize) ? computedSize : context.FontSize;
+
+        // The monospace rule of ResolveTextStyleCore, judged by the element's own declaration.
+        var specifiedSize = explicitDeclarations.GetPropertyValue("font-size")?.Trim() ?? string.Empty;
+        if (IsSoleMonospaceFamily(family) &&
+            (specifiedSize.Length == 0 || specifiedSize.EndsWith("em", StringComparison.OrdinalIgnoreCase) && !specifiedSize.EndsWith("rem", StringComparison.OrdinalIgnoreCase) ||
+             specifiedSize.EndsWith('%') || char.IsLetter(specifiedSize[0]) && !specifiedSize.Contains('(')))
+        {
+            fontSize *= MonospaceFontSizeRatio;
+        }
+
+        var font = new RenderFont(family, fontSize, 400f, false, 0f, context.Fonts);
+        var unit = length.Type == CssLengthValue.Unit.Ch
+            ? context.TextMeasurer.MeasureWidth("0", font)
+            : context.TextMeasurer.MeasureXHeight(font);
+
+        return length.Value * unit;
+
+        static bool TryParsePixels(string? value, out float pixels)
+        {
+            pixels = 0f;
+            return value is { Length: > 2 } && value.EndsWith("px", StringComparison.Ordinal) &&
+                float.TryParse(value.AsSpan(0, value.Length - 2), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out pixels);
+        }
     }
 
     private static Dictionary<string, string> CreateStyleMap(ICssStyleDeclaration style, IElement? element = null, LayoutContext? context = null)
@@ -8109,12 +8150,12 @@ public sealed partial class HtmlRenderer
         AddIfPresent(map, "cursor", style.GetPropertyValue("cursor"));
         AddIfPresent(map, "writing-mode", style.GetPropertyValue("writing-mode"));
         AddIfPresent(map, "text-orientation", style.GetPropertyValue("text-orientation"));
-        AddLengthProperty(map, style, "width", explicitDeclarations);
-        AddLengthProperty(map, style, "height", explicitDeclarations);
-        AddLengthProperty(map, style, "min-width", explicitDeclarations);
-        AddLengthProperty(map, style, "max-width", explicitDeclarations);
-        AddLengthProperty(map, style, "min-height", explicitDeclarations);
-        AddLengthProperty(map, style, "max-height", explicitDeclarations);
+        AddLengthProperty(map, style, "width", explicitDeclarations, context);
+        AddLengthProperty(map, style, "height", explicitDeclarations, context);
+        AddLengthProperty(map, style, "min-width", explicitDeclarations, context);
+        AddLengthProperty(map, style, "max-width", explicitDeclarations, context);
+        AddLengthProperty(map, style, "min-height", explicitDeclarations, context);
+        AddLengthProperty(map, style, "max-height", explicitDeclarations, context);
         AddIfPresent(map, "box-sizing", style.GetBoxSizing());
         AddIfPresent(map, "object-fit", style.GetPropertyValue("object-fit"));
         AddIfPresent(map, "object-position", style.GetPropertyValue("object-position"));

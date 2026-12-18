@@ -205,6 +205,27 @@ public sealed class ChromeParityLayoutTests
         Assert.Equal("serif", command.FontFamily);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("font-family:monospace")]
+    [InlineData("font-family:monospace; font-size:20px")]
+    public async Task ChUnit_IsTheAdvanceOfZero(string fontStyle)
+    {
+        var document = await ParseAsync($"""
+            <html><body style="margin:0">
+              <div style="{fontStyle}">
+                <div id="box" style="width:10ch; height:5px"></div>
+                <span id="zeros" style="display:inline-block">0000000000</span>
+              </div>
+            </body></html>
+            """);
+
+        var box = document.GetElementById("box")!.GetBoundingClientRect();
+        var zeros = document.GetElementById("zeros")!.GetBoundingClientRect();
+
+        Assert.Equal(zeros.Width, box.Width, 2);
+    }
+
     private static async Task<DrawTextCommand> LayoutTextAsync(string bodyHtml, string text)
     {
         var document = await ParseAsync($"<html><body>{bodyHtml}</body></html>");
