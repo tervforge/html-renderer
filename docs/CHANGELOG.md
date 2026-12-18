@@ -1,3 +1,15 @@
+# 0.11.8-preview.1
+
+- Reuse styles of unaffected elements and repaint paint-only updates without running layout.
+- Relayout a changed flex line or move following blocks when a local height change permits it.
+- Give pending input priority over queued page refreshes and reuse text geometry while dragging a selection.
+- Measure page height and viewport-dependent CSS against the scroll viewer, including pages with fixed or clipped content.
+- Improve layout for floats, nested grids, reversed flex lines, and font-relative `ch` and `ex` lengths.
+- Expand Canvas 2D drawing, pixel access, text metrics, gradients, patterns and compositing.
+- Support transferring a live parsed document to and from session history in the Avalonia control.
+- Update AngleSharp.Css to 1.5.0 to handle omitted values in layered CSS backgrounds.
+- Reuse loaded font faces across layouts and resolve `@font-face` sources from parsed values.
+
 # 0.11.7
 
 Released on Friday, December 4 2026.
