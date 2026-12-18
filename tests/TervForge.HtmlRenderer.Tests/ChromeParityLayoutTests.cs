@@ -1,6 +1,7 @@
 using AngleSharp;
 using AngleSharp.Css;
 using AngleSharp.Dom;
+using TervForge.HtmlRenderer.Rendering;
 
 namespace TervForge.HtmlRenderer.Tests;
 
@@ -158,6 +159,60 @@ public sealed class ChromeParityLayoutTests
 
         Assert.Equal(80d, document.GetElementById("a")!.GetBoundingClientRect().Top, 3);
         Assert.Equal(50d, document.GetElementById("b")!.GetBoundingClientRect().Top, 3);
+    }
+
+    [Theory]
+    [InlineData("width:150px", 50d, 0d)]
+    [InlineData("width:80px", 0d, 200d)]
+    [InlineData("", 0d, 200d)]
+    public async Task NewFormattingContext_BesideAFloat_DropsBelowItWhenItDoesNotFit(string style, double top, double left)
+    {
+        var document = await ParseAsync($"""
+            <html><body style="margin:0">
+              <div style="width:300px">
+                <div style="float:left; width:200px; height:50px"></div>
+                <div id="bfc" style="overflow:hidden; height:20px; {style}"></div>
+              </div>
+            </body></html>
+            """);
+
+        var bfc = document.GetElementById("bfc")!.GetBoundingClientRect();
+
+        Assert.Equal(top, bfc.Top, 3);
+        Assert.Equal(left, bfc.Left, 3);
+    }
+
+    [Theory]
+    [InlineData("<code>c1</code>", "c1", 13f)]
+    [InlineData("<p style='font-size:20px'><code>c2</code></p>", "c2", 20f)]
+    [InlineData("<code style='font-size:0.9em'>c3</code>", "c3", 11.7f)]
+    [InlineData("<div style='font-size:1.25em'><code>c6</code></div>", "c6", 16.25f)]
+    [InlineData("<code style='font-size:16px'>c7</code>", "c7", 16f)]
+    [InlineData("<code><span style='font-family:sans-serif'>c8</span></code>", "c8", 16f)]
+    [InlineData("<code style='font-size:larger'>c9</code>", "c9", 15.6f)]
+    public async Task Monospace_WithKeywordDerivedSize_UsesThirteenSixteenths(string bodyHtml, string text, float fontSize)
+    {
+        var command = await LayoutTextAsync(bodyHtml, text);
+
+        Assert.Equal(fontSize, command.FontSize, tolerance: 0.01f);
+    }
+
+    [Fact]
+    public async Task DefaultFontFamily_IsSerif()
+    {
+        var command = await LayoutTextAsync("<p>plain</p>", "plain");
+
+        Assert.Equal("serif", command.FontFamily);
+    }
+
+    private static async Task<DrawTextCommand> LayoutTextAsync(string bodyHtml, string text)
+    {
+        var document = await ParseAsync($"<html><body>{bodyHtml}</body></html>");
+
+        return new HtmlRenderer()
+            .BuildDisplayList(document, new DefaultRenderDevice { ViewPortWidth = 400, ViewPortHeight = 400, FontSize = 16f })
+            .Commands.OfType<DrawTextCommand>()
+            .Single(command => command.Text == text);
     }
 
     private static async Task<IDocument> ParseAsync(string html)

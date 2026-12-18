@@ -325,7 +325,7 @@ public sealed class TextShapingTests
     private static async Task<List<DrawTextCommand>> LayoutTextsAsync(string bodyHtml)
     {
         var context = BrowsingContext.New(Configuration.Default.WithCss());
-        var document = await context.OpenAsync(request => request.Content($"<html><body style='margin:0'>{bodyHtml}</body></html>"));
+        var document = await context.OpenAsync(request => request.Content($"<html><body style='margin:0; font-family:sans-serif'>{bodyHtml}</body></html>"));
 
         return new HtmlRenderer()
             .BuildDisplayList(document, new DefaultRenderDevice { ViewPortWidth = 400, ViewPortHeight = 200, FontSize = 16f })
@@ -336,7 +336,7 @@ public sealed class TextShapingTests
     private static async Task<DrawTextCommand> LayoutSingleTextAsync(string bodyHtml)
     {
         var context = BrowsingContext.New(Configuration.Default.WithCss());
-        var document = await context.OpenAsync(request => request.Content($"<html><body style='margin:0'>{bodyHtml}</body></html>"));
+        var document = await context.OpenAsync(request => request.Content($"<html><body style='margin:0; font-family:sans-serif'>{bodyHtml}</body></html>"));
 
         return new HtmlRenderer()
             .BuildDisplayList(document, new DefaultRenderDevice { ViewPortWidth = 400, ViewPortHeight = 200, FontSize = 16f })

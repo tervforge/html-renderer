@@ -514,7 +514,8 @@ public sealed partial class HtmlRenderer
         var width = Math.Max(1, (int)Math.Round(Convert.ToDouble(renderDevice.ViewPortWidth)));
         var height = Math.Max(1, (int)Math.Round(Convert.ToDouble(renderDevice.ViewPortHeight)));
         var defaultFontSize = Math.Max(1f, (float)renderDevice.FontSize);
-        var defaultFontFamily = "sans-serif";
+        // browsers' default family for a page that names none
+        var defaultFontFamily = "serif";
         // not a number: `normal`, which the first element's text style resolves for its font
         var defaultLineHeight = float.NaN;
         var defaultTextColor = RenderColor.Black;
@@ -1581,14 +1582,34 @@ public sealed partial class HtmlRenderer
                 : float.IsNaN(positionedContainingWidth) ? containingWidth : positionedContainingWidth;
         }
 
-        if (establishesContext && !isFloat && !isOutOfFlow && !isAtomicInline && !isFlexItem)
+        var box = ResolveBoxStyle(styleMap, element);
+
+        if (establishesContext && !isFloat && !isOutOfFlow && !isAtomicInline && !isFlexItem && !floats.IsEmpty)
         {
-            var (bandLeft, bandRight) = floats.GetBand(cursorY, currentTextStyle.FontSize * currentTextStyle.LineHeightMultiplier, containingX, containingX + containingWidth);
+            // beside the floats where its border box starts, after the margins collapse
+            var ownMarginTop = ParseLength(styleMap, "margin-top", containingWidth, box.Margin.Top, allowAuto: false);
+            var bandHeight = currentTextStyle.FontSize * currentTextStyle.LineHeightMultiplier;
+            var bandTop = cursorY + (suppressNextBlockTopMargin ? 0f : CollapseMargins(previousBlockMarginBottom, ownMarginTop));
+            var (bandLeft, bandRight) = floats.GetBand(bandTop, bandHeight, containingX, containingX + containingWidth);
+            var requiredWidth = ResolveRequiredWidthBesideFloats(styleMap, box, containingWidth);
+
+            // a box that does not fit beside them moves down past them until it does (CSS 2.1 §9.5)
+            if (bandRight - bandLeft < requiredWidth - 0.01f)
+            {
+                var top = bandTop;
+
+                while (bandRight - bandLeft < requiredWidth - 0.01f && floats.NextBottomBelow(top) is var nextBottom && !float.IsNaN(nextBottom))
+                {
+                    top = nextBottom;
+                    (bandLeft, bandRight) = floats.GetBand(top, bandHeight, containingX, containingX + containingWidth);
+                }
+
+                ApplyClearance(top, ownMarginTop, isSelfCollapsing: false, ref cursorY, ref previousBlockMarginBottom, ref suppressNextBlockTopMargin);
+            }
+
             flowContainingX = bandLeft;
             flowContainingWidth = Math.Max(0f, bandRight - bandLeft);
         }
-
-        var box = ResolveBoxStyle(styleMap, element);
         var marginTop = ParseLength(styleMap, "margin-top", flowContainingWidth, box.Margin.Top, allowAuto: false);
         var marginBottom = ParseLength(styleMap, "margin-bottom", flowContainingWidth, box.Margin.Bottom, allowAuto: false);
         var marginLeft = ParseLength(styleMap, "margin-left", flowContainingWidth, box.Margin.Left, allowAuto: true);
@@ -5780,6 +5801,29 @@ public sealed partial class HtmlRenderer
     /// clearance replaces. An empty box stays a separator wherever it ends up (as browsers do with
     /// floats to clear), with its own margins still collapsing through it into what follows.
     /// </summary>
+    /// <summary>
+    /// The width a box with a formatting context of its own needs beside floats: its margin box
+    /// when its width (or its minimum width) is definite, else 0, as an auto width fits any band.
+    /// </summary>
+    private static float ResolveRequiredWidthBesideFloats(Dictionary<string, string> styleMap, BoxStyle box, float containingWidth)
+    {
+        var horizontalExtras = box.BorderWidth.Left + box.BorderWidth.Right +
+                               ParseLength(styleMap, "padding-left", containingWidth, box.Padding.Left, allowAuto: false) +
+                               ParseLength(styleMap, "padding-right", containingWidth, box.Padding.Right, allowAuto: false);
+        var width = ResolveAuthoredDimension(styleMap, "width", containingWidth, float.NaN, horizontalExtras);
+        var minWidth = ResolveAuthoredDimension(styleMap, "min-width", containingWidth, float.NaN, horizontalExtras);
+        var contentWidth = Math.Max(ZeroIfNaN(width), ZeroIfNaN(minWidth));
+
+        if (contentWidth <= 0f)
+        {
+            return 0f;
+        }
+
+        return contentWidth + horizontalExtras +
+               ZeroIfNaN(ParseLength(styleMap, "margin-left", containingWidth, box.Margin.Left, allowAuto: true)) +
+               ZeroIfNaN(ParseLength(styleMap, "margin-right", containingWidth, box.Margin.Right, allowAuto: true));
+    }
+
     private static void ApplyClearance(float clearance, float marginTop, bool isSelfCollapsing, ref float cursorY, ref float previousBlockMarginBottom, ref bool suppressNextBlockTopMargin)
     {
         if (float.IsNaN(clearance))
@@ -6912,10 +6956,16 @@ public sealed partial class HtmlRenderer
 
     private static RenderTextStyle ResolveTextStyleCore(Dictionary<string, string> styleMap, RenderTextStyle inherited, LayoutContext context)
     {
-        var fontSize = ParseLength(styleMap, "font-size", inherited.FontSize, inherited.FontSize, allowAuto: false);
+        var inheritedUnscaledFontSize = float.IsNaN(inherited.UnscaledFontSize) ? inherited.FontSize : inherited.UnscaledFontSize;
+        var unscaledFontSize = ParseLength(styleMap, "font-size", inheritedUnscaledFontSize, inheritedUnscaledFontSize, allowAuto: false);
         var fontFamily = styleMap.TryGetValue("font-family", out var family) && !string.IsNullOrWhiteSpace(family)
             ? family.Trim('\'', '"', ' ')
             : inherited.FontFamily;
+        var isKeywordFontSize = IsKeywordDerivedFontSize(styleMap, inherited.KeywordFontSize);
+        // Browsers size the generic monospace family smaller (13px for the 16px medium): a size
+        // that derives from the medium keyword (not set, a keyword, or em/% of one) scales by
+        // 13/16 while the family is just `monospace` (HTML §15.3.1, Chrome's fixed font size).
+        var fontSize = isKeywordFontSize && IsSoleMonospaceFamily(fontFamily) ? unscaledFontSize * MonospaceFontSizeRatio : unscaledFontSize;
 
         var color = ParseColor(styleMap.TryGetValue("color", out var colorValue) ? colorValue : null, inherited.Color);
         var fontWeight = ParseFontWeight(styleMap, inherited.FontWeight);
@@ -6976,8 +7026,41 @@ public sealed partial class HtmlRenderer
             Language: language,
             Overline: overline,
             DecorationThickness: decorationThickness,
-            UnderlineOffset: underlineOffset);
+            UnderlineOffset: underlineOffset,
+            UnscaledFontSize: unscaledFontSize == fontSize ? float.NaN : unscaledFontSize,
+            KeywordFontSize: isKeywordFontSize);
     }
+
+    private const float MonospaceFontSizeRatio = 13f / 16f;
+
+    /// <summary>The key of the specified (cascaded, not computed) <c>font-size</c> in a style map.</summary>
+    private const string SpecifiedFontSizeKey = "-hr-specified-font-size";
+
+    /// <summary>
+    /// Whether the font size still derives from the <c>medium</c> keyword: not specified (inherited),
+    /// a size keyword, or a relative size (<c>em</c>, <c>%</c>, <c>larger</c>) of such a size.
+    /// </summary>
+    private static bool IsKeywordDerivedFontSize(Dictionary<string, string> styleMap, bool inherited)
+    {
+        if (!styleMap.TryGetValue(SpecifiedFontSizeKey, out var specified))
+        {
+            return inherited;
+        }
+
+        var value = specified.Trim().ToLowerInvariant();
+
+        return value switch
+        {
+            "inherit" or "unset" => inherited,
+            "initial" or "xx-small" or "x-small" or "small" or "medium" or "large" or "x-large" or "xx-large" or "xxx-large" => true,
+            "larger" or "smaller" => inherited,
+            _ when value.EndsWith('%') || value.EndsWith("em", StringComparison.Ordinal) && !value.EndsWith("rem", StringComparison.Ordinal) => inherited,
+            _ => false,
+        };
+    }
+
+    private static bool IsSoleMonospaceFamily(string fontFamily) =>
+        string.Equals(fontFamily, "monospace", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// `direction` (`ltr`/`rtl`) is inherited, the same as `white-space`/`word-break` above. It is
@@ -8275,6 +8358,12 @@ public sealed partial class HtmlRenderer
         AddIfPresent(map, "filter", style.GetPropertyValue("filter"));
         AddIfPresent(map, "opacity", style.GetOpacity());
         AddLengthProperty(map, style, "font-size");
+
+        if (explicitDeclarations?.GetPropertyValue("font-size") is { Length: > 0 } specifiedFontSize)
+        {
+            map[SpecifiedFontSizeKey] = specifiedFontSize;
+        }
+
         AddIfPresent(map, "font-family", style.GetFontFamily());
         AddIfPresent(map, "font-weight", style.GetPropertyValue("font-weight"));
         AddIfPresent(map, "font-style", style.GetPropertyValue("font-style"));
@@ -16136,7 +16225,11 @@ public sealed partial class HtmlRenderer
         float DecorationThickness = float.NaN,
         float DecorationFontSize = float.NaN,
         // `text-underline-offset`; <c>auto</c> and no authoring leave the font's own underline position.
-        float UnderlineOffset = float.NaN);
+        float UnderlineOffset = float.NaN,
+        // the size before the smaller monospace default applied (NaN: FontSize), which descendants inherit
+        float UnscaledFontSize = float.NaN,
+        // whether the size derives from the medium keyword (see IsKeywordDerivedFontSize)
+        bool KeywordFontSize = true);
 
     private enum TextAlign
     {

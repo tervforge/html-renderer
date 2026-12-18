@@ -310,7 +310,7 @@ public sealed class VisualConformanceTests
         var document = await ParseAsync("""
             <html>
               <head>
-                <style>html, body { margin: 0; padding: 0; } table { border-collapse: collapse; } td { padding: 4px; border: 1px solid black; background-color: #f0f0f0; }</style>
+                <style>html, body { margin: 0; padding: 0; font-family: sans-serif; } table { border-collapse: collapse; } td { padding: 4px; border: 1px solid black; background-color: #f0f0f0; }</style>
               </head>
               <body>
                 <table style="width:120px;">
@@ -341,7 +341,7 @@ public sealed class VisualConformanceTests
         var document = await ParseAsync("""
             <html>
               <head>
-                <style>html, body { margin: 0; padding: 0; } table { border-collapse: collapse; width: 160px; } td { padding: 6px; border: 2px solid #333; background-color: #dceeff; }</style>
+                <style>html, body { margin: 0; padding: 0; font-family: sans-serif; } table { border-collapse: collapse; width: 160px; } td { padding: 6px; border: 2px solid #333; background-color: #dceeff; }</style>
               </head>
               <body>
                 <table>
@@ -374,7 +374,7 @@ public sealed class VisualConformanceTests
         var document = await ParseAsync("""
             <html>
               <head>
-                <style>html, body { margin: 0; padding: 0; } table { border-collapse: collapse; width: 180px; } td { padding: 6px; border: 1px solid #222; background-color: #eef7ff; }</style>
+                <style>html, body { margin: 0; padding: 0; font-family: sans-serif; } table { border-collapse: collapse; width: 180px; } td { padding: 6px; border: 1px solid #222; background-color: #eef7ff; }</style>
               </head>
               <body>
                 <table>
@@ -1709,7 +1709,7 @@ public sealed class VisualConformanceTests
         var document = await ParseAsync("""
             <html>
               <head>
-                <style>html, body { margin: 0; padding: 0; }</style>
+                <style>html, body { margin: 0; padding: 0; font-family: sans-serif; }</style>
               </head>
               <body>
                 <div style="width:100px; height:40px; background-color:rgb(255,0,0); color:rgb(0,0,0); font-size:24px;">Hi</div>
@@ -2608,7 +2608,7 @@ public sealed class VisualConformanceTests
     {
         var renderDevice = new DefaultRenderDevice { ViewPortWidth = 260, ViewPortHeight = 120, FontSize = 16 };
         var configuration = Configuration.Default.WithCss().WithRenderDevice(renderDevice);
-        var html = "<html><head><style>html, body { margin: 0; padding: 0; background-color: white; }</style></head>"
+        var html = "<html><head><style>html, body { margin: 0; padding: 0; background-color: white; } pre { font-size: 16px; }</style></head>"
             + "<body><pre>function f() {\n    return 1;\n}</pre></body></html>";
         var document = await ParseAsync(html, configuration);
 
@@ -2664,7 +2664,7 @@ public sealed class VisualConformanceTests
         var document = await ParseAsync("""
             <html>
               <head>
-                <style>html, body { margin: 0; padding: 0; background-color: white; }</style>
+                <style>html, body { margin: 0; padding: 0; background-color: white; font-family: sans-serif; }</style>
               </head>
               <body>
                 <div style="width:120px; margin:8px; padding:4px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; border:1px solid #333333;">This text is much too long to fit</div>
