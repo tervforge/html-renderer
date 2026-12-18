@@ -354,8 +354,8 @@ public sealed partial class HtmlRenderer
         }
 
         // a block as tall as its content, painting nothing but (where it may) its background color, which grows with it
-        private static bool GrowsWithContent(Dictionary<string, string> styleMap, bool mustBeTransparent) =>
-            FollowsContent(styleMap) && !PaintsAboveFlow(styleMap) && !IsStickyPositioned(styleMap) &&
+        private static bool GrowsWithContent(Dictionary<string, string> styleMap, bool mustBeTransparent, bool allowsFlex = false) =>
+            FollowsContent(styleMap, allowsFlex) && !PaintsAboveFlow(styleMap) && !IsStickyPositioned(styleMap) &&
             (!mustBeTransparent || IsTransparent(styleMap)) && IsNone(styleMap.GetValueOrDefault("border-top-style")) &&
             IsNone(styleMap.GetValueOrDefault("mask-image")) && IsNone(styleMap.GetValueOrDefault("clip-path"));
 

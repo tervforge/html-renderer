@@ -1806,9 +1806,9 @@ public sealed partial class HtmlRenderer
         }
 
         // a height (and the paint of the box) that is only what its content makes it
-        private static bool FollowsContent(Dictionary<string, string> styleMap) =>
+        private static bool FollowsContent(Dictionary<string, string> styleMap, bool allowsFlex = false) =>
             IsAuto(styleMap, "height") && IsAuto(styleMap, "min-height") && IsNone(styleMap.GetValueOrDefault("max-height")) &&
-            !IsFlowContainerOtherThanBlock(styleMap) && !ShouldClipOverflow(styleMap) && !IsOutOfFlowPositioned(styleMap) && !IsFloated(styleMap) &&
+            (!IsFlowContainerOtherThanBlock(styleMap) || (allowsFlex && styleMap.GetValueOrDefault("display")?.Trim() == "flex")) && !ShouldClipOverflow(styleMap) && !IsOutOfFlowPositioned(styleMap) && !IsFloated(styleMap) &&
             IsNone(styleMap.GetValueOrDefault("background-image")) && IsNone(styleMap.GetValueOrDefault("box-shadow")) &&
             IsNone(styleMap.GetValueOrDefault("border-bottom-style")) && IsNone(styleMap.GetValueOrDefault("border-left-style")) &&
             IsNone(styleMap.GetValueOrDefault("border-right-style")) && IsNone(styleMap.GetValueOrDefault("outline-style")) &&
@@ -2128,7 +2128,9 @@ public sealed partial class HtmlRenderer
         // Lays out a root again on its own. An in-flow block has to come out as it was (its box,
         // and what it leaves for the boxes after it), else (or when a box enters the flow) the
         // enclosing root is to be laid out instead (`escalates`).
-        private bool TryLayOutAgain(IWindow window, IElement root, out bool escalates)
+        // An item of a flex line laid out again across another size (see TryPlanFlexLine) gets
+        // `lineChange`: its box only gets taller by as much.
+        private bool TryLayOutAgain(IWindow window, IElement root, out bool escalates, FlexLineChange? lineChange = null)
         {
             escalates = false;
 
@@ -2186,15 +2188,23 @@ public sealed partial class HtmlRenderer
             ProcessCounters(node, _context);
 
             var styleMap = GetOrCreateStyleMap(_context, root, node.ComputedStyle);
+            FlexLinePlan? linePlan = null;
 
             if (entry.Item is { } item)
             {
-                // the container is left alone if it would see the same item
+                // the container is left alone if it would see the same item, or only lays out its line
+                // again if the item would like another height (see TryPlanFlexLine)
                 if (!GeneratesBoxes(node) || IsOutOfFlowPositioned(styleMap) || IsStickyPositioned(styleMap) || ReachesOutOfItsSubtree(node) ||
-                    !LooksTheSameToContainer(node, entry, item))
+                    (!LooksTheSameToContainer(node, entry, item, out var changed) &&
+                    (lineChange is not null || changed is null || !TryPlanFlexLine(root, item, laidOutBefore, changed, out linePlan))))
                 {
                     escalates = true;
                     return false;
+                }
+
+                if ((linePlan?.Own ?? lineChange) is { } change)
+                {
+                    entry = entry with { Item = change.Item };
                 }
             }
             else if (entry.IsInFlow)
@@ -2308,9 +2318,14 @@ public sealed partial class HtmlRenderer
                 _pass.Metrics.Layout += RenderMetricsRecorder.Since(layoutStart);
             }
 
-            // an item that got its main size by being laid out has to keep it, and so its box
+            // an item that got its main size by being laid out has to keep it, and so its box (but for
+            // the height of a line laid out again); its content widths are only read by a flex container through
+            // what LooksTheSameToContainer compared
+            var heightDelta = (linePlan?.Own ?? lineChange)?.HeightDelta ?? 0f;
+
             if (entry.Item is { } sameItem && ((!float.IsNaN(sameItem.DeferredMainSize) && Math.Max(0f, cursorY - entry.CursorY) != sameItem.DeferredMainSize) ||
-                !capture.TryGet(root, out var laidOutAsItem) || !HasSameBox(laidOutAsItem, laidOutBefore) || !ContributesTheSame(contribution, contentWidths, node, entry)))
+                !capture.TryGet(root, out var laidOutAsItem) || !HasSameBox(laidOutAsItem, laidOutBefore, heightDelta) ||
+                !ContributesTheSame(contribution, sameItem.Flex is null ? contentWidths : null, node, entry)))
             {
                 escalates = true;
                 return false;
@@ -2343,7 +2358,8 @@ public sealed partial class HtmlRenderer
             _rendered[root] = (hadBox, GeneratesBoxes(node));
             _relayouts.Add((root, before, displayList.Commands.ToList()));
 
-            return true;
+            // the rest of the line, and what comes after it; failing now, what was laid out stays half done
+            return linePlan is null || TryCompleteFlexLine(window, linePlan);
         }
 
         // what the box around it read of it (if anything) comes out the same
@@ -2353,10 +2369,15 @@ public sealed partial class HtmlRenderer
 
         /// <summary>
         /// Whether a flex or grid container would size and place its items as it did: what it reads
-        /// of the item is the same, including the size the item would like at its main size.
+        /// of the item is the same, including the size the item would like at its main size. If not,
+        /// <c>changed</c> is what the container would read of a flex item now if it only differs in
+        /// the cross size the item would like or in its automatic minimum main size (see
+        /// <see cref="TryPlanFlexLine"/>), else null.
         /// </summary>
-        private bool LooksTheSameToContainer(ElementRenderNode node, LayoutEntry entry, ItemLayout item)
+        private bool LooksTheSameToContainer(ElementRenderNode node, LayoutEntry entry, ItemLayout item, out FlexItemContribution? changed)
         {
+            changed = null;
+
             if (item.Grid is { } grid)
             {
                 // measured for its row, if at all, which the row has to get again
@@ -2373,12 +2394,34 @@ public sealed partial class HtmlRenderer
 
             var info = CreateFlexItemLayoutInfo(node, item.IsRowDirection, flex.RelativeTo, flex.HeightRelativeTo, entry.TextStyle, _context, flex.DeferringAlignItems);
 
-            return info with { Node = null!, Style = null! } == flex.Info &&
-                (float.IsNaN(flex.EstimatedCrossSize) || EstimateFlexItemCrossSize(node, flex.FinalMainSize, item.IsRowDirection, entry.TextStyle, _context, flex.CrossAvailable) == flex.EstimatedCrossSize);
+            info = info with { Node = null!, Style = null! };
+
+            if (info with { MinMainSize = flex.Info.MinMainSize } != flex.Info)
+            {
+                return false;
+            }
+
+            var crossSize = float.IsNaN(flex.EstimatedCrossSize)
+                ? float.NaN
+                : EstimateFlexItemCrossSize(node, flex.FinalMainSize, item.IsRowDirection, entry.TextStyle, _context, flex.CrossAvailable);
+
+            if (info == flex.Info && (float.IsNaN(flex.EstimatedCrossSize) || crossSize == flex.EstimatedCrossSize))
+            {
+                return true;
+            }
+
+            changed = flex with { Info = info, EstimatedCrossSize = crossSize };
+            return false;
         }
 
         private static bool HasSameBox(ElementLayoutMetrics first, ElementLayoutMetrics second) =>
             first with { Layer = default, Sticky = null } == second with { Layer = default, Sticky = null };
+
+        // the same box, but taller by about the given height (a sum of floats)
+        private static bool HasSameBox(ElementLayoutMetrics first, ElementLayoutMetrics second, float heightDelta) =>
+            heightDelta == 0f ? HasSameBox(first, second) :
+            Math.Abs(first.BorderBoxHeight - second.BorderBoxHeight - heightDelta) <= LineTolerance &&
+            HasSameBox(first with { BorderBoxHeight = second.BorderBoxHeight, Fragments = null }, second with { Fragments = null });
 
         // The nearest sticky ancestor, which is what the metrics of a box in it name.
         private IElement? FindStickyAncestor(IElement element)
