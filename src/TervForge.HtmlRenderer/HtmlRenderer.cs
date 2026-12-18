@@ -16298,21 +16298,44 @@ public sealed partial class HtmlRenderer
                 }
             }
 
-            if (wordWidth > maxWidth && textStyle.OverflowWrap == OverflowWrapMode.Normal && (word.Contains('-') || word.Contains('/')))
+            // the parts of the word between its wrap opportunities follow each other with no
+            // separator, and the line can break between any two of them
+            if (wordWidth > maxWidth || current.Length > 0)
             {
-                var chunks = SplitBreakableWord(word);
-
-                foreach (var chunk in chunks)
+                if (SplitAtLineBreaks(word) is { } parts)
                 {
-                    AppendToken(chunk, MeasureTextWidth(context, chunk, textStyle));
-                }
+                    for (var index = 0; index < parts.Count; index++)
+                    {
+                        AppendWordPart(parts[index], MeasureTextWidth(context, parts[index], textStyle), joined: index > 0);
+                    }
 
-                continue;
+                    continue;
+                }
             }
 
-            if (wordWidth > maxWidth && textStyle.OverflowWrap == OverflowWrapMode.BreakWord)
+            AppendWordPart(word, wordWidth, joined: false);
+        }
+
+        FlushCurrentLine();
+
+        return lines;
+
+        void AppendJoined(string part, float partWidth)
+        {
+            if (current.Length > 0 && currentWidth + partWidth > maxWidth)
             {
-                var chunks = SplitOverlongWord(context, word, maxWidth, textStyle);
+                FlushCurrentLine();
+            }
+
+            current.Append(part);
+            currentWidth += partWidth;
+        }
+
+        void AppendWordPart(string part, float partWidth, bool joined)
+        {
+            if (partWidth > maxWidth && textStyle.OverflowWrap == OverflowWrapMode.BreakWord)
+            {
+                var chunks = SplitOverlongWord(context, part, maxWidth, textStyle);
 
                 for (var i = 0; i < chunks.Count; i++)
                 {
@@ -16320,7 +16343,16 @@ public sealed partial class HtmlRenderer
                     {
                         // The first chunk of a broken word is still an ordinary word boundary -
                         // it gets ordinary inter-word wrapping/spacing against the current line.
-                        AppendToken(chunks[i], MeasureTextWidth(context, chunks[i], textStyle));
+                        var chunkWidth = MeasureTextWidth(context, chunks[i], textStyle);
+
+                        if (joined)
+                        {
+                            AppendJoined(chunks[i], chunkWidth);
+                        }
+                        else
+                        {
+                            AppendToken(chunks[i], chunkWidth);
+                        }
                     }
                     else
                     {
@@ -16332,15 +16364,18 @@ public sealed partial class HtmlRenderer
                     }
                 }
 
-                continue;
+                return;
             }
 
-            AppendToken(word, wordWidth);
+            if (joined)
+            {
+                AppendJoined(part, partWidth);
+            }
+            else
+            {
+                AppendToken(part, partWidth);
+            }
         }
-
-        FlushCurrentLine();
-
-        return lines;
     }
 
     /// <summary>
@@ -16411,29 +16446,6 @@ public sealed partial class HtmlRenderer
         }
 
         return found;
-    }
-
-    private static IReadOnlyList<string> SplitBreakableWord(string word)
-    {
-        var chunks = new List<string>();
-        var start = 0;
-
-        for (var index = 0; index < word.Length; index++)
-        {
-            // no break before a digit (UAX #14 HY/SY × NU), e.g. in a date like 8/21/2026
-            if (word[index] is '-' or '/' && (index + 1 >= word.Length || !char.IsDigit(word[index + 1])))
-            {
-                chunks.Add(word[start..(index + 1)]);
-                start = index + 1;
-            }
-        }
-
-        if (start < word.Length)
-        {
-            chunks.Add(word[start..]);
-        }
-
-        return chunks;
     }
 
     /// <summary>

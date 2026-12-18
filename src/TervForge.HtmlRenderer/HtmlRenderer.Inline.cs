@@ -955,6 +955,7 @@ public sealed partial class HtmlRenderer
             return;
         }
 
+        ApplyLineBreakOpportunities(pieces, context);
         ApplySpaceKerning(pieces, context);
         ApplyShapingContext(pieces, context);
 
@@ -1327,8 +1328,8 @@ public sealed partial class HtmlRenderer
         piece.Collapsible || piece.Style.WhiteSpace is WhiteSpaceMode.PreWrap;
 
     /// <summary>
-    /// Breaks the single word of an overlong unit, as a last resort, at hyphens/slashes or (for
-    /// <c>overflow-wrap: break-word</c>/<c>anywhere</c>) anywhere. Returns whether anything was split.
+    /// Breaks the single word of an overlong unit, as a last resort, anywhere (for
+    /// <c>overflow-wrap: break-word</c>/<c>anywhere</c>). Returns whether anything was split.
     /// </summary>
     private static bool TrySplitOverlongUnit(List<InlinePiece> pieces, int start, int end, float available, LayoutContext context)
     {
@@ -1367,20 +1368,12 @@ public sealed partial class HtmlRenderer
         }
 
         var limit = Math.Max(0f, available - otherWidth);
-        List<string> chunks;
-
-        if (word.Style.OverflowWrap == OverflowWrapMode.BreakWord)
-        {
-            chunks = SplitOverlongWord(context, word.Text, limit, word.Style);
-        }
-        else if (word.Text.Contains('-') || word.Text.Contains('/'))
-        {
-            chunks = [.. SplitBreakableWord(word.Text)];
-        }
-        else
+        if (word.Style.OverflowWrap != OverflowWrapMode.BreakWord)
         {
             return false;
         }
+
+        var chunks = SplitOverlongWord(context, word.Text, limit, word.Style);
 
         if (chunks.Count <= 1)
         {
@@ -3425,6 +3418,13 @@ public sealed partial class HtmlRenderer
                     {
                         var piece = syllable < syllables.Length - 1 ? syllables[syllable] + HyphenText : syllables[syllable];
                         min = Math.Max(min, MeasureTextWidth(context, piece, style));
+                    }
+                }
+                else if (SplitAtLineBreaks(words[index]) is { } parts)
+                {
+                    foreach (var part in parts)
+                    {
+                        min = Math.Max(min, MeasureTextWidth(context, part, style));
                     }
                 }
                 else

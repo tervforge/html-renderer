@@ -7493,11 +7493,15 @@ public sealed class HtmlRendererTests
 
     [Theory]
     [InlineData("8/21/2026", "8/21/2026")]
-    [InlineData("2024-2026", "2024-2026")]
-    [InlineData("client/server", "client/|server")]
-    public async Task BuildDisplayList_OverlongWordsBreakAfterSlashesAndHyphensButNotBeforeDigits(string word, string expected)
+    [InlineData("2024-2026", "2024-|2026")]
+    [InlineData("client/server", "client/server")]
+    [InlineData("x-1", "x-|1")]
+    [InlineData("-1", "-1")]
+    public async Task BuildDisplayList_OverlongWordsBreakAfterHyphensButNotAfterSlashesOrMinusSigns(string word, string expected)
     {
-        // found on www.florian-rappl.de: a date badge a hair too narrow showed "8/ 21/ 2026"
+        // found on www.florian-rappl.de: a date badge a hair too narrow showed "8/ 21/ 2026";
+        // the breaks are those Chrome makes: after a hyphen, before a digit only when a letter
+        // or digit is before the hyphen, and never after a slash between letters or digits
         var document = await ParseAsync($"""
             <html><body style="margin:0"><div style="width:20px">{word}</div><div style="width:20px">{word}</div></body></html>
             """);

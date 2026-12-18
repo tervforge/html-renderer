@@ -30,6 +30,7 @@
 
   <ItemGroup>
     <None Include="fonts\**" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="Data\LineBreakTest-17.0.0.txt.gz" LogicalName="LineBreakTest.txt.gz" />
   </ItemGroup>
 
 </Project>
