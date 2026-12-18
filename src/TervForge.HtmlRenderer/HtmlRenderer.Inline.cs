@@ -916,7 +916,9 @@ public sealed partial class HtmlRenderer
         }
 
         var pieces = collector.Pieces;
-        var pendingBlockMargin = 0f;
+        // the bottom margin of the block before this content: the first line box starts below it,
+        // while a block nested in the inline content collapses its top margin with it
+        var pendingBlockMargin = previousBlockMarginBottom;
 
         if (pieces.Count == 0)
         {
@@ -934,7 +936,8 @@ public sealed partial class HtmlRenderer
         while (lineStartIndex < pieces.Count)
         {
             // Each line box is shortened by the floats beside it.
-            var (lineLeft, lineRight) = floats.GetBand(lineTop, textStyle.FontSize * textStyle.LineHeightMultiplier, contentX, contentX + contentWidth);
+            var bandTop = lineTop + pendingBlockMargin;
+            var (lineLeft, lineRight) = floats.GetBand(bandTop, textStyle.FontSize * textStyle.LineHeightMultiplier, contentX, contentX + contentWidth);
             var lineAvailable = Math.Max(0f, lineRight - lineLeft);
             var indent = !textIndentConsumed ? textStyle.TextIndent + textStyle.MarkerIndent : 0f;
             var available = Math.Max(0f, lineAvailable - indent);
@@ -945,10 +948,10 @@ public sealed partial class HtmlRenderer
             {
                 var firstUnitWidth = MeasureFirstLineUnit(pieces, lineStartIndex);
 
-                while (firstUnitWidth > available + 0.01f && lineAvailable < contentWidth && floats.NextBottomBelow(lineTop) is var nextBottom && !float.IsNaN(nextBottom))
+                while (firstUnitWidth > available + 0.01f && lineAvailable < contentWidth && floats.NextBottomBelow(bandTop) is var nextBottom && !float.IsNaN(nextBottom))
                 {
-                    lineTop = nextBottom;
-                    (lineLeft, lineRight) = floats.GetBand(lineTop, textStyle.FontSize * textStyle.LineHeightMultiplier, contentX, contentX + contentWidth);
+                    bandTop = nextBottom;
+                    (lineLeft, lineRight) = floats.GetBand(bandTop, textStyle.FontSize * textStyle.LineHeightMultiplier, contentX, contentX + contentWidth);
                     lineAvailable = Math.Max(0f, lineRight - lineLeft);
                     available = Math.Max(0f, lineAvailable - indent);
                 }
@@ -1031,7 +1034,7 @@ public sealed partial class HtmlRenderer
                 continue;
             }
 
-            lineTop += pendingBlockMargin;
+            lineTop = bandTop;
             pendingBlockMargin = 0f;
 
             var lineHeight = EmitLine(

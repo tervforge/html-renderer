@@ -67,8 +67,10 @@ public sealed partial class AvaloniaHtmlRenderer : Control
 
         var alreadyQueued = _queuedRefreshDocument is not null;
         _queuedRefreshDocument = document;
+        // input waiting goes first: a page changing itself all the time (e.g. a timer) would else
+        // keep the dispatcher above input with its layouts, and the window would not answer
         if (!alreadyQueued)
-            Dispatcher.UIThread.Post(RefreshQueuedDocument, DispatcherPriority.Render);
+            Dispatcher.UIThread.Post(RefreshQueuedDocument, DispatcherPriority.Input);
     }
 
     private void RefreshQueuedDocument()

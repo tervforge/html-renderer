@@ -366,6 +366,9 @@ public sealed class IncrementalLayoutTests
               #box { height: 100px; }
               .hot { color: rgb(200, 0, 0); }
               .tall { height: 40px; }
+              .shaded { background: rgb(0, 0, 200); }
+              .marked #word { color: rgb(0, 128, 0); }
+              .shown { display: block !important; }
             </style>
           </head>
           <body>
@@ -385,9 +388,21 @@ public sealed class IncrementalLayoutTests
         { "a class changing the color", true, document => document.GetElementById("second")!.ClassName = "hot" },
         { "a box growing in a box of a fixed height", true, document => document.GetElementById("boxed")!.ClassName = "tall" },
         { "a box shown in a box of a fixed height", true, document => document.GetElementById("hidden")!.RemoveAttribute("style") },
+        { "a box shown by a class in a box of a fixed height", true, document => document.GetElementById("hidden")!.ClassName = "shown" },
+        { "a class changing the background", true, document => document.GetElementById("second")!.ClassName = "shaded" },
+        { "a class changing the color of a descendant", true, document => document.GetElementById("outer")!.ClassName = "marked" },
+        { "a class no rule refers to", true, document => document.GetElementById("second")!.ClassName = "picked" },
+        { "an inline background", true, document => document.GetElementById("second")!.SetAttribute("style", "background: rgb(0, 200, 0)") },
+        { "a background, then the text", true, document =>
+            {
+                document.GetElementById("second")!.ClassName = "shaded";
+                document.GetElementById("word")!.TextContent = "text";
+            }
+        },
         { "text added to a paragraph", true, document => document.GetElementById("second")!.AppendChild(document.CreateTextNode("!")) },
         // moving the boxes after it: a full layout
         { "a box growing", false, document => document.GetElementById("second")!.ClassName = "tall" },
+        { "a box growing by its inline style", false, document => document.GetElementById("second")!.SetAttribute("style", "height: 40px") },
         { "a box shown", false, document => document.GetElementById("box")!.SetAttribute("style", "height: auto") },
         { "a margin the parent took", false, document => document.GetElementById("first")!.SetAttribute("style", "margin-top: 30px") },
         { "a counter counted through the document", false, document => document.GetElementById("second")!.SetAttribute("style", "counter-increment: item") },
@@ -414,6 +429,47 @@ public sealed class IncrementalLayoutTests
         {
             Assert.Equal(expected.Rasterize().Data, patched.Rasterize().Data);
         }
+    }
+
+    // what only paints differently is painted again, without laying out anything
+    [Theory]
+    [InlineData("class", "shaded")]
+    [InlineData("class", "picked")]
+    [InlineData("style", "background: rgb(0, 200, 0)")]
+    public async Task AClassOrStyleChangingOnlyThePaintLaysOutNothing(string name, string value)
+    {
+        var (document, harness) = await ParseAsync(FlowPage);
+        var frame = harness.PrepareFrame();
+
+        document.GetElementById("second")!.SetAttribute(name, value);
+
+        // the frame as it was when nothing paints differently, else with what does painted again
+        var patched = harness.UpdateFrame();
+        Assert.NotNull(patched);
+        Assert.Equal(value == "picked", ReferenceEquals(frame, patched));
+        Assert.True(value == "picked" || patched!.Metrics is { IsIncremental: true, Elements: 0, StyleMaps: 0 }, patched!.Metrics.ToString());
+        Assert.Equal(harness.PrepareFrame().Rasterize().Data, patched.Rasterize().Data);
+    }
+
+    // laying out most of the document on its own is slower than its full layout, which reuses the styles kept
+    [Fact]
+    public async Task AChangeInARootHoldingMostOfTheDocumentTakesTheFullLayout()
+    {
+        var paragraphs = string.Concat(Enumerable.Range(0, 300).Select(i => $"<p id=\"p{i}\">Paragraph {i}</p>"));
+        var (document, harness) = await ParseAsync($$"""
+            <html>
+              <head><style>html, body { margin: 0; font-family: sans-serif; } p { margin: 0; } #side { float: right; width: 50px; height: 50px; }</style></head>
+              <body><div id="page"><div id="side"></div><div id="main">{{paragraphs}}</div></div><p id="after">After</p></body>
+            </html>
+            """);
+        harness.PrepareFrame();
+
+        document.GetElementById("p10")!.TextContent = "Changed";
+
+        var incremental = Describe(document.GetElementById("after")!);
+        Assert.Null(harness.UpdateFrame());
+        harness.PrepareFrame();
+        Assert.Equal(Describe(document.GetElementById("after")!), incremental);
     }
 
     [Theory]

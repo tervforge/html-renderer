@@ -67,4 +67,40 @@ public sealed partial class AvaloniaHeadlessRendererTests
             return 0;
         }, timeout.Token);
     }
+    // input that waits when the page changes goes first, as the page may change itself all the time
+    [Fact]
+    public async Task QueueDocumentRefresh_RunsAfterInputAlreadyWaiting()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var session = HeadlessUnitTestSession.StartNew(typeof(HeadlessTestApplication));
+        await session.Dispatch<int>(async () =>
+        {
+            var renderer = new AvaloniaHtmlRenderer { Focusable = true };
+            var window = new Window { Width = 500, Height = 300, Content = new ScrollViewer { Content = renderer } };
+            var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            IDocument? document = null;
+            renderer.DocumentRendered += (_, _) => ready.TrySetResult();
+            window.Show();
+            try
+            {
+                renderer.LoadHtml("<p id=\"clock\">tick 0</p>", "https://example.test/", (dom, _) => document = dom);
+                await ready.Task.WaitAsync(timeout.Token);
+                window.UpdateLayout();
+                var order = new List<string>();
+                renderer.PageLayoutUpdated += (_, _) => order.Add("refresh");
+
+                Dispatcher.UIThread.Post(() => order.Add("input"), DispatcherPriority.Input);
+                document!.GetElementById("clock")!.TextContent = "tick 1";
+                renderer.QueueDocumentRefresh();
+                await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+
+                Assert.Equal(["input", "refresh"], order);
+            }
+            finally
+            {
+                window.Close();
+            }
+            return 0;
+        }, timeout.Token);
+    }
 }
