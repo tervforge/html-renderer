@@ -35,7 +35,17 @@ public sealed partial class HtmlRenderer
 
         public required float X { get; init; }
 
-        public required float Top { get; init; }
+        private float _top;
+
+        public required float Top { get => _top; init => _top = value; }
+
+        /// <summary>The same run of text, moved down (or up) with its line, as the boxes after a block that changed its height are.</summary>
+        public TextFragment MovedBy(float deltaY)
+        {
+            var moved = (TextFragment)MemberwiseClone();
+            moved._top += deltaY;
+            return moved;
+        }
 
         public required float Height { get; init; }
 

@@ -371,7 +371,7 @@ public sealed partial class HtmlRenderer
     /// The layout metrics of a document, kept up to date by laying out again only the boxes that
     /// changed, as long as nothing else can have changed (see <see cref="TryUpdate"/>).
     /// </summary>
-    internal sealed class LayoutSnapshot
+    internal sealed partial class LayoutSnapshot
     {
         private readonly IDocument _document;
         private readonly IRenderDevice _renderDevice;
@@ -514,6 +514,12 @@ public sealed partial class HtmlRenderer
                 return false;
             }
 
+            // the boxes moved keep their commands, moved where they are now, which those laid out again replace
+            if (!TryApplyMoves(displayList))
+            {
+                return false;
+            }
+
             if (_appended.Count > 0)
             {
                 if (!TryInsertAppended(displayList, _appended))
@@ -541,6 +547,7 @@ public sealed partial class HtmlRenderer
                     }
 
                     displayList.ReplaceRange(start, range.Count, after);
+                    UpdateEnclosingRanges(root, range, after.Count, displayList, start);
                 }
                 else if (after.Count > 0)
                 {
@@ -1369,6 +1376,12 @@ public sealed partial class HtmlRenderer
             var fullPage = _fullPage;
             _fullPage = null;
 
+            // the boxes moved since the frame are moved in its display list first (see TryPatch)
+            if (_moves.Count > 0 || _grown.Count > 0)
+            {
+                return false;
+            }
+
             // what is below the viewport was never laid out
             if (IsPartial || _document.DefaultView is not { } window)
             {
@@ -1790,25 +1803,25 @@ public sealed partial class HtmlRenderer
             }
 
             return true;
-
-            // a height (and the paint of the box) that is only what its content makes it
-            static bool FollowsContent(Dictionary<string, string> styleMap) =>
-                IsAuto(styleMap, "height") && IsAuto(styleMap, "min-height") && IsNone(styleMap.GetValueOrDefault("max-height")) &&
-                !IsFlowContainerOtherThanBlock(styleMap) && !ShouldClipOverflow(styleMap) && !IsOutOfFlowPositioned(styleMap) && !IsFloated(styleMap) &&
-                IsNone(styleMap.GetValueOrDefault("background-image")) && IsNone(styleMap.GetValueOrDefault("box-shadow")) &&
-                IsNone(styleMap.GetValueOrDefault("border-bottom-style")) && IsNone(styleMap.GetValueOrDefault("border-left-style")) &&
-                IsNone(styleMap.GetValueOrDefault("border-right-style")) && IsNone(styleMap.GetValueOrDefault("outline-style")) &&
-                IsNone(styleMap.GetValueOrDefault("transform")) && IsNone(styleMap.GetValueOrDefault("filter")) &&
-                (styleMap.GetValueOrDefault("columns") ?? "auto").Trim() is "auto" or "auto auto" && (styleMap.GetValueOrDefault("column-count") ?? "auto").Trim() == "auto";
-
-            static bool IsAuto(Dictionary<string, string> styleMap, string name) =>
-                styleMap.GetValueOrDefault(name)?.Trim() is null or "" or "auto" or "0" or "0px";
-
-            static bool IsNone(string? value) => value?.Trim() is null or "" or "none";
-
-            static bool IsFlowContainerOtherThanBlock(Dictionary<string, string> styleMap) =>
-                styleMap.GetValueOrDefault("display")?.Trim() is { } display && display is not ("block" or "flow-root" or "list-item");
         }
+
+        // a height (and the paint of the box) that is only what its content makes it
+        private static bool FollowsContent(Dictionary<string, string> styleMap) =>
+            IsAuto(styleMap, "height") && IsAuto(styleMap, "min-height") && IsNone(styleMap.GetValueOrDefault("max-height")) &&
+            !IsFlowContainerOtherThanBlock(styleMap) && !ShouldClipOverflow(styleMap) && !IsOutOfFlowPositioned(styleMap) && !IsFloated(styleMap) &&
+            IsNone(styleMap.GetValueOrDefault("background-image")) && IsNone(styleMap.GetValueOrDefault("box-shadow")) &&
+            IsNone(styleMap.GetValueOrDefault("border-bottom-style")) && IsNone(styleMap.GetValueOrDefault("border-left-style")) &&
+            IsNone(styleMap.GetValueOrDefault("border-right-style")) && IsNone(styleMap.GetValueOrDefault("outline-style")) &&
+            IsNone(styleMap.GetValueOrDefault("transform")) && IsNone(styleMap.GetValueOrDefault("filter")) &&
+            (styleMap.GetValueOrDefault("columns") ?? "auto").Trim() is "auto" or "auto auto" && (styleMap.GetValueOrDefault("column-count") ?? "auto").Trim() == "auto";
+
+        private static bool IsAuto(Dictionary<string, string> styleMap, string name) =>
+            styleMap.GetValueOrDefault(name)?.Trim() is null or "" or "auto" or "0" or "0px";
+
+        private static bool IsNone(string? value) => value?.Trim() is null or "" or "none";
+
+        private static bool IsFlowContainerOtherThanBlock(Dictionary<string, string> styleMap) =>
+            styleMap.GetValueOrDefault("display")?.Trim() is { } display && display is not ("block" or "flow-root" or "list-item");
 
         /// <summary>
         /// Inserts the commands of children appended to the body where its flow ends (before the
@@ -2303,12 +2316,15 @@ public sealed partial class HtmlRenderer
                 return false;
             }
 
-            // the boxes after an in-flow block are where they were if it is the same from outside
-            if (entry.IsInFlow && (cursorY != result!.CursorY || previousBlockMarginBottom != result.PreviousBlockMarginBottom ||
+            // the boxes after an in-flow block are where they were if it is the same from outside,
+            // and only move if nothing but its height changed (see TryMoveFollowing)
+            if (entry.IsInFlow && (previousBlockMarginBottom != result!.PreviousBlockMarginBottom ||
                 suppressNextBlockTopMargin != result.SuppressNextBlockTopMargin || textIndentConsumed != result.TextIndentConsumed || floats.HasFloatsBelow(cursorY) ||
-                !capture.TryGet(root, out var laidOut) || !HasSameBox(laidOut, laidOutBefore) ||
+                !capture.TryGet(root, out var laidOut) || !HasSameBox(laidOut with { BorderBoxHeight = laidOutBefore.BorderBoxHeight }, laidOutBefore) ||
                 !ContributesTheSame(contribution, contentWidths, node, entry) ||
-                (entry.SuppressNextBlockTopMargin && GetCollapsedTopMargin(node, entry.ContainingWidth, _context) != entry.AbsorbedTopMargin)))
+                (entry.SuppressNextBlockTopMargin && GetCollapsedTopMargin(node, entry.ContainingWidth, _context) != entry.AbsorbedTopMargin) ||
+                laidOut.BorderBoxHeight - laidOutBefore.BorderBoxHeight != cursorY - result.CursorY ||
+                (cursorY != result.CursorY && !TryMoveFollowing(root, cursorY - result.CursorY))))
             {
                 escalates = true;
                 return false;
