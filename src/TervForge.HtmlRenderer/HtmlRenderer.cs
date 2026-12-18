@@ -2216,7 +2216,9 @@ public sealed partial class HtmlRenderer
                 flowBorderBoxX,
                 flowBorderBoxY,
                 borderBoxX,
-                borderBoxY);
+                borderBoxY,
+                // the height the box got from its own flex or grid container, or otherwise
+                float.IsNaN(resolvedContentHeight) ? null : resolvedContentHeight);
             LayoutHeldBackBoxes(itemsScope, cursorY - flowBorderBoxY - borderTop - borderBottom, context, displayList);
 
             if (isFloat)
@@ -3267,7 +3269,6 @@ public sealed partial class HtmlRenderer
                     ? containerCrossSize
                     : lineCrossSize + stretchedLineSpace;
 
-                var mainOffset = isReverseDirection ? containerMainSize - lineMainStart - lineMainSize : lineMainStart;
                 var currentMainOffset = 0f;
 
                 for (var itemIndex = 0; itemIndex < lineItems.Count; itemIndex++)
@@ -3335,9 +3336,11 @@ public sealed partial class HtmlRenderer
 
                     var marginStart = float.IsNaN(item.MainMarginStart) ? autoMarginSize : item.MainMarginStart;
                     var marginEnd = float.IsNaN(item.MainMarginEnd) ? autoMarginSize : item.MainMarginEnd;
-                    var itemOffset = (isReverseDirection
-                        ? mainOffset + currentMainOffset
-                        : lineMainStart + currentMainOffset) + marginStart;
+                    // a reversed line runs from the end: the items' margin boxes are mirrored, in
+                    // order, so the first one ends at the main end (CSS Flexbox §5.1)
+                    var itemOffset = isReverseDirection
+                        ? containerMainSize - lineMainStart - currentMainOffset - marginEnd - finalMainSize
+                        : lineMainStart + currentMainOffset + marginStart;
                     var childX = isRowDirection ? containingX + itemOffset : containingX + itemCrossPosition;
                     var childY = isRowDirection ? containingY + itemCrossPosition : containingY + itemOffset;
                     var childWidth = isRowDirection ? finalMainSize : resolvedCrossSize;
@@ -3746,7 +3749,8 @@ public sealed partial class HtmlRenderer
         float flowBorderBoxX,
         float flowBorderBoxY,
         float borderBoxX,
-        float borderBoxY)
+        float borderBoxY,
+        float? definiteContentHeight = null)
     {
         // what the items are placed against (see ActsAsContainingBlock); its height comes when it is laid out
         var itemsContainingBlock = ActsAsContainingBlock(styleMap, positionedContainingX);
@@ -3796,7 +3800,9 @@ public sealed partial class HtmlRenderer
         }
 
         var gridVerticalBorderAndPadding = borderTop + borderBottom + paddingTop + paddingBottom;
-        var containerHeight = ResolveDefiniteContentHeight(styleMap, containingWidth, gridVerticalBorderAndPadding);
+        // a grid stretched by its own flex or grid container has a definite height, too, which
+        // its fr rows share (CSS Grid 1 §11.1, CSS Box Alignment 3 §6.2: stretched sizes are definite)
+        var containerHeight = definiteContentHeight ?? ResolveDefiniteContentHeight(styleMap, containingWidth, gridVerticalBorderAndPadding);
         var explicitGridTemplateRows = styleMap.GetValueOrDefault("grid-template-rows") ?? string.Empty;
         var rows = ParseGridTrackListStructured(explicitGridTemplateRows, containerHeight, lineNames: rowLineNames);
         var hasExplicitRowTracks = rows.Count > 0;
@@ -5899,6 +5905,9 @@ public sealed partial class HtmlRenderer
             return;
         }
 
+        // the line boxes start below the bottom margin of the block before them (CSS 2.1 §8.3.1:
+        // only adjoining block margins collapse, and a line box is not one)
+        cursorY += previousBlockMarginBottom;
         previousBlockMarginBottom = 0f;
         suppressNextBlockTopMargin = false;
 
