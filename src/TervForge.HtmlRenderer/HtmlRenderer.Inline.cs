@@ -2112,10 +2112,10 @@ public sealed partial class HtmlRenderer
     {
         // HarfBuzz looks at no more than a handful of characters of context
         const int ContextLength = 8;
-        var before = new string?[pieces.Count];
-        var after = new string?[pieces.Count];
+        // most runs never change boxes between two pieces of text, so these are made on the first that does
+        string?[]? before = null;
+        string?[]? after = null;
         var previous = -1;
-        var any = false;
 
         for (var index = 0; index < pieces.Count; index++)
         {
@@ -2135,15 +2135,16 @@ public sealed partial class HtmlRenderer
             if (previous >= 0 && !ReferenceEquals(pieces[previous].Box, piece.Box))
             {
                 var previousText = pieces[previous].Text;
+                before ??= new string?[pieces.Count];
+                after ??= new string?[pieces.Count];
                 before[index] = previousText[Math.Max(0, previousText.Length - ContextLength)..];
                 after[previous] = piece.Text[..Math.Min(piece.Text.Length, ContextLength)];
-                any = true;
             }
 
             previous = index;
         }
 
-        if (!any)
+        if (before is null || after is null)
         {
             return;
         }
@@ -2700,6 +2701,9 @@ public sealed partial class HtmlRenderer
         };
     }
 
+    // what a height-only trial hands back for the boxes inside it, whose capture is reused
+    private static readonly IReadOnlyDictionary<IElement, ElementLayoutMetrics> s_noLaidOutBoxes = new Dictionary<IElement, ElementLayoutMetrics>();
+
     /// <summary>
     /// Lays out <paramref name="element"/> at the origin into a throwaway display list, capturing
     /// its own border box and the last text baseline painted inside it. Layout metrics recorded
@@ -2722,7 +2726,8 @@ public sealed partial class HtmlRenderer
         // a trial asking for more (e.g., the baseline of an inline-block) needs all of its boxes
         var wasHeightOnly = s_measuringHeightOnly;
         s_measuringHeightOnly = isHeightOnly;
-        var capture = new LayoutCapture();
+        // a height-only trial hands back nothing but its own metrics, so its capture can be reused
+        var capture = isHeightOnly ? LayoutCapture.RentTrialCapture() : new LayoutCapture();
         var previous = s_layoutCapture.Value;
         s_layoutCapture.Value = capture;
 
@@ -2777,10 +2782,20 @@ public sealed partial class HtmlRenderer
                 isFlexItem: isFlexOrGridItem);
 
             var snapshot = capture.Snapshot();
-            return (snapshot.TryGetValue(element.Ref, out var metrics) ? metrics : null, capture.LastBaselineY, capture.FirstBaselineY, snapshot, capture.AutoContentHeights.TryGetValue(element.Ref, out var autoHeight) ? autoHeight : null);
+            return (
+                snapshot.TryGetValue(element.Ref, out var metrics) ? metrics : null,
+                capture.LastBaselineY,
+                capture.FirstBaselineY,
+                isHeightOnly ? s_noLaidOutBoxes : snapshot,
+                capture.AutoContentHeights.TryGetValue(element.Ref, out var autoHeight) ? autoHeight : null);
         }
         finally
         {
+            if (isHeightOnly)
+            {
+                LayoutCapture.ReturnTrialCapture(capture);
+            }
+
             s_trialDepth--;
             s_measuringHeightOnly = wasHeightOnly;
             context.PositionedScopes.Pop();

@@ -207,7 +207,26 @@ public sealed partial class HtmlRenderer
     /// <param name="IsHidden">If it is not hit itself (visibility: hidden, pointer-events: none).</param>
     internal readonly record struct HitTestLayer(bool IsLayerRoot, int ZIndex, bool ClipsOverflow, bool ClipsOverflowX, bool ClipsOverflowY, bool IsHidden);
 
-    private readonly record struct LayoutContext(
+    /// <summary>
+    /// A text style, by reference (its value equality compares some fifty members), and the code
+    /// points on either side of a space measured in it.
+    /// </summary>
+    private readonly struct SpaceWidthKey(RenderTextStyle style, int left, int right) : IEquatable<SpaceWidthKey>
+    {
+        private readonly RenderTextStyle _style = style;
+        private readonly int _left = left;
+        private readonly int _right = right;
+
+        public bool Equals(SpaceWidthKey other) => ReferenceEquals(_style, other._style) && _left == other._left && _right == other._right;
+
+        public override bool Equals(object? obj) => obj is SpaceWidthKey other && Equals(other);
+
+        public override int GetHashCode() => HashCode.Combine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_style), _left, _right);
+    }
+
+    // A class, not a struct: it is passed down every layout call, which then hands on one
+    // reference instead of a copy of its two dozen fields.
+    private sealed record class LayoutContext(
         int Width,
         int Height,
         RenderColor TextColor,
@@ -241,6 +260,9 @@ public sealed partial class HtmlRenderer
         public IRenderDevice? Device { get; init; }
 
         public System.Collections.Concurrent.ConcurrentDictionary<IShadowRoot, IStyleCollection>? ShadowStyleCollections { get; init; }
+
+        /// <summary>The width of the space between two characters in a text style, for this layout (see <see cref="HtmlRenderer.MeasureSpaceBetween"/>).</summary>
+        public Dictionary<SpaceWidthKey, float> SpaceWidths { get; } = new();
 
         /// <summary>The text styles resolved from each style map, kept as long as the map (see <see cref="HtmlRenderer.ResolveTextStyle"/>).</summary>
         public System.Runtime.CompilerServices.ConditionalWeakTable<Dictionary<string, string>, TextStyleMemo> TextStyles { get; } = new();
@@ -347,6 +369,37 @@ public sealed partial class HtmlRenderer
         public IReadOnlyDictionary<IElement, ElementLayoutMetrics> Snapshot()
         {
             return _metricsByElement;
+        }
+
+        // Captures of height-only trials, kept for the next one (see RentTrialCapture): a flex row
+        // measures every item that way, and each trial used to grow a dictionary of its own.
+        [ThreadStatic]
+        private static Stack<LayoutCapture>? t_trialPool;
+
+        // A capture holding more boxes than this is dropped rather than kept, so a pooled one never
+        // keeps a whole page's worth of entries alive.
+        private const int MaxPooledBoxes = 512;
+
+        /// <summary>A capture for a trial whose metrics are read before it ends (see <see cref="ReturnTrialCapture"/>).</summary>
+        public static LayoutCapture RentTrialCapture() => t_trialPool is { Count: > 0 } pool ? pool.Pop() : new LayoutCapture();
+
+        /// <summary>Takes back a capture from <see cref="RentTrialCapture"/>, emptied, once nothing reads it any more.</summary>
+        public static void ReturnTrialCapture(LayoutCapture capture)
+        {
+            if (capture._metricsByElement.Count > MaxPooledBoxes || capture.RecordOrder.Count > MaxPooledBoxes || capture.AutoContentHeights.Count > MaxPooledBoxes)
+            {
+                return;
+            }
+
+            capture._metricsByElement.Clear();
+            capture.RecordOrder.Clear();
+            capture.AutoContentHeights.Clear();
+            capture.LastBaselineY = null;
+            capture.FirstBaselineY = null;
+            capture.NextItem = null;
+            capture.BodyFlow = null;
+            capture.Canvas = null;
+            (t_trialPool ??= new Stack<LayoutCapture>()).Push(capture);
         }
     }
 
@@ -2130,12 +2183,13 @@ public sealed partial class HtmlRenderer
         // IsReplacedElement/ResolveFormControlKind guards above) - an <svg>'s own generated-content
         // pseudo is not itself the foreign-namespaced SVG subtree, and must still get to paint its own
         // single synthetic text child below rather than being emptied out like the real <svg> root is.
-        var orderedChildren = element is not IPseudoElement &&
+        IReadOnlyList<IRenderNode> orderedChildren = element is not IPseudoElement &&
                                (string.Equals(tagName, "svg", StringComparison.OrdinalIgnoreCase) ||
                                PaintsOwnContent(formControlKind) ||
                                (formControlKind == FormControlKind.TextArea && ResolveChangedTextAreaValue(element) is not null))
             ? []
-            : OrderChildrenForLayout(node.Children, context).ToList();
+            // the render tree's own list when no child is lifted below the others, read but never changed here
+            : OrderChildrenForLayout(node.Children, context);
         // a control painting its own label (or selected option) has no children to lay out as items
         var layoutsItems = !PaintsOwnContent(formControlKind);
 
@@ -8120,7 +8174,7 @@ public sealed partial class HtmlRenderer
     private static Dictionary<string, string> CreateComputedStyleMap(ICssStyleDeclaration style, IElement? element, LayoutContext? context)
     {
         var map = new StyleMap();
-        var explicitDeclarations = context.HasValue ? GetExplicitDeclarations(context.Value, element) : null;
+        var explicitDeclarations = context is not null ? GetExplicitDeclarations(context, element) : null;
         var inlineStyle = element?.GetAttribute("style");
 
         var displayValue = style.GetDisplay();
@@ -9144,7 +9198,7 @@ public sealed partial class HtmlRenderer
     /// static position (and the position of a z-indexed in-flow box) depends on; their commands
     /// are moved above the in-flow ones by <see cref="PaintOrder"/> once laid out.
     /// </summary>
-    private static IEnumerable<IRenderNode> OrderChildrenForLayout(IEnumerable<IRenderNode> children, LayoutContext context)
+    private static IReadOnlyList<IRenderNode> OrderChildrenForLayout(IEnumerable<IRenderNode> children, LayoutContext context)
     {
         var list = children as IReadOnlyList<IRenderNode> ?? children.ToList();
         List<IRenderNode>? negatives = null;
@@ -13955,7 +14009,16 @@ public sealed partial class HtmlRenderer
     /// to load, paints nothing.
     /// </summary>
     private static List<BackgroundLayer> ParseBackgroundLayers(Dictionary<string, string> styleMap, IElement element) =>
-        ParseImageLayers(styleMap, element, "background", url => TryGetOrLoadBackgroundImageResource(element, url, out var resource) ? resource : null);
+        // nearly every box has no background image, and is asked for its box style several times a layout
+        HasNoImageLayers(styleMap, "background-image")
+            ? []
+            : ParseImageLayers(styleMap, element, "background", url => TryGetOrLoadBackgroundImageResource(element, url, out var resource) ? resource : null);
+
+    /// <summary>Whether the `background-image` or `mask-image` (<paramref name="property"/>) of a box is unset or `none`.</summary>
+    private static bool HasNoImageLayers(Dictionary<string, string> styleMap, string property) =>
+        !styleMap.TryGetValue(property, out var images) ||
+        string.IsNullOrWhiteSpace(images) ||
+        images.AsSpan().Trim().Equals("none", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The layers of `background-image` or `mask-image` (<paramref name="prefix"/>), each with
@@ -16175,17 +16238,32 @@ public sealed partial class HtmlRenderer
     /// </summary>
     private static float MeasureSpaceBetween(LayoutContext context, ReadOnlySpan<char> before, ReadOnlySpan<char> after, RenderTextStyle textStyle)
     {
-        var style = textStyle with { ShapingContextBefore = null, ShapingContextAfter = null };
-        var left = LastCharacter(before);
-        var right = FirstCharacter(after);
-        var width = MeasureTextWidth(context, string.Concat(left, " ", right), style) - MeasureTextWidth(context, left, style) - MeasureTextWidth(context, right, style);
-        return Math.Max(0f, width) + textStyle.WordSpacing;
+        var leftChars = LastCharacterSpan(before);
+        var rightChars = FirstCharacterSpan(after);
+        // the same few pairs of characters come round on every line of a run of text in one style
+        var key = new SpaceWidthKey(textStyle, CodePoint(leftChars), CodePoint(rightChars));
 
-        static string LastCharacter(ReadOnlySpan<char> text) =>
-            (text.Length > 1 && char.IsLowSurrogate(text[^1]) ? text[^2..] : text[^1..]).ToString();
+        if (!context.SpaceWidths.TryGetValue(key, out var spaceWidth))
+        {
+            var style = textStyle.ShapingContextBefore is null && textStyle.ShapingContextAfter is null
+                ? textStyle
+                : textStyle with { ShapingContextBefore = null, ShapingContextAfter = null };
+            var left = leftChars.ToString();
+            var right = rightChars.ToString();
+            spaceWidth = Math.Max(0f, MeasureTextWidth(context, string.Concat(left, " ", right), style) - MeasureTextWidth(context, left, style) - MeasureTextWidth(context, right, style));
+            context.SpaceWidths[key] = spaceWidth;
+        }
 
-        static string FirstCharacter(ReadOnlySpan<char> text) =>
-            (text.Length > 1 && char.IsHighSurrogate(text[0]) ? text[..2] : text[..1]).ToString();
+        return spaceWidth + textStyle.WordSpacing;
+
+        static ReadOnlySpan<char> LastCharacterSpan(ReadOnlySpan<char> text) =>
+            text.Length > 1 && char.IsLowSurrogate(text[^1]) ? text[^2..] : text[^1..];
+
+        static ReadOnlySpan<char> FirstCharacterSpan(ReadOnlySpan<char> text) =>
+            text.Length > 1 && char.IsHighSurrogate(text[0]) ? text[..2] : text[..1];
+
+        static int CodePoint(ReadOnlySpan<char> character) =>
+            character.Length == 2 && char.IsSurrogatePair(character[0], character[1]) ? char.ConvertToUtf32(character[0], character[1]) : character[0];
     }
 
     private static float MeasureTextWidth(LayoutContext context, string text, RenderTextStyle textStyle)
