@@ -181,7 +181,7 @@ public sealed partial class HtmlRenderer
             {
                 var paintsOver = displayList.Commands.Count > childRangeStart && child is ElementRenderNode blockChild &&
                                  GetOrCreateStyleMap(context, blockChild.Ref, blockChild.ComputedStyle) is var blockStyle &&
-                                 !IsFloated(blockStyle) && !PaintsAboveFlow(blockStyle);
+                                 !IsFloated(blockStyle) && !PaintsAboveFlow(blockStyle) && !IsStackingContextInFlow(blockStyle);
                 // a block cleared past floats starts below them
                 var blockTop = float.IsNaN(clearedTop) ? childTop : Math.Max(childTop, clearedTop);
                 (flowBlocks ??= []).Add((paintedBeforeChild, floats.Painted.Count, paintsOver ? displayList.Commands[childRangeStart] : null, blockTop, Math.Max(blockTop, cursorY)));
@@ -226,7 +226,7 @@ public sealed partial class HtmlRenderer
             if (flowBlocks is not null && floats.Painted.Count > paintedFloatsStart)
             {
                 var flowRoot = children.Count > 0 ? (children[0] switch { ElementRenderNode e => e.Parent, TextRenderNode t => t.Parent, _ => null }) as ElementRenderNode : null;
-                RaiseFloatsAboveBlocks(flowRoot?.Ref, floats, paintedFloatsStart, flowBlocks, negativeZIndexRanges, displayList, flowCommandsStart);
+                RaiseFloatsAboveBlocks(flowRoot?.Ref, floats, paintedFloatsStart, flowBlocks, negativeZIndexRanges, displayList, flowCommandsStart, context);
             }
         }
     }

@@ -83,7 +83,7 @@ public sealed partial class HtmlRenderer
             if (!growsBody || body is null || documentElement is null || _stickies.Count > 0 ||
                 !_metrics.TryGetValue(body, out var bodyBox) || !_metrics.TryGetValue(documentElement, out var rootBox) || rootBox.OwnBox is not { } rootOwnBox ||
                 !_context.StyleMapCache.TryGetValue(body, out var bodyStyle) || !_context.StyleMapCache.TryGetValue(documentElement, out var rootStyle) ||
-                !FollowsContent(bodyStyle) || !FollowsContent(rootStyle) || PaintsAboveFlow(bodyStyle) || IsStickyPositioned(bodyStyle) ||
+                !FollowsContent(bodyStyle) || !FollowsContent(rootStyle) || PaintsAboveFlow(bodyStyle) || IsStackingContextInFlow(bodyStyle) || IsStickyPositioned(bodyStyle) ||
                 !GrowsWithContent(bodyStyle, mustBeTransparent: !IsTransparent(rootStyle)) || bodyBox.BorderBoxHeight + deltaY <= 0f)
             {
                 return false;
@@ -253,7 +253,7 @@ public sealed partial class HtmlRenderer
 
             while (pending.TryPop(out var current))
             {
-                if (_context.StyleMapCache.TryGetValue(current, out var styleMap) && (PaintsAboveFlow(styleMap) || IsStickyPositioned(styleMap)))
+                if (_context.StyleMapCache.TryGetValue(current, out var styleMap) && (PaintsAboveFlow(styleMap) || IsStackingContextInFlow(styleMap) || IsStickyPositioned(styleMap)))
                 {
                     return false;
                 }
@@ -356,7 +356,7 @@ public sealed partial class HtmlRenderer
 
         // a block as tall as its content, painting nothing but (where it may) its background color, which grows with it
         private static bool GrowsWithContent(Dictionary<string, string> styleMap, bool mustBeTransparent, bool allowsFlex = false) =>
-            FollowsContent(styleMap, allowsFlex) && !PaintsAboveFlow(styleMap) && !IsStickyPositioned(styleMap) &&
+            FollowsContent(styleMap, allowsFlex) && !PaintsAboveFlow(styleMap) && !IsStackingContextInFlow(styleMap) && !IsStickyPositioned(styleMap) &&
             (!mustBeTransparent || IsTransparent(styleMap)) && IsNone(styleMap.GetValueOrDefault("border-top-style")) &&
             IsNone(styleMap.GetValueOrDefault("mask-image")) && IsNone(styleMap.GetValueOrDefault("clip-path"));
 

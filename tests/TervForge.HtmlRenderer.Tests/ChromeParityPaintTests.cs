@@ -127,6 +127,64 @@ public sealed class ChromeParityPaintTests
         Assert.True(IndexOfFill(commands, new RenderColor(0, 0, 255)) < IndexOfFill(commands, new RenderColor(204, 204, 204)));
     }
 
+    [Fact]
+    public async Task Float_InAStickyHeader_ScrollsWithTheHeaderAndLeavesTheNextBlockInPlace()
+    {
+        // a float overflowing a sticky header stays in it: the commands after the header kept
+        // its range, so on scroll the next block moved with the header and the logo stayed
+        var document = await ParseAsync("""
+            <html><body style="margin:0">
+              <header style="position:sticky;top:0;height:30px;background:rgb(238,238,238)"><div style="float:left;width:40px;height:60px;background:rgb(0,0,255)"></div>Head</header>
+              <main style="background:rgb(204,204,204);height:2000px">Para</main>
+            </body></html>
+            """);
+        var snapshot = HtmlRenderer.LayoutSnapshot.LayOut(document, document.Context.GetService<IRenderDevice>()!, RendererServices.TextMeasurer, 0f, 0, isFrame: false, out var list);
+
+        var scrolled = snapshot.WithStickyOffsets(list, 200f).Commands;
+        var sticky = scrolled.OfType<PushTransformCommand>().Single(push => push.Transform.F == 200f);
+        var stickyStart = IndexOfCommand(scrolled, sticky);
+        var stickyEnd = stickyStart + scrolled.Skip(stickyStart).TakeWhile(command => command is not PopTransformCommand).Count();
+
+        Assert.InRange(IndexOfFill(scrolled, new RenderColor(0, 0, 255)), stickyStart, stickyEnd);
+        Assert.NotInRange(IndexOfFill(scrolled, new RenderColor(204, 204, 204)), stickyStart, stickyEnd);
+        Assert.NotInRange(IndexOfCommand(scrolled, scrolled.OfType<DrawTextCommand>().Single(text => text.Text == "Para")), stickyStart, stickyEnd);
+    }
+
+    [Theory]
+    [InlineData("position:relative")]
+    [InlineData("opacity:0.5")]
+    [InlineData("transform:translateX(1px)")]
+    public async Task Float_InABoxPaintedAsOne_StaysInIt(string style)
+    {
+        var document = await ParseAsync($$"""
+            <html><body style="margin:0">
+              <div style="{{style}};background:rgb(238,238,238)"><div style="float:left;width:40px;height:60px;background:rgb(0,0,255)"></div>Head</div>
+              <div style="background:rgb(204,204,204);height:100px">next</div>
+            </body></html>
+            """);
+
+        var commands = BuildDisplayList(document).Commands;
+        var floatIndex = IndexOfFill(commands, new RenderColor(0, 0, 255));
+
+        // painted right after the box's own background, as part of the box, which like Chrome
+        // paints above the block after it
+        Assert.Equal(IndexOfFill(commands, new RenderColor(238, 238, 238)), commands.Take(floatIndex).ToList().FindLastIndex(command => command is FillRectCommand));
+        Assert.True(floatIndex > IndexOfFill(commands, new RenderColor(204, 204, 204)));
+    }
+
+    private static int IndexOfCommand(IReadOnlyList<RenderCommand> commands, RenderCommand command)
+    {
+        for (var index = 0; index < commands.Count; index++)
+        {
+            if (ReferenceEquals(commands[index], command))
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    }
+
     public static TheoryData<string, Action<IDocument>> FloatPageChanges => new()
     {
         { "text in the block of the float", document => document.GetElementById("text")!.TextContent = "Some more text that wraps beside the float onto a second line" },
@@ -138,16 +196,29 @@ public sealed class ChromeParityPaintTests
 
     [Theory]
     [MemberData(nameof(FloatPageChanges))]
-    public async Task AChangeNearARaisedFloat_PaintsTheFrameOfAFullLayout(string change, Action<IDocument> apply)
+    public Task AChangeNearARaisedFloat_PaintsTheFrameOfAFullLayout(string change, Action<IDocument> apply) =>
+        AssertChangePaintsFullLayoutFrameAsync(change, apply, string.Empty);
+
+    [Theory]
+    [MemberData(nameof(FloatPageChanges))]
+    public Task AChangeNearAFloatInAnOpacityGroup_PaintsTheFrameOfAFullLayout(string change, Action<IDocument> apply) =>
+        AssertChangePaintsFullLayoutFrameAsync(change, apply, "opacity:0.5");
+
+    [Theory]
+    [MemberData(nameof(FloatPageChanges))]
+    public Task AChangeNearAFloatInARelativeBox_PaintsTheFrameOfAFullLayout(string change, Action<IDocument> apply) =>
+        AssertChangePaintsFullLayoutFrameAsync(change, apply, "position:relative");
+
+    private static async Task AssertChangePaintsFullLayoutFrameAsync(string change, Action<IDocument> apply, string wrapStyle)
     {
         var context = BrowsingContext.New(Configuration.Default.WithCss().WithRenderDevice(new DefaultRenderDevice
         {
             ViewPortWidth = 300, ViewPortHeight = 400, DeviceWidth = 300, DeviceHeight = 400, FontSize = 16,
         }));
-        var document = await context.OpenAsync(request => request.Content("""
+        var document = await context.OpenAsync(request => request.Content($$"""
             <html><body style="margin:0;font:14px sans-serif">
               <p id="first" style="margin:0">First</p>
-              <div id="wrap"><div id="float" style="float:left;width:50px;height:50px;background:rgb(0,0,255)"></div><span id="text">short</span></div>
+              <div id="wrap" style="{{wrapStyle}}"><div id="float" style="float:left;width:50px;height:50px;background:rgb(0,0,255)"></div><span id="text">short</span></div>
               <div id="next" style="background:rgb(204,204,204);height:30px">next</div>
               <p id="last">Last</p>
             </body></html>

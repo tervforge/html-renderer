@@ -1732,7 +1732,7 @@ public sealed partial class HtmlRenderer
                         return false;
                     }
 
-                    if (PaintsAboveFlow(styleMap) && displayList.Commands.Count > commandStart)
+                    if ((PaintsAboveFlow(styleMap) || IsStackingContextInFlow(styleMap)) && displayList.Commands.Count > commandStart)
                     {
                         _appendedRelative.Add(new RaisedChild(element, 0, displayList.Commands[commandStart], displayList.Commands.Count - commandStart));
                     }

@@ -196,7 +196,8 @@ public sealed partial class HtmlRenderer
         List<(int PaintedBefore, int PaintedAfter, RenderCommand? First, float Top, float Bottom)> blocks,
         List<(int StartIndex, int Count)> negativeZIndexRanges,
         DisplayList displayList,
-        int flowStart)
+        int flowStart,
+        LayoutContext context)
     {
         var capture = s_layoutCapture.Value;
 
@@ -225,7 +226,8 @@ public sealed partial class HtmlRenderer
             {
                 var block = blocks[later];
 
-                if (block.First is not null && block.PaintedBefore > index && block.Top < painted.Bottom && block.Bottom > painted.Top)
+                if (block.First is not null && block.PaintedBefore > index && block.Top < painted.Bottom && block.Bottom > painted.Top &&
+                    !PaintsWithAncestor(painted.Element, flowRoot, context))
                 {
                     (raised ??= []).Add(painted);
                     break;
@@ -258,13 +260,40 @@ public sealed partial class HtmlRenderer
         }
 
         var commands = displayList.Commands;
+        // a float inside an effect of a box in the flow (opacity, transform, clip...) paints within it
+        var scopeDepth = 0;
+        HashSet<RenderCommand>? inScope = null;
 
         for (var index = Math.Max(0, flowStart); index < commands.Count; index++)
         {
             if (starts.ContainsKey(commands[index]))
             {
                 starts[commands[index]] = index;
+
+                if (scopeDepth > 0)
+                {
+                    (inScope ??= new HashSet<RenderCommand>(ReferenceEqualityComparer.Instance)).Add(commands[index]);
+                }
             }
+
+            scopeDepth += commands[index] switch
+            {
+                PushClipCommand or PushClipShapeCommand or PushTransformCommand or PushOpacityCommand or PushFilterCommand or
+                    PushBlendModeCommand or PushMaskCommand or PushViewportAnchorCommand or PushTextFragmentCommand => 1,
+                PopClipCommand or PopTransformCommand or PopOpacityCommand or PopFilterCommand or
+                    PopBlendModeCommand or PopMaskCommand or PopViewportAnchorCommand or PopTextFragmentCommand => -1,
+                _ => 0,
+            };
+        }
+
+        if (inScope is not null)
+        {
+            raised.RemoveAll(painted => inScope.Contains(painted.First));
+        }
+
+        if (raised.Count == 0)
+        {
+            return;
         }
 
         var moves = new List<(int StartIndex, int Count)>();
@@ -354,6 +383,25 @@ public sealed partial class HtmlRenderer
                 raisedFloats[painted.Element] = flowRoot;
             }
         }
+    }
+
+    /// <summary>
+    /// Whether a box between a float and its flow paints as one with its content (positioned,
+    /// sticky, with a z-index, transform, filter or opacity), so the float stays inside it.
+    /// </summary>
+    private static bool PaintsWithAncestor(IElement element, IElement? flowRoot, LayoutContext context)
+    {
+        for (var ancestor = element.ParentElement; ancestor is not null && ancestor != flowRoot; ancestor = ancestor.ParentElement)
+        {
+            if (!context.StyleMapCache.TryGetValue(ancestor, out var style) ||
+                GetPosition(style) is { Length: > 0 } position && !position.Equals("static", StringComparison.OrdinalIgnoreCase) ||
+                HasExplicitZIndex(style) || HasTransformLikeEffect(style) || ParseCssOpacity(style) < 1f)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

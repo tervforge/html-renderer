@@ -9197,7 +9197,7 @@ public sealed partial class HtmlRenderer
             {
                 var styleMap = GetOrCreateStyleMap(context, element.Ref, element.ComputedStyle);
 
-                if (PaintsAboveFlow(styleMap) && ParseZIndex(styleMap) >= 0)
+                if ((PaintsAboveFlow(styleMap) || IsStackingContextInFlow(styleMap)) && ParseZIndex(styleMap) >= 0)
                 {
                     _raised.Add((ParseZIndex(styleMap), _raised.Count, displayList.Commands[start], count, element.Ref));
                 }
@@ -9224,6 +9224,14 @@ public sealed partial class HtmlRenderer
             }
         }
     }
+
+    /// <summary>
+    /// Whether a box without a position makes a stacking context (opacity, transform, filter),
+    /// which paints with the positioned boxes of z-index 0, above the in-flow blocks and floats
+    /// (CSS 2.2 Appendix E, CSS Color 4 opacity).
+    /// </summary>
+    private static bool IsStackingContextInFlow(Dictionary<string, string> styleMap) =>
+        ParseCssOpacity(styleMap) < 1f || HasTransformLikeEffect(styleMap);
 
     private static bool PaintsAboveFlow(Dictionary<string, string> styleMap) =>
         IsOutOfFlowPositioned(styleMap) || HasExplicitZIndex(styleMap) ||
