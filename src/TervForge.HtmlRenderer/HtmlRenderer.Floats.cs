@@ -1,5 +1,8 @@
 namespace TervForge.HtmlRenderer;
 
+using AngleSharp.Dom;
+using TervForge.HtmlRenderer.Rendering;
+
 /// <summary>
 /// Floats (<c>float: left|right</c>) and <c>clear</c>.
 /// </summary>
@@ -155,6 +158,202 @@ public sealed partial class HtmlRenderer
 
         public void Add(float left, float top, float right, float bottom, bool isLeft) =>
             _floats.Add(new PlacedFloat(left, top, right, bottom, isLeft));
+
+        /// <summary>How many floats were placed, to tell the one a box placed for itself.</summary>
+        public int Count => _floats.Count;
+
+        /// <summary>The floats with the commands they painted, in the order they were laid out.</summary>
+        public List<PaintedFloat> Painted { get; } = [];
+
+        /// <summary>
+        /// Notes the commands of the float that was placed last (its margin box), which a flow
+        /// paints over the backgrounds of the blocks after it (see RaiseFloatsAboveBlocks).
+        /// </summary>
+        public void AddPainted(IElement element, RenderCommand first, int count)
+        {
+            var placed = _floats[^1];
+            Painted.Add(new PaintedFloat(element, first, count, placed.Top, placed.Bottom));
+        }
+    }
+
+    /// <summary>A float as painted: its commands and the vertical extent of its margin box.</summary>
+    private readonly record struct PaintedFloat(IElement Element, RenderCommand First, int Count, float Top, float Bottom);
+
+    /// <summary>
+    /// Moves the commands of the floats laid out in a flow above the blocks after them whose
+    /// boxes they overlap (CSS 2.2 Appendix E: the backgrounds of the in-flow blocks of a stacking
+    /// context paint first, then its floats). They are painted with the block whose flow placed
+    /// them, which the backgrounds of the following blocks would cover otherwise. The commands go
+    /// to the end of the flow's in-flow content, below what is positioned (see PaintOrder); the
+    /// lines of the blocks they now paint over avoid them. A float whose commands moved can only
+    /// be laid out again together with that flow (see LayoutSnapshot.MovesRaisedFloat).
+    /// </summary>
+    /// <param name="flowStart">The index of the flow's first command.</param>
+    private static void RaiseFloatsAboveBlocks(
+        IElement? flowRoot,
+        FloatArea floats,
+        int paintedStart,
+        List<(int PaintedBefore, int PaintedAfter, RenderCommand? First, float Top, float Bottom)> blocks,
+        List<(int StartIndex, int Count)> negativeZIndexRanges,
+        DisplayList displayList,
+        int flowStart)
+    {
+        var capture = s_layoutCapture.Value;
+
+        // without the box of the flow, a later layout could not tell what it moved
+        if (flowRoot is null && capture is { RaisedFloats: not null })
+        {
+            return;
+        }
+
+        List<PaintedFloat>? raised = null;
+
+        for (var index = paintedStart; index < floats.Painted.Count; index++)
+        {
+            var painted = floats.Painted[index];
+            var placedIn = -1;
+
+            for (var block = 0; block < blocks.Count && placedIn < 0; block++)
+            {
+                if (index >= blocks[block].PaintedBefore && index < blocks[block].PaintedAfter)
+                {
+                    placedIn = block;
+                }
+            }
+
+            for (var later = placedIn < 0 ? 0 : placedIn + 1; later < blocks.Count; later++)
+            {
+                var block = blocks[later];
+
+                if (block.First is not null && block.PaintedBefore > index && block.Top < painted.Bottom && block.Bottom > painted.Top)
+                {
+                    (raised ??= []).Add(painted);
+                    break;
+                }
+            }
+        }
+
+        if (raised is null)
+        {
+            return;
+        }
+
+        // where the floats and the boxes around them start, found in one pass over the flow
+        var ranges = capture?.Ranges;
+        var starts = new Dictionary<RenderCommand, int>(ReferenceEqualityComparer.Instance);
+        var enclosing = new List<IElement>();
+
+        foreach (var painted in raised)
+        {
+            starts[painted.First] = -1;
+
+            for (var ancestor = painted.Element.ParentElement; ranges is not null && ancestor is not null && ancestor != flowRoot; ancestor = ancestor.ParentElement)
+            {
+                if (ranges.TryGetValue(ancestor, out var range) && !enclosing.Contains(ancestor))
+                {
+                    enclosing.Add(ancestor);
+                    starts[range.First] = -1;
+                }
+            }
+        }
+
+        var commands = displayList.Commands;
+
+        for (var index = Math.Max(0, flowStart); index < commands.Count; index++)
+        {
+            if (starts.ContainsKey(commands[index]))
+            {
+                starts[commands[index]] = index;
+            }
+        }
+
+        var moves = new List<(int StartIndex, int Count)>();
+
+        foreach (var painted in raised)
+        {
+            var start = starts[painted.First];
+
+            // the ranges of the boxes painted below their parent's flow are held as indices
+            if (start < 0 || start + painted.Count > commands.Count)
+            {
+                return;
+            }
+
+            foreach (var (negativeStart, _) in negativeZIndexRanges)
+            {
+                if (negativeStart > start)
+                {
+                    return;
+                }
+            }
+
+            moves.Add((start, painted.Count));
+        }
+
+        moves.Sort(static (a, b) => a.StartIndex.CompareTo(b.StartIndex));
+
+        for (var index = 1; index < moves.Count; index++)
+        {
+            // a float inside a float moves with it
+            if (moves[index].StartIndex < moves[index - 1].StartIndex + moves[index - 1].Count)
+            {
+                return;
+            }
+        }
+
+        // the boxes between a float and the flow keep their other commands together
+        foreach (var ancestor in enclosing)
+        {
+            var (first, count) = ranges![ancestor];
+
+            if (starts[first] is not (>= 0 and var begin))
+            {
+                ranges.Remove(ancestor);
+                continue;
+            }
+
+            var end = begin + count;
+            var newFirst = begin;
+            var newCount = count;
+
+            // the moves are sorted: those inside take their commands out, and one at its start its first command
+            foreach (var (moveStart, moveCount) in moves)
+            {
+                if (moveStart >= begin && moveStart + moveCount <= end)
+                {
+                    newCount -= moveCount;
+
+                    if (moveStart == newFirst)
+                    {
+                        newFirst = moveStart + moveCount;
+                    }
+                }
+            }
+
+            if (newFirst >= end)
+            {
+                newFirst = -1;
+            }
+
+            if (newFirst < 0 || newCount <= 0)
+            {
+                ranges.Remove(ancestor);
+            }
+            else
+            {
+                ranges[ancestor] = (commands[newFirst], newCount);
+            }
+        }
+
+        displayList.MoveRangesToEnd(moves);
+
+        if (flowRoot is not null && capture is { RaisedFloats: { } raisedFloats })
+        {
+            foreach (var painted in raised)
+            {
+                raisedFloats[painted.Element] = flowRoot;
+            }
+        }
     }
 
     /// <summary>

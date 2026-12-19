@@ -313,6 +313,9 @@ public sealed partial class HtmlRenderer
         /// <summary>The commands of the boxes with <see cref="Entries"/>, for replacing them in a frame (see <see cref="LayoutSnapshot"/>).</summary>
         public Dictionary<IElement, (RenderCommand First, int Count)>? Ranges { get; init; }
 
+        /// <summary>The floats whose commands a flow moved above the blocks after them, with that flow's box (see RaiseFloatsAboveBlocks).</summary>
+        public Dictionary<IElement, IElement>? RaisedFloats { get; init; }
+
         /// <summary>What blocks gave their children to start their layouts from (see <see cref="LayoutSnapshot"/>); none for trial layouts.</summary>
         public Dictionary<IElement, ContainerEntry>? Containers { get; init; }
 
@@ -12867,7 +12870,7 @@ public sealed partial class HtmlRenderer
     /// transparent background still fills the box of flex and grid containers.
     /// </summary>
     private static void PaintBoxDecorations(DisplayList displayList, LayoutContext context, Dictionary<string, string> styleMap, ElementRenderNode node, BoxStyle box, RenderRect borderBox, EdgeSizes border, EdgeSizes padding, bool fillsTransparentBackground) =>
-        PaintBoxDecorations(displayList, context, styleMap, node.Ref, GetPaintKey(node), box, borderBox, border, padding, fillsTransparentBackground);
+        PaintBoxDecorations(displayList, context, styleMap, node.Ref, GetPaintKey(node), box, borderBox, border, padding, fillsTransparentBackground, HasNativeControlLook(styleMap, node, box));
 
     /// <summary>
     /// What identifies a box from layout to layout (see <see cref="PaintAnchorCommand"/>): its
@@ -12876,13 +12879,31 @@ public sealed partial class HtmlRenderer
     internal static object GetPaintKey(ElementRenderNode node) =>
         node.Ref is IPseudoElement pseudo && node.Parent is { } host ? (host.Ref, pseudo.PseudoName) : node.Ref;
 
-    private static void PaintBoxDecorations(DisplayList displayList, LayoutContext context, Dictionary<string, string> styleMap, IElement element, object key, BoxStyle box, RenderRect borderBox, EdgeSizes border, EdgeSizes padding, bool fillsTransparentBackground)
+    private static void PaintBoxDecorations(DisplayList displayList, LayoutContext context, Dictionary<string, string> styleMap, IElement element, object key, BoxStyle box, RenderRect borderBox, EdgeSizes border, EdgeSizes padding, bool fillsTransparentBackground, bool nativeControlLook = false)
     {
         var isAnchored = context.RecordsPaintAnchors && s_trialDepth == 0;
 
         if (isAnchored)
         {
             displayList.Add(new PaintAnchorCommand(element, key, borderBox, new RenderRect(border.Left, border.Top, border.Right, border.Bottom), new RenderRect(padding.Left, padding.Top, padding.Right, padding.Bottom), fillsTransparentBackground));
+        }
+
+        var borderBoxStyle = box;
+
+        if (nativeControlLook)
+        {
+            // Browsers paint such a control with their theme: a thin rounded frame in the color of
+            // the border, though its 2px default border takes the room it has in the layout.
+            const float themeRadius = 2f;
+            var radius = box.BorderRadius.IsZero
+                ? new RenderCornerRadii(themeRadius, themeRadius, themeRadius, themeRadius, themeRadius, themeRadius, themeRadius, themeRadius)
+                : box.BorderRadius;
+            box = box with { BorderRadius = radius };
+            borderBoxStyle = box with
+            {
+                BorderWidth = new EdgeSizes(1f, 1f, 1f, 1f),
+                BorderStyle = new EdgeBorderStyle(BorderStyleKind.Solid, BorderStyleKind.Solid, BorderStyleKind.Solid, BorderStyleKind.Solid),
+            };
         }
 
         if (fillsTransparentBackground && box.BackgroundPaint is RenderColorPaint colorPaint && colorPaint.Color.A == 0)
@@ -12895,7 +12916,7 @@ public sealed partial class HtmlRenderer
         }
 
         PaintBoxShadows(displayList, box.BoxShadows, borderBox.X, borderBox.Y, borderBox.Width, borderBox.Height, box.BorderRadius);
-        PaintBoxBorder(displayList, styleMap, element, box, borderBox.X, borderBox.Y, borderBox.Width, borderBox.Height);
+        PaintBoxBorder(displayList, styleMap, element, borderBoxStyle, borderBox.X, borderBox.Y, borderBox.Width, borderBox.Height);
         PaintOutline(displayList, styleMap, borderBox.X, borderBox.Y, borderBox.Width, borderBox.Height);
 
         if (isAnchored)
@@ -13022,6 +13043,46 @@ public sealed partial class HtmlRenderer
         }
 
         return result;
+    }
+
+    private static readonly RenderColor NativeControlBorderColor = new(118, 118, 118);
+    private static readonly RenderColor NativeButtonFaceColor = new(239, 239, 239);
+
+    /// <summary>
+    /// Whether a text field or a button still has the border and background of the default style
+    /// sheet (2px inset or outset in #767676 on white or #efefef), so that, as in Chrome, it keeps
+    /// the look of the theme. Any other border or background, or `appearance: none`, makes it an
+    /// ordinary box painted with its CSS border.
+    /// </summary>
+    private static bool HasNativeControlLook(Dictionary<string, string> styleMap, ElementRenderNode node, BoxStyle box)
+    {
+        // most boxes have no such border
+        if (box.BorderWidth.Top != 2f || box.BorderStyle.Top is not (BorderStyleKind.Inset or BorderStyleKind.Outset))
+        {
+            return false;
+        }
+
+        var kind = ResolveFormControlKind(node);
+        var (style, background) = kind switch
+        {
+            FormControlKind.TextLike or FormControlKind.DateTime => (BorderStyleKind.Inset, new RenderColor(255, 255, 255)),
+            FormControlKind.Button => (BorderStyleKind.Outset, NativeButtonFaceColor),
+            _ => ((BorderStyleKind?)null, default(RenderColor)),
+        };
+
+        if (style is not { } expected || HasNoNativeAppearance(styleMap) || box.BackgroundColor != background ||
+            box.BackgroundLayers is { Count: > 0 } || box.BackgroundPaint is not RenderColorPaint)
+        {
+            return false;
+        }
+
+        var width = box.BorderWidth;
+        var styles = box.BorderStyle;
+        var colors = box.BorderColor;
+        return width.Top == 2f && width.Right == 2f && width.Bottom == 2f && width.Left == 2f &&
+               styles.Top == expected && styles.Right == expected && styles.Bottom == expected && styles.Left == expected &&
+               colors.Top == NativeControlBorderColor && colors.Right == NativeControlBorderColor &&
+               colors.Bottom == NativeControlBorderColor && colors.Left == NativeControlBorderColor;
     }
 
     /// <summary>
@@ -13301,11 +13362,16 @@ public sealed partial class HtmlRenderer
         var bottom = border.Bottom > 0f && IsPaintedBorderStyle(styles.Bottom);
         var left = border.Left > 0f && IsPaintedBorderStyle(styles.Left);
 
-        return (top && right && color.Top != color.Right) ||
+        // The 3D styles shade the top/left and bottom/right edges differently even in one color,
+        // and those shades meet on the diagonals as well.
+        return (top && right && (color.Top != color.Right || IsShadedBorderStyle(styles.Top) || IsShadedBorderStyle(styles.Right))) ||
             (right && bottom && color.Right != color.Bottom) ||
-            (bottom && left && color.Bottom != color.Left) ||
+            (bottom && left && (color.Bottom != color.Left || IsShadedBorderStyle(styles.Bottom) || IsShadedBorderStyle(styles.Left))) ||
             (left && top && color.Left != color.Top);
     }
+
+    private static bool IsShadedBorderStyle(BorderStyleKind style) =>
+        style is BorderStyleKind.Inset or BorderStyleKind.Outset or BorderStyleKind.Groove or BorderStyleKind.Ridge;
 
     private static bool HasBrokenStyle(EdgeBorderStyle styles) =>
         styles.Top is BorderStyleKind.Dashed or BorderStyleKind.Dotted ||
@@ -13358,7 +13424,7 @@ public sealed partial class HtmlRenderer
 
             // A border style is a set of bands across the border's thickness, each a fraction of
             // the full width (from the outer edge inwards) with its own color.
-            foreach (var (from, to, bandColor) in GetBorderBands(side.Style, side.Color, side.IsTopOrLeft))
+            foreach (var (from, to, bandColor) in GetBorderBands(side.Style, side.Color, side.IsTopOrLeft, side.Width))
             {
                 displayList.FillRing(
                     InsetBox(x, y, width, height, border, from),
@@ -13408,43 +13474,78 @@ public sealed partial class HtmlRenderer
     /// <summary>
     /// The bands a border style paints across the border's thickness, as fractions of the width
     /// measured from the outer edge. `inset`/`outset` shade the top/left and bottom/right edges
-    /// differently; `groove`/`ridge` split each edge into two oppositely shaded halves.
+    /// differently; `groove`/`ridge` split each edge into two oppositely shaded halves. Like Chrome,
+    /// `double` and `groove`/`ridge` split whole pixels: the outer stripe of a double border is
+    /// (w + 1) / 3 pixels and the inner w - (2w + 1) / 3; the outer half of a groove is (w + 1) / 2.
     /// </summary>
-    private static IEnumerable<(float From, float To, RenderColor Color)> GetBorderBands(BorderStyleKind style, RenderColor color, bool isTopOrLeft)
+    private static IEnumerable<(float From, float To, RenderColor Color)> GetBorderBands(BorderStyleKind style, RenderColor color, bool isTopOrLeft, float width)
     {
-        var dark = ShadeBorderColor(color);
-
-        switch (style)
+        if (style is BorderStyleKind.Inset or BorderStyleKind.Outset or BorderStyleKind.Groove or BorderStyleKind.Ridge)
         {
-            case BorderStyleKind.Double:
-                yield return (0f, 1f / 3f, color);
-                yield return (2f / 3f, 1f, color);
-                break;
-            case BorderStyleKind.Inset:
-                yield return (0f, 1f, isTopOrLeft ? dark : color);
-                break;
-            case BorderStyleKind.Outset:
-                yield return (0f, 1f, isTopOrLeft ? color : dark);
-                break;
-            case BorderStyleKind.Groove:
-                yield return (0f, 0.5f, isTopOrLeft ? dark : color);
-                yield return (0.5f, 1f, isTopOrLeft ? color : dark);
-                break;
-            case BorderStyleKind.Ridge:
-                yield return (0f, 0.5f, isTopOrLeft ? color : dark);
-                yield return (0.5f, 1f, isTopOrLeft ? dark : color);
-                break;
-            default:
-                yield return (0f, 1f, color);
-                break;
+            var (dark, light) = ShadeBorderColors(color);
+            // inset: top/left dark; outset: bottom/right dark. groove: outer half as inset, inner as outset; ridge the reverse.
+            var outerDark = style is BorderStyleKind.Inset or BorderStyleKind.Groove ? isTopOrLeft : !isTopOrLeft;
+            var outerColor = outerDark ? dark : light;
+            var innerColor = outerDark ? light : dark;
+
+            if (style is BorderStyleKind.Inset or BorderStyleKind.Outset)
+            {
+                yield return (0f, 1f, outerColor);
+                yield break;
+            }
+
+            var half = width >= 2f ? MathF.Floor((MathF.Round(width) + 1f) / 2f) / width : 0.5f;
+            yield return (0f, half, outerColor);
+            yield return (half, 1f, innerColor);
+            yield break;
         }
+
+        if (style == BorderStyleKind.Double && width >= 3f)
+        {
+            var whole = MathF.Round(width);
+            var outer = MathF.Floor((whole + 1f) / 3f);
+            var inner = whole - MathF.Floor(((whole * 2f) + 1f) / 3f);
+            yield return (0f, outer / width, color);
+            yield return (1f - (inner / width), 1f, color);
+            yield break;
+        }
+
+        yield return (0f, 1f, color);
     }
 
     /// <summary>
-    /// The darker shade the 3D border styles use for their shadowed edges.
+    /// The shadowed and lit shades of the 3D border styles, as Chrome makes them: the darker shade
+    /// scales the color so its largest channel drops by a third of full brightness, the lighter one
+    /// so it rises by a third (capped at full). Black has no darker shade, so it is first lightened
+    /// to #545454 and that is lightened again for the lit edge.
     /// </summary>
-    private static RenderColor ShadeBorderColor(RenderColor color) =>
-        new((byte)(color.R * 2 / 3), (byte)(color.G * 2 / 3), (byte)(color.B * 2 / 3), color.A);
+    private static (RenderColor Dark, RenderColor Light) ShadeBorderColors(RenderColor color)
+    {
+        if (color.R == 0 && color.G == 0 && color.B == 0)
+        {
+            var lifted = new RenderColor(0x54, 0x54, 0x54, color.A);
+            return (lifted, LightenBorderColor(lifted));
+        }
+
+        var max = Math.Max(color.R, Math.Max(color.G, color.B)) / 255f;
+        var darken = Math.Max(0f, (max - 0.33f) / max);
+        return (ScaleBorderColor(color, darken), LightenBorderColor(color));
+    }
+
+    private static RenderColor LightenBorderColor(RenderColor color)
+    {
+        var max = Math.Max(color.R, Math.Max(color.G, color.B)) / 255f;
+        return ScaleBorderColor(color, Math.Min(1f, max + 0.33f) / max);
+    }
+
+    private static RenderColor ScaleBorderColor(RenderColor color, float factor)
+    {
+        // Chrome scales the 0..1 channel and truncates it times just under 256.
+        static byte Scale(byte channel, float factor) =>
+            (byte)Math.Clamp((int)((channel / 255f) * factor * 255.99998f), 0, 255);
+
+        return new RenderColor(Scale(color.R, factor), Scale(color.G, factor), Scale(color.B, factor), color.A);
+    }
 
     private static void PaintBorderEdge(DisplayList displayList, RenderColor color, RenderRect rect, BorderStyleKind style, bool horizontal, bool isTopOrLeft)
     {
@@ -13491,7 +13592,7 @@ public sealed partial class HtmlRenderer
 
         // Straight edges paint the same bands as rounded ones, as strips across the thickness;
         // the bottom/right edges count their bands from the outside too, i.e. from the far side.
-        foreach (var (from, to, bandColor) in GetBorderBands(style, color, isTopOrLeft))
+        foreach (var (from, to, bandColor) in GetBorderBands(style, color, isTopOrLeft, thickness))
         {
             var start = isTopOrLeft ? from : 1f - to;
             var size = (to - from) * thickness;

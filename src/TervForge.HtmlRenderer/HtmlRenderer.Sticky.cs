@@ -159,6 +159,7 @@ public sealed partial class HtmlRenderer
         }
 
         context.StickyScopes.Push([]);
+        var floatsBefore = floats.Count;
 
         try
         {
@@ -167,6 +168,14 @@ public sealed partial class HtmlRenderer
         finally
         {
             context.StickyScopes.Pop();
+
+            // a float placed itself last: its flow may paint it above the blocks after it
+            if (floats.Count > floatsBefore && displayList.Commands.Count > start && !isFlexItem && !isAtomicInline &&
+                IsFloated(styleMap) && !IsOutOfFlowPositioned(styleMap))
+            {
+                floats.AddPainted(node.Ref, displayList.Commands[start], displayList.Commands.Count - start);
+            }
+
             s_stickyProbe = previousProbe;
             s_stickyElement = enclosingSticky;
 

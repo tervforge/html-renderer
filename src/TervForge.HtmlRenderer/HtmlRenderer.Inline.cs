@@ -51,6 +51,9 @@ public sealed partial class HtmlRenderer
         var run = new List<IRenderNode>();
         var runHasInlineContent = false;
         var paintOrder = new PaintOrder();
+        var paintedFloatsStart = floats.Painted.Count;
+        var flowCommandsStart = displayList.Commands.Count;
+        List<(int PaintedBefore, int PaintedAfter, RenderCommand? First, float Top, float Bottom)>? flowBlocks = null;
 
         void FlushRun(ref float cursorY, ref float previousBlockMarginBottom, ref bool suppressNextBlockTopMargin, FloatArea floats, ref bool textIndentConsumed)
         {
@@ -144,6 +147,11 @@ public sealed partial class HtmlRenderer
             var blockTextIndentConsumed = false;
             var childRangeStart = displayList.Commands.Count;
             var childTop = cursorY;
+            var paintedBeforeChild = floats.Painted.Count;
+            var clear = floats.Painted.Count > paintedFloatsStart && child is ElementRenderNode clearingChild
+                ? GetClear(GetOrCreateStyleMap(context, clearingChild.Ref, clearingChild.ComputedStyle))
+                : string.Empty;
+            var clearedTop = clear is "left" or "right" or "both" ? floats.GetClearance(clear) : float.NaN;
 
             LayoutNode(
                 node: child,
@@ -168,6 +176,17 @@ public sealed partial class HtmlRenderer
             RecordColumnBreakCandidate(cursorY);
             RecordColumnBlockBreaks(child, childTop, cursorY);
 
+            // what a float laid out before may have to paint above (see RaiseFloatsAboveBlocks)
+            if (classification == FlowChildKind.Block && (floats.Painted.Count > paintedFloatsStart || flowBlocks is not null))
+            {
+                var paintsOver = displayList.Commands.Count > childRangeStart && child is ElementRenderNode blockChild &&
+                                 GetOrCreateStyleMap(context, blockChild.Ref, blockChild.ComputedStyle) is var blockStyle &&
+                                 !IsFloated(blockStyle) && !PaintsAboveFlow(blockStyle);
+                // a block cleared past floats starts below them
+                var blockTop = float.IsNaN(clearedTop) ? childTop : Math.Max(childTop, clearedTop);
+                (flowBlocks ??= []).Add((paintedBeforeChild, floats.Painted.Count, paintsOver ? displayList.Commands[childRangeStart] : null, blockTop, Math.Max(blockTop, cursorY)));
+            }
+
             if (IsNegativeZIndexChild(child, context) && !IsStickyElement(child, context))
             {
                 negativeZIndexRanges.Add((childRangeStart, displayList.Commands.Count - childRangeStart));
@@ -190,6 +209,7 @@ public sealed partial class HtmlRenderer
                     NoteCutOff(maxY);
                 }
 
+                RaiseFlowFloats();
                 paintOrder.Apply(displayList);
                 RecordPaintLayer(paintOrder, children, displayList);
                 return;
@@ -197,8 +217,18 @@ public sealed partial class HtmlRenderer
         }
 
         FlushRun(ref cursorY, ref previousBlockMarginBottom, ref suppressNextBlockTopMargin, floats, ref textIndentConsumed);
+        RaiseFlowFloats();
         paintOrder.Apply(displayList);
         RecordPaintLayer(paintOrder, children, displayList);
+
+        void RaiseFlowFloats()
+        {
+            if (flowBlocks is not null && floats.Painted.Count > paintedFloatsStart)
+            {
+                var flowRoot = children.Count > 0 ? (children[0] switch { ElementRenderNode e => e.Parent, TextRenderNode t => t.Parent, _ => null }) as ElementRenderNode : null;
+                RaiseFloatsAboveBlocks(flowRoot?.Ref, floats, paintedFloatsStart, flowBlocks, negativeZIndexRanges, displayList, flowCommandsStart);
+            }
+        }
     }
 
     /// <summary>
@@ -2570,8 +2600,10 @@ public sealed partial class HtmlRenderer
         var outerHeight = borderBoxOffsetY + metrics.BorderBoxHeight + marginBottom;
 
         // The baseline of an inline-block is that of its last line box, unless it has none or
-        // clips its overflow, in which case it is the bottom margin edge.
-        var baseline = trial.LastBaselineY is { } lastBaseline && !ShouldClipOverflow(styleMap)
+        // clips its overflow, in which case it is the bottom margin edge. A textarea is a scroll
+        // container in browsers, so that edge is its baseline too.
+        var baseline = trial.LastBaselineY is { } lastBaseline && !ShouldClipOverflow(styleMap) &&
+                       ResolveFormControlKind(element) != FormControlKind.TextArea
             ? Math.Clamp(lastBaseline, 0f, outerHeight)
             : outerHeight;
 

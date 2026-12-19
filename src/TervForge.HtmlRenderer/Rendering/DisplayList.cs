@@ -120,6 +120,52 @@ public sealed class DisplayList
     }
 
     /// <summary>
+    /// Moves several ranges of commands to the end of the list in one pass, in the order given,
+    /// keeping the order of the commands in each and of the rest.
+    /// </summary>
+    /// <param name="ranges">The ranges, by start index, ascending and not overlapping.</param>
+    internal void MoveRangesToEnd(IReadOnlyList<(int StartIndex, int Count)> ranges)
+    {
+        if (ranges.Count == 0)
+        {
+            return;
+        }
+
+        var total = 0;
+
+        foreach (var (_, count) in ranges)
+        {
+            total += count;
+        }
+
+        var moved = new RenderCommand[total];
+        var movedCount = 0;
+        var kept = ranges[0].StartIndex;
+        var read = kept;
+
+        foreach (var (start, count) in ranges)
+        {
+            for (; read < start; read++)
+            {
+                _commands[kept++] = _commands[read];
+            }
+
+            _commands.CopyTo(start, moved, movedCount, count);
+            movedCount += count;
+            read = start + count;
+        }
+
+        for (; read < _commands.Count; read++)
+        {
+            _commands[kept++] = _commands[read];
+        }
+
+        _commands.RemoveRange(kept, _commands.Count - kept);
+        _commands.AddRange(moved);
+        Version++;
+    }
+
+    /// <summary>
     /// Begins clipping every command up to the matching <see cref="PopClip"/> to a rectangle
     /// (`overflow: hidden`/`scroll`/`auto`). Pairs must nest like a stack, matching how a backend
     /// implements this as a save/clip/restore scope.

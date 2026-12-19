@@ -52,7 +52,8 @@ public sealed partial class HtmlRenderer
 
             for (var current = root; ;)
             {
-                if (current.ParentElement is not { } parent || !_containers.TryGetValue(parent, out var container) || !container.IsFlow ||
+                // the floats a flow moved above the blocks after them are not among those that move
+                if (current.ParentElement is not { } parent || HasRaisedFloats(parent) || !_containers.TryGetValue(parent, out var container) || !container.IsFlow ||
                     !_pass.Nodes.TryGetValue(parent, out var parentNode) || !TryCollectFollowing(parentNode, current, moves))
                 {
                     return false;

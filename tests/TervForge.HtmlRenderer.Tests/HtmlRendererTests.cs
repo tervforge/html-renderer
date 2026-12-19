@@ -10253,11 +10253,11 @@ public sealed class HtmlRendererTests
     {
         var document = await ParseAsync($"<html><body><div style=\"width:40px; height:40px; border:6px {style} rgb(150,150,150)\"></div></body></html>");
 
-        var fills = BuildDisplayList(document).Commands.OfType<FillRectCommand>().Skip(1).ToList();
-        var top = fills.First(f => f.Rect.Y == 0f && f.Rect.Height == 6f);
-        var bottom = fills.First(f => f.Rect.Height == 6f && f.Rect.Y > 0f);
+        // the edges are rings clipped to their sides, which meet on the diagonals: top, right, bottom, left
+        var rings = BuildDisplayList(document).Commands.OfType<FillRingCommand>().ToList();
 
-        Assert.Equal(topIsDarker, top.Color.R < bottom.Color.R);
+        Assert.Equal(4, rings.Count);
+        Assert.Equal(topIsDarker, rings[0].Color.R < rings[2].Color.R);
     }
 
     [Fact]
@@ -10265,9 +10265,9 @@ public sealed class HtmlRendererTests
     {
         var document = await ParseAsync("<html><body><div style=\"width:40px; height:40px; border:6px groove rgb(150,150,150)\"></div></body></html>");
 
-        var topBands = BuildDisplayList(document).Commands.OfType<FillRectCommand>().Where(f => f.Rect.Width == 52f && f.Rect.Height == 3f && f.Rect.Y < 6f).ToList();
+        var topBands = BuildDisplayList(document).Commands.OfType<FillRingCommand>().Take(2).ToList();
 
-        Assert.Equal(2, topBands.Count);
+        Assert.Equal(3f, topBands[0].Inner.Y - topBands[0].Outer.Y, 0.001f);
         Assert.NotEqual(topBands[0].Color, topBands[1].Color);
     }
 

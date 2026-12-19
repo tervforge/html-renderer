@@ -406,6 +406,8 @@ public sealed partial class HtmlRenderer
         private readonly bool _isFrameLayout;
         private readonly Dictionary<IElement, (RenderCommand First, int Count)> _ranges;
         private readonly Dictionary<IElement, PaintLayer> _layers;
+        // the floats whose commands a flow moved above the blocks after them, with that flow's box
+        private readonly Dictionary<IElement, IElement> _raisedFloats;
         // the boxes laid out again since: if they had a box in the frame and have one now, and
         // each layout with where the box was in the display list before and its commands after
         private readonly Dictionary<IElement, (bool Before, bool Now)> _rendered = new(ReferenceEqualityComparer.Instance);
@@ -462,6 +464,7 @@ public sealed partial class HtmlRenderer
             _stickies = capture.Stickies!;
             _ranges = capture.Ranges!;
             _layers = capture.Layers!;
+            _raisedFloats = capture.RaisedFloats ?? new Dictionary<IElement, IElement>(ReferenceEqualityComparer.Instance);
             _layoutScrollY = layoutScrollY;
             _bodyFlow = capture.BodyFlow;
             _canvas = capture.Canvas;
@@ -1078,6 +1081,7 @@ public sealed partial class HtmlRenderer
                 Stickies = new Dictionary<IElement, StickyRecord>(ReferenceEqualityComparer.Instance),
                 Ranges = new Dictionary<IElement, (RenderCommand First, int Count)>(ReferenceEqualityComparer.Instance),
                 Layers = new Dictionary<IElement, PaintLayer>(ReferenceEqualityComparer.Instance),
+                RaisedFloats = new Dictionary<IElement, IElement>(ReferenceEqualityComparer.Instance),
             };
             var previous = s_layoutCapture.Value;
             s_layoutCapture.Value = capture;
@@ -1677,7 +1681,7 @@ public sealed partial class HtmlRenderer
             var previousBlockMarginBottom = end.PreviousBlockMarginBottom;
             var suppressNextBlockTopMargin = end.SuppressNextBlockTopMargin;
             var floats = new FloatArea();
-            var capture = new LayoutCapture { Entries = _entries, Containers = _containers, Links = _links, Stickies = _stickies, Ranges = _ranges, Layers = _layers };
+            var capture = new LayoutCapture { Entries = _entries, Containers = _containers, Links = _links, Stickies = _stickies, Ranges = _ranges, Layers = _layers, RaisedFloats = _raisedFloats };
             var displayList = new DisplayList { Fonts = _context.Fonts };
             var passBefore = s_layoutPass.Value;
             var captureBefore = s_layoutCapture.Value;
@@ -2158,6 +2162,13 @@ public sealed partial class HtmlRenderer
                 return false;
             }
 
+            // a float whose commands its flow moved is laid out again with that flow only
+            if (MovesRaisedFloat(root))
+            {
+                escalates = true;
+                return false;
+            }
+
             if (entry.IsInFlow && (result is not { LeftNoFloats: true } || !_metrics.TryGetValue(root, out laidOutBefore) ||
                 GetSiblingSelectors().HasFirstFormatted || !TryGetStickyShift(root, out _, out _) || ReachesOutOfItsSubtree(entry.Node)))
             {
@@ -2244,7 +2255,7 @@ public sealed partial class HtmlRenderer
                 textIndentConsumed = true;
             }
 
-            var capture = new LayoutCapture { Entries = _entries, Containers = _containers, Links = _links, Stickies = _stickies, Ranges = _ranges, Layers = _layers };
+            var capture = new LayoutCapture { Entries = _entries, Containers = _containers, Links = _links, Stickies = _stickies, Ranges = _ranges, Layers = _layers, RaisedFloats = _raisedFloats };
             var displayList = new DisplayList { Fonts = _context.Fonts };
             var previous = s_layoutCapture.Value;
             s_layoutCapture.Value = capture;
@@ -2476,6 +2487,37 @@ public sealed partial class HtmlRenderer
         // a negative z-index (painted below the in-flow content of its stacking context), counters
         // (counted through the whole document), and absolutely positioned boxes placed against an
         // ancestor outside of it (which may wait for the height of that one).
+        /// <summary>
+        /// If laying out this box on its own would paint a float in it where it was before a flow
+        /// around the box moved its commands above the blocks after it (see RaiseFloatsAboveBlocks).
+        /// </summary>
+        private bool MovesRaisedFloat(IElement root)
+        {
+            foreach (var (raised, flow) in _raisedFloats)
+            {
+                if (root != flow && flow.Contains(root) && (root == raised || root.Contains(raised)))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>If a flow moved the commands of a float of its (see RaiseFloatsAboveBlocks).</summary>
+        private bool HasRaisedFloats(IElement flow)
+        {
+            foreach (var (_, raisedIn) in _raisedFloats)
+            {
+                if (raisedIn == flow)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         private bool ReachesOutOfItsSubtree(IRenderNode node) => ReachesOutOfItsSubtree(node, hasContainingBlock: false);
 
         private bool ReachesOutOfItsSubtree(IRenderNode node, bool hasContainingBlock)

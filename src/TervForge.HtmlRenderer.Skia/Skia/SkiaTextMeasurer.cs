@@ -111,9 +111,22 @@ sealed class SkiaTextMeasurer : ITextMeasurer, IFontMetricsMeasurer
         }
 
         // each one is rounded on its own, as in Blink
-        return (MathF.Round(metrics.Ascent * font.FontSize, MidpointRounding.AwayFromZero),
-            MathF.Round(metrics.Descent * font.FontSize, MidpointRounding.AwayFromZero));
+        var exactDescent = metrics.Descent * font.FontSize;
+        var ascent = MathF.Round(metrics.Ascent * font.FontSize, MidpointRounding.AwayFromZero);
+        var descent = MathF.Round(exactDescent, MidpointRounding.AwayFromZero);
+
+        // Chrome on Linux positions glyphs at subpixels and, so that a descent rounded down does
+        // not cut off the bottom of the glyphs, moves a pixel from the ascent to the descent.
+        if (BorrowsAscentForDescent && descent < exactDescent && ascent >= 1f)
+        {
+            ascent--;
+            descent++;
+        }
+
+        return (ascent, descent);
     }
+
+    private static readonly bool BorrowsAscentForDescent = OperatingSystem.IsLinux() || OperatingSystem.IsAndroid();
 
     float IFontMetricsMeasurer.MeasureLineSpacing(RenderFont font)
     {
