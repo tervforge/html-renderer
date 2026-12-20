@@ -219,6 +219,8 @@ public sealed class HitTestMap
         var candidates = new List<(Entry Entry, (int Step, int ZIndex, double Order)[] Key)>(metrics.Count);
         // what the walks from the boxes up to the root ask of an ancestor, once for each of them
         var ancestors = new Dictionary<IElement, AncestorInfo?>(ReferenceEqualityComparer.Instance);
+        // the layer path of each box, from it up to the root, before it is reversed into the box's key
+        var path = new List<(int Step, int ZIndex, double Order)>();
 
         foreach (var (element, elementMetrics) in metrics)
         {
@@ -237,7 +239,8 @@ public sealed class HitTestMap
                 fragments = null;
             }
 
-            var path = new List<(int Step, int ZIndex, double Order)> { (1, 0, GetOrder(element)) };
+            path.Clear();
+            path.Add((1, 0, GetOrder(element)));
             var isInScrollContainer = false;
             var isViewportAnchored = IsFixed(styleMaps, element);
 
@@ -304,13 +307,26 @@ public sealed class HitTestMap
         }
 
         // top-most first; ties (which only unordered elements can have) keep the first one on top
-        var indexed = candidates.Select((m, i) => (m.Entry, m.Key, Index: i)).ToList();
-        indexed.Sort((a, b) =>
+        var indexed = new (Entry Entry, (int Step, int ZIndex, double Order)[] Key, int Index)[candidates.Count];
+
+        for (var i = 0; i < indexed.Length; i++)
+        {
+            indexed[i] = (candidates[i].Entry, candidates[i].Key, i);
+        }
+
+        Array.Sort(indexed, (a, b) =>
         {
             var result = ComparePaintOrder(b.Key, a.Key);
             return result != 0 ? result : a.Index.CompareTo(b.Index);
         });
-        return new HitTestMap(indexed.Select(m => m.Entry).ToArray());
+        var entries = new Entry[indexed.Length];
+
+        for (var i = 0; i < indexed.Length; i++)
+        {
+            entries[i] = indexed[i].Entry;
+        }
+
+        return new HitTestMap(entries);
 
         AncestorInfo? GetAncestorInfo(IElement ancestor)
         {

@@ -468,7 +468,8 @@ public sealed partial class HtmlRenderer
             _layoutScrollY = layoutScrollY;
             _bodyFlow = capture.BodyFlow;
             _canvas = capture.Canvas;
-            _metrics = new Dictionary<IElement, ElementLayoutMetrics>(metrics, ReferenceEqualityComparer.Instance);
+            // LayOut hands over the dictionary it made for this layout, which nothing else keeps
+            _metrics = metrics as Dictionary<IElement, ElementLayoutMetrics> ?? new Dictionary<IElement, ElementLayoutMetrics>(metrics, ReferenceEqualityComparer.Instance);
             _pageMetrics = layoutScrollY == 0f ? _metrics : new Dictionary<IElement, ElementLayoutMetrics>(_metrics.Count, ReferenceEqualityComparer.Instance);
             // a partial layout is never updated (see TryUpdate), which compares them
             _relationalMatches = pass.IsCutOff || pass.BuiltNodes is not null ? [] : GetSiblingSelectors().RelationalCompounds
@@ -1083,6 +1084,13 @@ public sealed partial class HtmlRenderer
                 Layers = new Dictionary<IElement, PaintLayer>(ReferenceEqualityComparer.Instance),
                 RaisedFloats = new Dictionary<IElement, IElement>(ReferenceEqualityComparer.Instance),
             };
+
+            if (!viewportOnly)
+            {
+                // a box for about every element
+                capture.Expect(document.All.Length);
+            }
+
             var previous = s_layoutCapture.Value;
             s_layoutCapture.Value = capture;
 
@@ -1090,8 +1098,7 @@ public sealed partial class HtmlRenderer
             {
                 displayList = BuildDisplayList(document, viewport, context, renderDevice, scrollOffsetY, measureFullExtent: !viewportOnly, surfaceExtraHeight: surfaceExtraHeight, pass: pass);
                 var hitTestingStart = RenderMetricsRecorder.Now;
-                var captured = capture.Snapshot();
-                var metrics = AddHitTestLayers(captured, context);
+                var metrics = AddHitTestLayersInPlace(capture.TakeMetrics(), context);
                 pass.Metrics.HitTesting += RenderMetricsRecorder.Since(hitTestingStart);
                 var snapshot = new LayoutSnapshot(document, renderDevice, context, pass, capture, metrics, scrollOffsetY, isFrame);
 

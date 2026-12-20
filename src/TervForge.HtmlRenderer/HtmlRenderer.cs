@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -375,6 +376,16 @@ public sealed partial class HtmlRenderer
             return _metricsByElement;
         }
 
+        /// <summary>Gives the metrics away, for a capture that is done with them.</summary>
+        public Dictionary<IElement, ElementLayoutMetrics> TakeMetrics() => _metricsByElement;
+
+        /// <summary>Makes room for the metrics of that many boxes at once, instead of growing to them box by box.</summary>
+        public void Expect(int boxes)
+        {
+            _metricsByElement.EnsureCapacity(boxes);
+            RecordOrder.EnsureCapacity(boxes);
+        }
+
         // Captures of height-only trials, kept for the next one (see RentTrialCapture): a flex row
         // measures every item that way, and each trial used to grow a dictionary of its own.
         [ThreadStatic]
@@ -416,6 +427,31 @@ public sealed partial class HtmlRenderer
     }
 
     private static float ZeroIfNaN(float value) => float.IsNaN(value) ? 0f : value;
+
+    /// <summary>
+    /// Adds the hit-test layers to the metrics of a layout's own capture, which nothing reads
+    /// afterwards: in place, instead of in a copy of every box's metrics.
+    /// </summary>
+    private static Dictionary<IElement, ElementLayoutMetrics> AddHitTestLayersInPlace(Dictionary<IElement, ElementLayoutMetrics> metrics, LayoutContext context)
+    {
+        foreach (var element in metrics.Keys)
+        {
+            // Anonymous table boxes are not part of the document, so they are never hit.
+            if (IsAnonymousTableBox(element))
+            {
+                metrics.Remove(element);
+                continue;
+            }
+
+            if (context.StyleMapCache.TryGetValue(element, out var styleMap))
+            {
+                ref var elementMetrics = ref CollectionsMarshal.GetValueRefOrNullRef(metrics, element);
+                elementMetrics = elementMetrics with { Layer = ResolveHitTestLayer(element, styleMap, context) };
+            }
+        }
+
+        return metrics;
+    }
 
     private static IReadOnlyDictionary<IElement, ElementLayoutMetrics> AddHitTestLayers(IReadOnlyDictionary<IElement, ElementLayoutMetrics> metrics, LayoutContext context)
     {

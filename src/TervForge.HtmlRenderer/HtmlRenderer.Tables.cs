@@ -486,7 +486,7 @@ public sealed partial class HtmlRenderer
         var rowCount = structure.Rows.Count;
         var columnCount = structure.ColumnCount;
         var grid = new TableCellInfo?[rowCount, columnCount];
-        var boxes = new Dictionary<TableCellInfo, BoxStyle>();
+        var boxes = new Dictionary<TableCellInfo, BoxStyle>(structure.Cells.Count, ReferenceEqualityComparer.Instance);
 
         foreach (var cell in structure.Cells)
         {
@@ -503,14 +503,25 @@ public sealed partial class HtmlRenderer
 
         var tableBox = ResolveBoxStyle(tableStyle, table.Ref);
         var outer = new float[4];
+        // the candidates for the four lines of a cell, cleared for each cell
+        var top = new List<(float Width, BorderStyleKind Style, RenderColor Color)>();
+        var right = new List<(float Width, BorderStyleKind Style, RenderColor Color)>();
+        var bottom = new List<(float Width, BorderStyleKind Style, RenderColor Color)>();
+        var left = new List<(float Width, BorderStyleKind Style, RenderColor Color)>();
+        // the widths of the lines of most cells are the same few
+        var lengths = new Dictionary<float, string>();
 
         foreach (var cell in structure.Cells)
         {
             var box = boxes[cell];
-            var top = new List<(float, BorderStyleKind, RenderColor)> { (box.BorderWidth.Top, box.BorderStyle.Top, box.BorderColor.Top) };
-            var right = new List<(float, BorderStyleKind, RenderColor)> { (box.BorderWidth.Right, box.BorderStyle.Right, box.BorderColor.Right) };
-            var bottom = new List<(float, BorderStyleKind, RenderColor)> { (box.BorderWidth.Bottom, box.BorderStyle.Bottom, box.BorderColor.Bottom) };
-            var left = new List<(float, BorderStyleKind, RenderColor)> { (box.BorderWidth.Left, box.BorderStyle.Left, box.BorderColor.Left) };
+            top.Clear();
+            top.Add((box.BorderWidth.Top, box.BorderStyle.Top, box.BorderColor.Top));
+            right.Clear();
+            right.Add((box.BorderWidth.Right, box.BorderStyle.Right, box.BorderColor.Right));
+            bottom.Clear();
+            bottom.Add((box.BorderWidth.Bottom, box.BorderStyle.Bottom, box.BorderColor.Bottom));
+            left.Clear();
+            left.Add((box.BorderWidth.Left, box.BorderStyle.Left, box.BorderColor.Left));
             var lastRow = cell.Row + cell.RowSpan;
             var lastColumn = cell.Column + cell.ColumnSpan;
 
@@ -574,10 +585,12 @@ public sealed partial class HtmlRenderer
             cell.PaintsBottomLine |= lastRow == rowCount;
             cell.PaintsRightLine |= lastColumn == columnCount;
 
-            OverrideCollapsedBorder(cell.Style, "top", topWidth / 2f);
-            OverrideCollapsedBorder(cell.Style, "right", rightWidth / 2f);
-            OverrideCollapsedBorder(cell.Style, "bottom", bottomWidth / 2f);
-            OverrideCollapsedBorder(cell.Style, "left", leftWidth / 2f);
+            // the marker and the width, style and color of each side
+            cell.Style.EnsureCapacity(cell.Style.Count + 13);
+            OverrideCollapsedBorder(cell.Style, 0, topWidth / 2f, lengths);
+            OverrideCollapsedBorder(cell.Style, 1, rightWidth / 2f, lengths);
+            OverrideCollapsedBorder(cell.Style, 2, bottomWidth / 2f, lengths);
+            OverrideCollapsedBorder(cell.Style, 3, leftWidth / 2f, lengths);
 
             outer[0] = cell.Row == 0 ? Math.Max(outer[0], topWidth) : outer[0];
             outer[1] = lastColumn == columnCount ? Math.Max(outer[1], rightWidth) : outer[1];
@@ -591,14 +604,14 @@ public sealed partial class HtmlRenderer
         }
 
         // A collapsed table has no padding, and its border is part of the outer grid lines.
-        OverrideCollapsedBorder(tableStyle, "top", outer[0] / 2f);
-        OverrideCollapsedBorder(tableStyle, "right", outer[1] / 2f);
-        OverrideCollapsedBorder(tableStyle, "bottom", outer[2] / 2f);
-        OverrideCollapsedBorder(tableStyle, "left", outer[3] / 2f);
-
-        foreach (var side in new[] { "top", "right", "bottom", "left" })
+        for (var side = 0; side < 4; side++)
         {
-            OverrideStyleLength(tableStyle, $"padding-{side}", 0f);
+            OverrideCollapsedBorder(tableStyle, side, outer[side] / 2f, lengths);
+        }
+
+        foreach (var padding in CollapsedPaddingNames)
+        {
+            OverrideStyleLength(tableStyle, padding, 0f);
         }
     }
 
@@ -630,19 +643,35 @@ public sealed partial class HtmlRenderer
     /// </summary>
     private const string CollapsedBordersMarker = "-anglesharp-collapsed-borders";
 
-    private static void OverrideCollapsedBorder(Dictionary<string, string> styleMap, string side, float width)
+    // top, right, bottom, left
+    private static readonly string[] CollapsedWidthNames = ["border-top-width", "border-right-width", "border-bottom-width", "border-left-width"];
+    private static readonly string[] CollapsedStyleNames = ["border-top-style", "border-right-style", "border-bottom-style", "border-left-style"];
+    private static readonly string[] CollapsedColorNames = ["border-top-color", "border-right-color", "border-bottom-color", "border-left-color"];
+    private static readonly string[] CollapsedPaddingNames = ["padding-top", "padding-right", "padding-bottom", "padding-left"];
+
+    private static void OverrideCollapsedBorder(Dictionary<string, string> styleMap, int side, float width, Dictionary<float, string> lengths)
     {
         styleMap[CollapsedBordersMarker] = "1";
-        OverrideStyleLength(styleMap, $"border-{side}-width", width);
-        styleMap[$"border-{side}-style"] = width > 0f ? "solid" : "none";
-        styleMap[$"border-{side}-color"] = "transparent";
+
+        if (!lengths.TryGetValue(width, out var length))
+        {
+            length = FormatStyleLength(width);
+            lengths[width] = length;
+        }
+
+        styleMap[CollapsedWidthNames[side]] = length;
+        (styleMap as StyleMap)?.ClearRawLength(CollapsedWidthNames[side]);
+        styleMap[CollapsedStyleNames[side]] = width > 0f ? "solid" : "none";
+        styleMap[CollapsedColorNames[side]] = "transparent";
     }
 
     private static void OverrideStyleLength(Dictionary<string, string> styleMap, string propertyName, float pixels)
     {
-        styleMap[propertyName] = pixels.ToString("0.###", CultureInfo.InvariantCulture) + "px";
+        styleMap[propertyName] = FormatStyleLength(pixels);
         (styleMap as StyleMap)?.ClearRawLength(propertyName);
     }
+
+    private static string FormatStyleLength(float pixels) => pixels.ToString("0.###", CultureInfo.InvariantCulture) + "px";
 
     /// <summary>
     /// <c>border-spacing</c> (one value for both axes, or horizontal then vertical). It only
