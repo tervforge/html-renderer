@@ -117,6 +117,10 @@ public sealed partial class HtmlRenderer
     private static readonly ConditionalWeakTable<IElement, string> s_generatedContentImages = new();
     private static readonly AsyncLocal<LayoutCapture?> s_layoutCapture = new();
 
+    // the flex item being laid out whose decorations wait for the height of its line (see LayoutFlexContainer)
+    [ThreadStatic]
+    private static StretchedItemBox? s_stretchedItemBox;
+
     // if only the height of what is being laid out is asked for (see TrialLayout), i.e., neither
     // where its descendants are nor their baselines
     [ThreadStatic]
@@ -2321,6 +2325,9 @@ public sealed partial class HtmlRenderer
             context.LineClampScopes.Push(new LineClampScope(element, currentTextStyle.LineClamp));
         }
 
+        // a flow of the box's own content, without columns or another writing mode
+        var laysOutPlainFlow = false;
+
         if (isOrthogonalFlow)
         {
             // An orthogonal flow (a vertical box in horizontal content or the reverse): its content
@@ -2388,6 +2395,7 @@ public sealed partial class HtmlRenderer
         else
         {
             var flowStart = displayList.Commands.Count;
+            laysOutPlainFlow = true;
 
             if (s_layoutCapture.Value is { Containers: { } containers })
             {
@@ -2580,7 +2588,31 @@ public sealed partial class HtmlRenderer
             BlendsInside(displayList, boxPaintInsertIndex));
         var createsStackingContext = HasExplicitZIndex(styleMap) || effects.CreatesStackingContext;
 
-        PaintBoxDecorations(decorationBuffer, context, styleMap, node, box, new RenderRect(borderBoxX, borderBoxY, borderBoxWidth, borderBoxHeight), new EdgeSizes(borderTop, borderRight, borderBottom, borderLeft), new EdgeSizes(paddingTop, paddingRight, paddingBottom, paddingLeft), fillsTransparentBackground: false);
+        // A flex item laid out before the height of its line is known has only its own box to
+        // grow to it, when nothing else of it depends on its height: its decorations are painted
+        // once its line is laid out (see StretchedItemBox).
+        var stretchedBox = s_stretchedItemBox is { IsDeferred: false } request && ReferenceEquals(request.Node, node) &&
+            laysOutPlainFlow && float.IsNaN(resolvedContentHeight) && !createsStackingContext && boxPaintBuffer.Commands.Count == 0 && !clipsOverflow &&
+            deferredPositionedBoxes is not { Count: > 0 } && context.StickyScopes.Peek().Count == 0 && currentTextStyle.LineClamp <= 0 &&
+            formControlKind == FormControlKind.None && !IsReplacedElement(element) && !IsBrokenImage(element) && !IsButtonWithContent(element, formControlKind)
+            ? request
+            : null;
+
+        if (stretchedBox is not null)
+        {
+            stretchedBox.IsDeferred = true;
+            stretchedBox.StyleMap = styleMap;
+            stretchedBox.Box = box;
+            stretchedBox.BorderBox = new RenderRect(borderBoxX, borderBoxY, borderBoxWidth, borderBoxHeight);
+            stretchedBox.Border = new EdgeSizes(borderTop, borderRight, borderBottom, borderLeft);
+            stretchedBox.Padding = new EdgeSizes(paddingTop, paddingRight, paddingBottom, paddingLeft);
+            stretchedBox.IsHidden = currentTextStyle.IsHidden;
+            stretchedBox.Start = boxPaintInsertIndex;
+        }
+        else
+        {
+            PaintBoxDecorations(decorationBuffer, context, styleMap, node, box, new RenderRect(borderBoxX, borderBoxY, borderBoxWidth, borderBoxHeight), new EdgeSizes(borderTop, borderRight, borderBottom, borderLeft), new EdgeSizes(paddingTop, paddingRight, paddingBottom, paddingLeft), fillsTransparentBackground: false);
+        }
 
         if (clipsOverflow)
         {
@@ -2606,6 +2638,11 @@ public sealed partial class HtmlRenderer
         }
 
         displayList.InsertRange(paintInsertionIndex, boxPaintBuffer.Commands);
+
+        if (stretchedBox is not null)
+        {
+            stretchedBox.InsertIndex = paintInsertionIndex;
+        }
 
         // the content painted below the box (negative z-index) is still clipped and scrolled by it
         if (clipsOverflow && paintInsertionIndex != boxPaintInsertIndex)
@@ -2904,6 +2941,196 @@ public sealed partial class HtmlRenderer
         public int AutoMainMargins => (float.IsNaN(MainMarginStart) ? 1 : 0) + (float.IsNaN(MainMarginEnd) ? 1 : 0);
 
         public static float UsedMargin(float margin) => float.IsNaN(margin) ? 0f : margin;
+    }
+
+    /// <summary>
+    /// A flex item of a row laid out at its automatic height, before its line's height is known,
+    /// whose box is grown to the height its line gives it afterwards (see
+    /// <see cref="LayoutFlexContainer"/>): what <see cref="LayoutElement"/> left of its own box to
+    /// paint then, and where in the display list its decorations go.
+    /// </summary>
+    private sealed class StretchedItemBox(ElementRenderNode node)
+    {
+        public ElementRenderNode Node { get; } = node;
+
+        /// <summary>Whether the box's decorations were left out, to be painted at its final height.</summary>
+        public bool IsDeferred { get; set; }
+
+        public Dictionary<string, string> StyleMap { get; set; } = null!;
+
+        public BoxStyle Box { get; set; }
+
+        /// <summary>The border box as laid out, at the automatic height.</summary>
+        public RenderRect BorderBox { get; set; }
+
+        public EdgeSizes Border { get; set; }
+
+        public EdgeSizes Padding { get; set; }
+
+        public bool IsHidden { get; set; }
+
+        /// <summary>Where the box's commands start in the display list.</summary>
+        public int Start { get; set; }
+
+        /// <summary>Where its decorations go in the display list.</summary>
+        public int InsertIndex { get; set; }
+    }
+
+    /// <summary>An item of a row laid out at its automatic height, with the height it measured.</summary>
+    private readonly record struct ItemLaidOutFirst(StretchedItemBox Request, FlexItemLayoutInfo Item, float Measured, float CrossExtras, bool IsStretched);
+
+    /// <summary>
+    /// Whether an item of a row can be laid out before its line's height is known, as long as the
+    /// line has no free space to share (see LayoutFlexContainer): it goes at the start of its line
+    /// or is stretched across it, and its own box is all that its height changes. Text and items
+    /// of a definite height are laid out at the height they have anyway. Of a box of an automatic
+    /// height, laid out in a flow of its own, its decorations are painted at the height it grows
+    /// to; anything else of it that would depend on that height (a percentage height or offset
+    /// resolved against it, a sticky box inside, a clip, a containing block, an effect sized by
+    /// its box, a form control) keeps it from being laid out first. <see cref="LayoutElement"/>
+    /// checks once more what only its layout knows.
+    /// </summary>
+    private static bool CanLayOutBeforeItsLine(FlexItemLayoutInfo item, string alignItems, LayoutContext context)
+    {
+        var alignment = string.Equals(item.AlignSelf, "auto", StringComparison.OrdinalIgnoreCase) ? alignItems : item.AlignSelf;
+
+        if (alignment.Equals("center", StringComparison.OrdinalIgnoreCase) || alignment.Equals("flex-end", StringComparison.OrdinalIgnoreCase) ||
+            float.IsNaN(item.CrossMarginStart) || float.IsNaN(item.CrossMarginEnd))
+        {
+            return false;
+        }
+
+        if (item.Node is TextRenderNode || item.HasDefiniteCrossSize)
+        {
+            return true;
+        }
+
+        if (item.Node is not ElementRenderNode element)
+        {
+            return false;
+        }
+
+        var style = item.Style;
+        var display = style.GetValueOrDefault("display")?.Trim().ToLowerInvariant();
+        var position = GetPosition(style)?.Trim();
+
+        return display is null or "" or "block" or "inline" or "inline-block" or "flow-root" or "list-item" &&
+            (string.IsNullOrEmpty(position) || position.Equals("static", StringComparison.OrdinalIgnoreCase)) &&
+            !HasExplicitZIndex(style) && !ShouldClipOverflow(style) && !HasTransformLikeEffect(style) && ParseCssOpacity(style) >= 1f &&
+            IsUnsized(style, "min-height") && IsUnsized(style, "max-height") && IsUnsized(style, "aspect-ratio") &&
+            IsInitial(style, "clip-path", "none") && IsInitial(style, "mask-image", "none") && IsInitial(style, "backdrop-filter", "none") &&
+            IsInitial(style, "mix-blend-mode", "normal") && IsInitial(style, "isolation", "auto") &&
+            IsInitial(style, "translate", "none") && IsInitial(style, "rotate", "none") && IsInitial(style, "scale", "none") &&
+            IsInitial(style, "column-count", "auto") && IsInitial(style, "column-width", "auto") && IsInitial(style, "writing-mode", "horizontal-tb") &&
+            !IsReplacedElement(element.Ref) && ResolveFormControlKind(element) == FormControlKind.None &&
+            element.Ref.LocalName is not ("button" or "fieldset") &&
+            HasHeightIndependentContent(element, context);
+
+        static bool IsInitial(Dictionary<string, string> style, string property, string initial) =>
+            style.GetValueOrDefault(property)?.Trim() is not { Length: > 0 } value || value.Equals(initial, StringComparison.OrdinalIgnoreCase);
+
+        static bool IsUnsized(Dictionary<string, string> style, string property) =>
+            style.GetValueOrDefault(property)?.Trim().ToLowerInvariant() is null or "" or "auto" or "none" or "0" or "0px";
+    }
+
+    /// <summary>
+    /// Whether the content of a block is laid out the same at any height of it: nothing whose
+    /// containing block it is (its children, and what is inside its inline children) resolves a
+    /// percentage height or offset against it or sticks inside it (see <see cref="HasPercentageHeights"/>).
+    /// </summary>
+    private static bool HasHeightIndependentContent(ElementRenderNode element, LayoutContext context)
+    {
+        return !HasPercentageHeights(element, context) && ChildrenAreIndependent(element, isInline: false);
+
+        bool ChildrenAreIndependent(ElementRenderNode parent, bool isInline)
+        {
+            foreach (var child in parent.Children)
+            {
+                if (child is not ElementRenderNode childElement)
+                {
+                    continue;
+                }
+
+                var childStyle = GetOrCreateStyleMap(context, childElement.Ref, childElement.ComputedStyle);
+                var position = GetPosition(childStyle)?.Trim();
+
+                if (string.Equals(position, "sticky", StringComparison.OrdinalIgnoreCase) ||
+                    (isInline && !IsOutOfFlowPositioned(childStyle) && Array.Exists(s_heightPercentageProperties, property => HasPercentage(childStyle, property))))
+                {
+                    return false;
+                }
+
+                // a box within an inline box is laid out against the same block
+                if (childStyle.GetValueOrDefault("display")?.Trim().ToLowerInvariant() is null or "" or "inline" or "contents" && !ChildrenAreIndependent(childElement, isInline: true))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Grows the box of an item laid out before its line (see <see cref="StretchedItemBox"/>) to
+    /// its final height: its decorations are painted at that height where they belong, and what
+    /// was recorded of it (its metrics, the entry of its flow and the one laying it out again on
+    /// its own, and the range of its commands) says it was laid out at it.
+    /// </summary>
+    private static void GrowItemBox(StretchedItemBox laidOut, float borderBoxHeight, float measuredHeight, DisplayList displayList, LayoutContext context)
+    {
+        var element = laidOut.Node.Ref;
+        var borderBox = laidOut.BorderBox with { Height = borderBoxHeight };
+        var box = laidOut.Box with { BorderRadius = ResolveBorderRadii(laidOut.StyleMap, borderBox.Width, borderBox.Height) };
+        var decorations = new DisplayList();
+        PaintBoxDecorations(laidOut.IsHidden ? new DisplayList() : decorations, context, laidOut.StyleMap, laidOut.Node, box, borderBox, laidOut.Border, laidOut.Padding, fillsTransparentBackground: false);
+        displayList.InsertRange(laidOut.InsertIndex, decorations.Commands);
+
+        if (s_layoutCapture.Value is not { } capture)
+        {
+            return;
+        }
+
+        if (capture.TryGet(element, out var metrics))
+        {
+            capture.Replace(element, metrics with { BorderBoxHeight = borderBoxHeight });
+        }
+
+        var verticalExtras = laidOut.Border.Top + laidOut.Border.Bottom + laidOut.Padding.Top + laidOut.Padding.Bottom;
+
+        if (capture.Containers is { } containers && containers.TryGetValue(element, out var container) && ReferenceEquals(container.Node, laidOut.Node))
+        {
+            containers[element] = container with
+            {
+                ContentHeight = Math.Max(0f, borderBoxHeight - verticalExtras),
+                PaddingBoxHeight = float.IsNaN(container.PaddingBoxHeight) ? float.NaN : borderBoxHeight - laidOut.Border.Top - laidOut.Border.Bottom,
+            };
+        }
+
+        if (capture.Entries is { } entries && entries.TryGetValue(element, out var entry))
+        {
+            if (entry.Item is { } item)
+            {
+                entries[element] = entry with
+                {
+                    Item = item with
+                    {
+                        CrossSize = Math.Max(0f, borderBoxHeight - verticalExtras),
+                        Flex = item.Flex is { } flex ? flex with { EstimatedCrossSize = measuredHeight } : null,
+                    },
+                };
+            }
+
+            if (capture.Ranges is { } ranges)
+            {
+                var count = (ranges.TryGetValue(element, out var range) ? range.Count : 0) + decorations.Commands.Count;
+
+                if (count > 0)
+                {
+                    ranges[element] = (displayList.Commands[laidOut.Start], count);
+                }
+            }
+        }
     }
 
     private readonly record struct GridPlacement(int LineIndex, int Span);
@@ -3224,9 +3451,19 @@ public sealed partial class HtmlRenderer
             return estimate;
         }
 
+        // A row as tall as its lines, without free space to share among them, sizes a line by its
+        // items as they are laid out at their final widths: each item that only its own box ties
+        // to its height (see CanLayOutBeforeItsLine) is laid out once, at its automatic height,
+        // instead of being measured by a trial layout first, and its box grows to its line.
+        var laysOutItemsFirst = isRowDirection && !s_measuringHeightOnly && float.IsNaN(specifiedCrossSize) && minimumCrossSize <= 0f && usedContentHeight is null &&
+            s_columnBreakCapture.Value is null && context.LineClampScopes.Count == 0 && inheritedTextStyle.FlowMode == WritingModeKind.HorizontalTb &&
+            flexItems.Exists(item => item.Node is ElementRenderNode && !item.HasDefiniteCrossSize) &&
+            flexItems.TrueForAll(item => CanLayOutBeforeItsLine(item, alignItems, context));
+
         // a line's cross size follows from its items' final main sizes (CSS Flexbox §9.4): text
         // that wraps once shrunk is taller than at the hypothetical size, leaving less free space
-        var lineCrossSizes = lines.Select(line =>
+        // (with nothing to share, it only comes with the line's own layout)
+        var lineCrossSizes = laysOutItemsFirst ? new List<float>() : lines.Select(line =>
         {
             if (line.Count == 0)
             {
@@ -3280,6 +3517,7 @@ public sealed partial class HtmlRenderer
         var stickyScopeCount = context.StickyScopes.TryPeek(out var stickyScope) ? stickyScope.Count : 0;
         var stickyFlowCount = context.StickyFlows.TryPeek(out var stickyFlow) ? stickyFlow.Count : 0;
         var laidOutHeights = speculatesFill ? new Dictionary<IElement, float>(ReferenceEqualityComparer.Instance) : null;
+        var abandonsItemsFirst = false;
 
         while (true)
         {
@@ -3335,11 +3573,14 @@ public sealed partial class HtmlRenderer
                         break;
                 }
 
+                // the items laid out first add their heights to it once they are (see below)
                 var lineCrossSize = lineItems.Count > 0
                     ? lineItems.Max(entry => entry.Item.CrossMargins + (entry.Item.HasDefiniteCrossSize
                         ? entry.Item.CrossSize
+                        : laysOutItemsFirst && entry.Item.Node is ElementRenderNode ? 0f
                         : Math.Max(entry.Item.CrossSize, EstimateCrossSize(entry.Item, entry.FinalMainSize))))
                     : 0f;
+                var itemsLaidOutFirst = laysOutItemsFirst ? new List<ItemLaidOutFirst>(lineItems.Count) : null;
                 finalLineCrossSizes.Add(lineCrossSize);
                 var lineCrossPosition = currentCrossOffset;
                 // a line takes its share of the free space, the only line of a container that can't wrap all of it
@@ -3353,7 +3594,9 @@ public sealed partial class HtmlRenderer
                 {
                     var (item, finalMainSize) = lineItems[itemIndex];
                     var resolvedCrossSize = item.CrossSize;
-                    var estimatedCrossSize = item.HasDefiniteCrossSize
+                    // laid out at its automatic height, which its layout measures
+                    var laysOutFirst = laysOutItemsFirst && !item.HasDefiniteCrossSize && item.Node is ElementRenderNode;
+                    var estimatedCrossSize = item.HasDefiniteCrossSize || laysOutFirst
                         ? 0f
                         : EstimateCrossSize(item, finalMainSize);
                     resolvedCrossSize = Math.Max(resolvedCrossSize, estimatedCrossSize);
@@ -3457,7 +3700,9 @@ public sealed partial class HtmlRenderer
                             ? new EdgeSizes(usedCrossMarginStart, marginEnd, usedCrossMarginEnd, marginStart)
                             : new EdgeSizes(marginStart, usedCrossMarginEnd, marginEnd, usedCrossMarginStart);
                         var flexMain = isRowDirection ? childContentWidth : item.HasDeferredMainSize ? (float?)null : childContentHeight;
-                        var flexCross = isRowDirection ? childContentHeight : childContentWidth;
+                        float? flexCross = laysOutFirst ? null : isRowDirection ? childContentHeight : childContentWidth;
+                        var stretchedRequest = laysOutFirst ? new StretchedItemBox(elementChild) : null;
+                        var previousStretchedRequest = s_stretchedItemBox;
                         RecordItemEntry(elementChild, childX, childY, childContentWidth, inheritedTextStyle, maxY, itemContainingX, itemContainingY, itemContainingWidth, itemContainingHeight,
                             new ItemLayout(isRowDirection, flexMain, flexCross, CrossMarginsPlaced: true, itemMargins)
                             {
@@ -3465,31 +3710,60 @@ public sealed partial class HtmlRenderer
                                     finalMainSize, item.HasDefiniteCrossSize ? float.NaN : estimatedCrossSize, ColumnCrossAvailable(item)),
                             }, context);
 
-                        LayoutNode(
-                            node: elementChild,
-                            containingX: childX,
-                            containingY: childY,
-                            containingWidth: childContentWidth,
-                            cursorY: ref childBlockCursor,
-                            previousBlockMarginBottom: ref childPreviousBottom,
-                            suppressNextBlockTopMargin: ref childSuppressMargin,
-                            floats: itemFloats,
-                            textIndentConsumed: ref childTextIndent,
-                            textStyle: inheritedTextStyle,
-                            context: context,
-                            displayList: displayList,
-                            maxY: maxY,
-                            isFlexItem: true,
-                            isRowDirection: isRowDirection,
-                            flexMainSize: flexMain,
-                            flexCrossSize: flexCross,
-                            positionedContainingX: itemContainingX,
-                            positionedContainingY: itemContainingY,
-                            positionedContainingWidth: itemContainingWidth,
-                            positionedContainingHeight: itemContainingHeight,
-                            mainAxisMarginsPlaced: true,
-                            crossAxisMarginsPlaced: true);
+                        s_stretchedItemBox = stretchedRequest;
+
+                        try
+                        {
+                            LayoutNode(
+                                node: elementChild,
+                                containingX: childX,
+                                containingY: childY,
+                                containingWidth: childContentWidth,
+                                cursorY: ref childBlockCursor,
+                                previousBlockMarginBottom: ref childPreviousBottom,
+                                suppressNextBlockTopMargin: ref childSuppressMargin,
+                                floats: itemFloats,
+                                textIndentConsumed: ref childTextIndent,
+                                textStyle: inheritedTextStyle,
+                                context: context,
+                                displayList: displayList,
+                                maxY: maxY,
+                                isFlexItem: true,
+                                isRowDirection: isRowDirection,
+                                flexMainSize: flexMain,
+                                flexCrossSize: flexCross,
+                                positionedContainingX: itemContainingX,
+                                positionedContainingY: itemContainingY,
+                                positionedContainingWidth: itemContainingWidth,
+                                positionedContainingHeight: itemContainingHeight,
+                                mainAxisMarginsPlaced: true,
+                                crossAxisMarginsPlaced: true);
+                        }
+                        finally
+                        {
+                            s_stretchedItemBox = previousStretchedRequest;
+                        }
+
                         SetUsedMargins(elementChild.Ref, itemMargins);
+
+                        if (stretchedRequest is not null)
+                        {
+                            // Its height is what a trial layout would have measured, unless content
+                            // below the viewport may have been left out of it.
+                            var laidOutHeight = stretchedRequest.BorderBox.Height;
+                            var mayBeCutOff = maxY < float.MaxValue && stretchedRequest.BorderBox.Y + stretchedRequest.BorderBox.Height >= maxY;
+                            var measured = mayBeCutOff ? EstimateCrossSize(item, finalMainSize) : laidOutHeight;
+
+                            if (!mayBeCutOff)
+                            {
+                                crossSizeEstimates[(item.Node, finalMainSize)] = measured;
+                                context.MeasuredHeights.TryAdd((elementChild.Ref, finalMainSize), measured);
+                            }
+
+                            itemsLaidOutFirst!.Add(new ItemLaidOutFirst(stretchedRequest, item, measured, childVerticalExtras,
+                                effectiveAlignment.Equals("stretch", StringComparison.OrdinalIgnoreCase) && !hasCrossAutoMargin));
+                            lineCrossSize = Math.Max(lineCrossSize, item.CrossMargins + Math.Max(item.CrossSize, measured));
+                        }
                         paintOrder.Track(elementChild, displayList, itemRangeStart, context);
 
                         if (item.HasDeferredMainSize)
@@ -3507,8 +3781,45 @@ public sealed partial class HtmlRenderer
                     currentMainOffset += marginStart + finalMainSize + marginEnd + lineMainSpacing + (itemIndex + 1 < lineItems.Count ? mainGap : 0f);
                 }
 
+                if (itemsLaidOutFirst is not null)
+                {
+                    // An item that left its box painted after all (see LayoutElement) can't grow:
+                    // the container is laid out again, measuring its items first.
+                    if (!itemsLaidOutFirst.TrueForAll(laidOut => laidOut.Request.IsDeferred))
+                    {
+                        abandonsItemsFirst = true;
+                        break;
+                    }
+
+                    // with nothing to share, the line is as tall as its items
+                    finalLineCrossSizes[^1] = lineCrossSize;
+                    lineSpace = lineCrossSize;
+
+                    // last first, so that where the boxes before go stays where it was
+                    for (var index = itemsLaidOutFirst.Count - 1; index >= 0; index--)
+                    {
+                        var laidOut = itemsLaidOutFirst[index];
+                        var crossMargins = laidOut.Item.CrossMargins;
+                        var finalCrossSize = laidOut.IsStretched && lineSpace > 0f
+                            ? Math.Max(0f, lineSpace - crossMargins)
+                            : Math.Max(laidOut.Item.CrossSize, laidOut.Measured);
+                        GrowItemBox(laidOut.Request, Math.Max(finalCrossSize, laidOut.CrossExtras), laidOut.Measured, displayList, context);
+                    }
+                }
+
                 currentCrossOffset += lineSpace + crossSpacing + (lineIndex + 1 < lines.Count ? crossGap : 0f);
                 totalLineMainSize = Math.Max(totalLineMainSize, lineMainSize);
+            }
+
+            if (abandonsItemsFirst)
+            {
+                displayList.RemoveFrom(itemsStart);
+                stickyScope?.RemoveRange(stickyScopeCount, stickyScope.Count - stickyScopeCount);
+                stickyFlow?.RemoveRange(stickyFlowCount, stickyFlow.Count - stickyFlowCount);
+                abandonsItemsFirst = false;
+                laysOutItemsFirst = false;
+                currentCrossOffset = initialCrossOffset;
+                continue;
             }
 
             // Items laid out as filling the min-height may fall short of it after all: then they
