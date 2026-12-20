@@ -1209,128 +1209,8 @@ public sealed partial class HtmlRenderer
             rowHeights[row] = float.IsNaN(authoredRowHeight) ? 0f : authoredRowHeight;
         }
 
-        for (var index = 0; index < cellCount; index++)
-        {
-            var cell = structure.Cells[index];
-            var width = SpanWidth(cell);
-            var trial = TrialLayout(cell.Node, width, rowTextStyles[cell.Row], context, width, isAtomicInline: false);
-
-            if (trial.Metrics is not { } metrics)
-            {
-                continue;
-            }
-
-            cellHeights[index] = metrics.BorderBoxHeight;
-            // it is aligned by what it holds, whatever height it asks for
-            cellContentHeights[index] = trial.AutoContentHeight is { } auto
-                ? auto + metrics.BorderTop + metrics.BorderBottom + metrics.PaddingTop + metrics.PaddingBottom
-                : metrics.BorderBoxHeight;
-
-            // in the quirks mode the height of a cell includes its border and padding (Quirks Mode Standard 3.8)
-            if (context.IsQuirksMode && ParseLengthValue(cell.Style.GetValueOrDefault("height") ?? string.Empty, float.NaN, allowAuto: false) is var quirkyHeight && !float.IsNaN(quirkyHeight))
-            {
-                cellHeights[index] = Math.Max(cellContentHeights[index], quirkyHeight);
-            }
-
-            if (!float.IsNaN(cell.PercentHeight) && percentageHeightBase > 0f)
-            {
-                var verticalCellExtras = metrics.BorderTop + metrics.BorderBottom + metrics.PaddingTop + metrics.PaddingBottom;
-                cellHeights[index] = Math.Max(cellHeights[index], (cell.PercentHeight / 100f * percentageHeightBase) + verticalCellExtras);
-            }
-
-            // A cell without lines has its baseline at the bottom of its content box.
-            var baselineY = trial.FirstBaselineY ?? (metrics.BorderBoxY + metrics.BorderBoxHeight - metrics.PaddingBottom - metrics.BorderBottom);
-            cellBaselines[index] = baselineY - metrics.BorderBoxY;
-
-            if (cell.RowSpan != 1)
-            {
-                continue;
-            }
-
-            if (ParseCellVerticalAlign(cell.Style) == CellVerticalAlign.Baseline)
-            {
-                rowBaselines[cell.Row] = Math.Max(rowBaselines[cell.Row], cellBaselines[index]);
-                rowDescents[cell.Row] = Math.Max(rowDescents[cell.Row], cellHeights[index] - cellBaselines[index]);
-            }
-            else
-            {
-                rowHeights[cell.Row] = Math.Max(rowHeights[cell.Row], cellHeights[index]);
-            }
-        }
-
-        for (var row = 0; row < rowCount; row++)
-        {
-            rowHeights[row] = collapsedRows[row] ? 0f : Math.Max(rowHeights[row], rowBaselines[row] + rowDescents[row]);
-        }
-
-        for (var index = 0; index < cellCount; index++)
-        {
-            var cell = structure.Cells[index];
-
-            if (cell.RowSpan <= 1)
-            {
-                continue;
-            }
-
-            var visibleRows = 0;
-            var spanned = 0f;
-
-            for (var row = cell.Row; row < cell.Row + cell.RowSpan; row++)
-            {
-                if (!collapsedRows[row])
-                {
-                    spanned += rowHeights[row];
-                    visibleRows++;
-                }
-            }
-
-            spanned += Math.Max(0, visibleRows - 1) * verticalSpacing;
-
-            if (visibleRows > 0 && cellHeights[index] > spanned)
-            {
-                var deficitPerRow = (cellHeights[index] - spanned) / visibleRows;
-
-                for (var row = cell.Row; row < cell.Row + cell.RowSpan; row++)
-                {
-                    if (!collapsedRows[row])
-                    {
-                        rowHeights[row] += deficitPerRow;
-                    }
-                }
-            }
-        }
-
-        // A taller authored table height goes to the rows, in proportion to their heights.
-        var contentHeight = rowHeights.Sum() + verticalSpacingTotal;
-
-        if (!float.IsNaN(definiteTableHeight) && definiteTableHeight > contentHeight)
-        {
-            var extra = definiteTableHeight - contentHeight;
-            var rowSum = rowHeights.Sum();
-
-            for (var row = 0; row < rowCount; row++)
-            {
-                if (!collapsedRows[row])
-                {
-                    rowHeights[row] += rowSum > 0f ? extra * rowHeights[row] / rowSum : extra / visibleRowCount;
-                }
-            }
-
-            contentHeight = definiteTableHeight;
-        }
-
         var rowY = new float[rowCount];
-        var nextRowY = contentTop + verticalSpacing;
-
-        for (var row = 0; row < rowCount; row++)
-        {
-            rowY[row] = nextRowY;
-
-            if (!collapsedRows[row])
-            {
-                nextRowY += rowHeights[row] + verticalSpacing;
-            }
-        }
+        var shownCells = new HashSet<TableCellInfo>();
 
         float SpanHeight(TableCellInfo cell)
         {
@@ -1349,62 +1229,93 @@ public sealed partial class HtmlRenderer
             return height + (Math.Max(0, visible - 1) * verticalSpacing);
         }
 
-        var borderBoxHeight = contentHeight + verticalExtras;
-        box = box with { BorderRadius = ResolveBorderRadii(styleMap, borderBoxWidth, borderBoxHeight) };
-        var decorations = textStyle.IsHidden ? new DisplayList() : displayList;
-        var effects = OpenElementEffectScopes(displayList, decorations, styleMap, tableNode.Ref, borderBoxX, borderBoxY, borderBoxWidth, borderBoxHeight, border, padding, box.BorderRadius, textStyle.FontSize);
-        PaintBoxBackground(decorations, styleMap, box, borderBoxX, borderBoxY, borderBoxWidth, borderBoxHeight, border, padding);
-        PaintBoxShadows(decorations, box.BoxShadows, borderBoxX, borderBoxY, borderBoxWidth, borderBoxHeight, box.BorderRadius);
-        PaintBoxBorder(decorations, styleMap, tableNode.Ref, box, borderBoxX, borderBoxY, borderBoxWidth, borderBoxHeight);
-        PaintOutline(decorations, styleMap, borderBoxX, borderBoxY, borderBoxWidth, borderBoxHeight);
-        RecordLayoutMetrics(
-            tableNode.Ref, borderBoxX, borderBoxY, borderBoxWidth, borderBoxHeight,
-            border.Left, border.Right, border.Top, border.Bottom, padding.Left, padding.Right, padding.Top, padding.Bottom,
-            usedMarginLeft, usedMarginRight, usedMarginTop, usedMarginBottom);
+        // What a cell's layout says of its height, its content's height and its baseline.
+        void MeasureCell(int index, ElementLayoutMetrics metrics, float? autoContentHeight, float? firstBaselineY)
+        {
+            var cell = structure.Cells[index];
+            cellHeights[index] = metrics.BorderBoxHeight;
+            // it is aligned by what it holds, whatever height it asks for
+            cellContentHeights[index] = autoContentHeight is { } auto
+                ? auto + metrics.BorderTop + metrics.BorderBottom + metrics.PaddingTop + metrics.PaddingBottom
+                : metrics.BorderBoxHeight;
 
-        RecordTableRowMetrics(structure, rowY, rowHeights, collapsedRows, contentLeft + horizontalSpacing, Math.Max(0f, contentWidth - (2f * horizontalSpacing)));
+            // in the quirks mode the height of a cell includes its border and padding (Quirks Mode Standard 3.8)
+            if (context.IsQuirksMode && ParseLengthValue(cell.Style.GetValueOrDefault("height") ?? string.Empty, float.NaN, allowAuto: false) is var quirkyHeight && !float.IsNaN(quirkyHeight))
+            {
+                cellHeights[index] = Math.Max(cellContentHeights[index], quirkyHeight);
+            }
 
-        var shownCells = new HashSet<TableCellInfo>();
+            if (!float.IsNaN(cell.PercentHeight) && percentageHeightBase > 0f)
+            {
+                var verticalCellExtras = metrics.BorderTop + metrics.BorderBottom + metrics.PaddingTop + metrics.PaddingBottom;
+                cellHeights[index] = Math.Max(cellHeights[index], (cell.PercentHeight / 100f * percentageHeightBase) + verticalCellExtras);
+            }
 
-        for (var index = 0; index < cellCount; index++)
+            // A cell without lines has its baseline at the bottom of its content box.
+            var baselineY = firstBaselineY ?? (metrics.BorderBoxY + metrics.BorderBoxHeight - metrics.PaddingBottom - metrics.BorderBottom);
+            cellBaselines[index] = baselineY - metrics.BorderBoxY;
+
+            if (cell.RowSpan != 1)
+            {
+                return;
+            }
+
+            if (ParseCellVerticalAlign(cell.Style) == CellVerticalAlign.Baseline)
+            {
+                rowBaselines[cell.Row] = Math.Max(rowBaselines[cell.Row], cellBaselines[index]);
+                rowDescents[cell.Row] = Math.Max(rowDescents[cell.Row], cellHeights[index] - cellBaselines[index]);
+            }
+            else
+            {
+                rowHeights[cell.Row] = Math.Max(rowHeights[cell.Row], cellHeights[index]);
+            }
+        }
+
+        // a cell measured by a trial layout, laid out for real once the rows are known
+        void MeasureCellByTrial(int index)
+        {
+            var cell = structure.Cells[index];
+            var width = SpanWidth(cell);
+            var trial = TrialLayout(cell.Node, width, rowTextStyles[cell.Row], context, width, isAtomicInline: false);
+
+            if (trial.Metrics is { } metrics)
+            {
+                MeasureCell(index, metrics, trial.AutoContentHeight, trial.FirstBaselineY);
+            }
+        }
+
+        void FinishRowHeight(int row) =>
+            rowHeights[row] = collapsedRows[row] ? 0f : Math.Max(rowHeights[row], rowBaselines[row] + rowDescents[row]);
+
+        // A cell that lives only in collapsed rows or columns is gone, and `empty-cells: hide`
+        // paints neither the box nor the backgrounds behind an empty cell (separated borders only).
+        bool IsLeftOut(TableCellInfo cell) =>
+            Enumerable.Range(cell.Row, cell.RowSpan).All(row => collapsedRows[row]) ||
+            Enumerable.Range(cell.Column, cell.ColumnSpan).All(column => collapsedColumns[column]) ||
+            IsCollapsed(cell.Node, context) ||
+            !structure.CollapseBorders &&
+            cell.Style.TryGetValue("empty-cells", out var emptyCells) &&
+            string.Equals(emptyCells.Trim(), "hide", StringComparison.OrdinalIgnoreCase) &&
+            IsEmptyCell(cell);
+
+        float ContentOffset(int index, float height)
         {
             var cell = structure.Cells[index];
 
-            // A cell that lives only in collapsed rows or columns is gone, and `empty-cells: hide`
-            // paints neither the box nor the backgrounds behind an empty cell (separated borders only).
-            var collapsedAway = Enumerable.Range(cell.Row, cell.RowSpan).All(row => collapsedRows[row]) ||
-                                Enumerable.Range(cell.Column, cell.ColumnSpan).All(column => collapsedColumns[column]) ||
-                                IsCollapsed(cell.Node, context);
-            var hiddenEmpty = !structure.CollapseBorders &&
-                              cell.Style.TryGetValue("empty-cells", out var emptyCells) &&
-                              string.Equals(emptyCells.Trim(), "hide", StringComparison.OrdinalIgnoreCase) &&
-                              IsEmptyCell(cell);
-
-            if (collapsedAway || hiddenEmpty)
-            {
-                continue;
-            }
-
-            // A hidden cell keeps its place, but its collapsed grid lines are not painted.
-            if (!ResolveTextStyle(cell.Style, rowTextStyles[cell.Row], context).IsHidden)
-            {
-                shownCells.Add(cell);
-            }
-
-            var cellX = columnX[cell.Column];
-            var cellY = rowY[cell.Row];
-            var width = SpanWidth(cell);
-            var height = SpanHeight(cell);
-            PaintTablePartBackgrounds(displayList, structure, cell, new RenderRect(cellX, cellY, width, height), context);
-
-            var contentOffsetY = ParseCellVerticalAlign(cell.Style) switch
+            return ParseCellVerticalAlign(cell.Style) switch
             {
                 CellVerticalAlign.Top => 0f,
                 CellVerticalAlign.Middle => (height - cellContentHeights[index]) / 2f,
                 CellVerticalAlign.Bottom => height - cellContentHeights[index],
                 _ => cell.RowSpan == 1 ? rowBaselines[cell.Row] - cellBaselines[index] : 0f,
             };
+        }
 
+        void LayOutCell(TableCellInfo cell, float height, float contentOffsetY)
+        {
+            var cellX = columnX[cell.Column];
+            var cellY = rowY[cell.Row];
+            var width = SpanWidth(cell);
             var cellCursorY = cellY;
             var cellPreviousMarginBottom = 0f;
             var cellSuppressTopMargin = false;
@@ -1431,6 +1342,431 @@ public sealed partial class HtmlRenderer
                 forcedBorderBoxWidth: width,
                 forcedBorderBoxHeight: height,
                 contentOffsetY: Math.Max(0f, contentOffsetY));
+        }
+
+        // a cell laid out at the height of the rows it spans, as they are known
+        void PlaceCell(int index)
+        {
+            var cell = structure.Cells[index];
+
+            if (IsLeftOut(cell))
+            {
+                return;
+            }
+
+            // A hidden cell keeps its place, but its collapsed grid lines are not painted.
+            if (!ResolveTextStyle(cell.Style, rowTextStyles[cell.Row], context).IsHidden)
+            {
+                shownCells.Add(cell);
+            }
+
+            var height = SpanHeight(cell);
+            PaintTablePartBackgrounds(displayList, structure, cell, new RenderRect(columnX[cell.Column], rowY[cell.Row], SpanWidth(cell), height), context);
+            LayOutCell(cell, height, ContentOffset(index, height));
+        }
+
+        // A table of an automatic height whose cells each stay in their row lays out its rows one
+        // after the other, and the cells of a row at the row's top before its height is known
+        // (see LayOutRowOnce): only a cell whose content moves down in the row, or whose box
+        // can't simply grow to it, is laid out again. Any other table measures its cells by trial
+        // layouts first, and lays them out once its rows are known.
+        var layoutCapture = s_layoutCapture.Value;
+        var laysOutCellsOnce = layoutCapture is not null && float.IsNaN(definiteTableHeight) && visibleRowCount == rowCount && visibleColumnCount == columnCount &&
+            context.LineClampScopes.Count == 0 && s_columnBreakCapture.Value is null && textStyle.FlowMode == WritingModeKind.HorizontalTb &&
+            structure.Cells.TrueForAll(cell => cell.RowSpan == 1);
+        float contentHeight;
+        float borderBoxHeight;
+        DisplayList decorations;
+        ElementEffectScopes effects;
+
+        if (laysOutCellsOnce)
+        {
+            var cellsStart = displayList.Commands.Count;
+            var authoredRowHeights = (float[])rowHeights.Clone();
+            var cellStarts = new int[cellCount];
+            var recordStarts = new int[cellCount];
+            var laidOut = new bool[cellCount];
+            var laidOutHeights = new float[cellCount];
+            var grownBoxes = new StretchedItemBox?[cellCount];
+            var cellFirstBaselines = new float?[cellCount];
+            var cellLastBaselines = new float?[cellCount];
+            var positionedBoxCounts = new List<int>();
+            var nextRowY = contentTop + verticalSpacing;
+            var rowEnd = 0;
+
+            for (var row = 0; row < rowCount; row++)
+            {
+                rowY[row] = nextRowY;
+                var rowStart = rowEnd;
+
+                while (rowEnd < cellCount && structure.Cells[rowEnd].Row == row)
+                {
+                    rowEnd++;
+                }
+
+                if (!LayOutRowOnce(row, rowStart, rowEnd, out var isMeasured))
+                {
+                    for (var index = rowStart; index < rowEnd && !isMeasured; index++)
+                    {
+                        MeasureCellByTrial(index);
+                    }
+
+                    FinishRowHeight(row);
+
+                    for (var index = rowStart; index < rowEnd; index++)
+                    {
+                        PlaceCell(index);
+                    }
+                }
+
+                nextRowY += rowHeights[row] + verticalSpacing;
+            }
+
+            contentHeight = rowHeights.Sum() + verticalSpacingTotal;
+            borderBoxHeight = contentHeight + verticalExtras;
+            box = box with { BorderRadius = ResolveBorderRadii(styleMap, borderBoxWidth, borderBoxHeight) };
+
+            // the table's own box goes below its cells, painted now that its height is known
+            var boxPaintBuffer = new DisplayList();
+            decorations = textStyle.IsHidden ? new DisplayList() : boxPaintBuffer;
+            effects = OpenElementEffectScopes(boxPaintBuffer, decorations, styleMap, tableNode.Ref, borderBoxX, borderBoxY, borderBoxWidth, borderBoxHeight, border, padding, box.BorderRadius, textStyle.FontSize);
+            PaintBoxBackground(decorations, styleMap, box, borderBoxX, borderBoxY, borderBoxWidth, borderBoxHeight, border, padding);
+            PaintBoxShadows(decorations, box.BoxShadows, borderBoxX, borderBoxY, borderBoxWidth, borderBoxHeight, box.BorderRadius);
+            PaintBoxBorder(decorations, styleMap, tableNode.Ref, box, borderBoxX, borderBoxY, borderBoxWidth, borderBoxHeight);
+            PaintOutline(decorations, styleMap, borderBoxX, borderBoxY, borderBoxWidth, borderBoxHeight);
+            displayList.InsertRange(cellsStart, boxPaintBuffer.Commands);
+            RecordLayoutMetrics(
+                tableNode.Ref, borderBoxX, borderBoxY, borderBoxWidth, borderBoxHeight,
+                border.Left, border.Right, border.Top, border.Bottom, padding.Left, padding.Right, padding.Top, padding.Bottom,
+                usedMarginLeft, usedMarginRight, usedMarginTop, usedMarginBottom);
+
+            RecordTableRowMetrics(structure, rowY, rowHeights, collapsedRows, contentLeft + horizontalSpacing, Math.Max(0f, contentWidth - (2f * horizontalSpacing)));
+
+            // Lays out the cells of a row at its top, each at the height it asks for, before the
+            // row's height is known. A cell keeps that layout when it is as tall as the row, or
+            // only its own box grows to it (see StretchedItemBox), and its content starts at the
+            // top as it would at the row's height; its backgrounds (and those of the parts behind
+            // it) are painted then. From the first cell that doesn't, the cells are laid out again
+            // at the row's height; the whole row is, measured, if anything of it is held for
+            // later outside of it (a positioned or sticky box), or its content may be cut off at
+            // the viewport (then measured by trial layouts, as the rows after it).
+            bool LayOutRowOnce(int row, int start, int end, out bool isMeasured)
+            {
+                isMeasured = false;
+
+                if (!laysOutCellsOnce)
+                {
+                    return false;
+                }
+
+                for (var index = start; index < end; index++)
+                {
+                    if (!IsLeftOut(structure.Cells[index]) && !CanLayOutCellOnce(structure.Cells[index], positionedContainingX, context))
+                    {
+                        return false;
+                    }
+                }
+
+                var stickyScope = context.StickyScopes.Peek();
+                var stickyScopeCount = stickyScope.Count;
+                var stickyFlow = context.StickyFlows.TryPeek(out var flow) ? flow : null;
+                var stickyFlowCount = stickyFlow?.Count ?? 0;
+                var rowFirstBaselineY = layoutCapture!.FirstBaselineY;
+                var rowLastBaselineY = layoutCapture.LastBaselineY;
+                positionedBoxCounts.Clear();
+
+                foreach (var scope in context.PositionedScopes)
+                {
+                    positionedBoxCounts.Add(scope.Boxes.Count);
+                }
+
+                var mayBeCutOff = false;
+
+                for (var index = start; index < end; index++)
+                {
+                    var cell = structure.Cells[index];
+                    laidOut[index] = false;
+                    grownBoxes[index] = null;
+                    cellStarts[index] = displayList.Commands.Count;
+                    recordStarts[index] = layoutCapture.RecordOrder.Count;
+
+                    if (IsLeftOut(cell))
+                    {
+                        MeasureCellByTrial(index);
+                        continue;
+                    }
+
+                    // the lines of the cell are its own, for its baselines
+                    layoutCapture.FirstBaselineY = null;
+                    layoutCapture.LastBaselineY = null;
+                    layoutCapture.AutoContentHeights.Remove(cell.Node.Ref);
+                    var request = new StretchedItemBox(cell.Node);
+                    var previousRequest = s_stretchedItemBox;
+                    s_stretchedItemBox = request;
+
+                    try
+                    {
+                        LayOutCell(cell, float.NaN, 0f);
+                    }
+                    finally
+                    {
+                        s_stretchedItemBox = previousRequest;
+                    }
+
+                    cellFirstBaselines[index] = layoutCapture.FirstBaselineY;
+                    cellLastBaselines[index] = layoutCapture.LastBaselineY;
+
+                    if (!layoutCapture.TryGet(cell.Node.Ref, out var metrics))
+                    {
+                        continue;
+                    }
+
+                    laidOut[index] = true;
+                    grownBoxes[index] = request.IsDeferred ? request : null;
+                    laidOutHeights[index] = metrics.BorderBoxHeight;
+                    MeasureCell(index, metrics, layoutCapture.AutoContentHeights.TryGetValue(cell.Node.Ref, out var auto) ? auto : null, cellFirstBaselines[index]);
+                    // content below the viewport may have been left out of it
+                    mayBeCutOff |= maxY < float.MaxValue && metrics.BorderBoxY + Math.Max(cellHeights[index], cellContentHeights[index]) >= maxY;
+                }
+
+                FinishRowHeight(row);
+                var height = rowHeights[row];
+                var firstAgain = end;
+
+                for (var index = start; index < end && !mayBeCutOff; index++)
+                {
+                    if (!laidOut[index])
+                    {
+                        continue;
+                    }
+
+                    // An empty cell has no content to move down; its own box grows.
+                    var offset = ContentOffset(index, height);
+                    var keeps = !(offset > 0f) || (grownBoxes[index] is not null && !structure.Cells[index].Node.Children.Any());
+
+                    if (!keeps || (laidOutHeights[index] != height && grownBoxes[index] is null))
+                    {
+                        firstAgain = index;
+                        break;
+                    }
+                }
+
+                var heldOutside = stickyScope.Count != stickyScopeCount || (stickyFlow?.Count ?? 0) != stickyFlowCount;
+                var scopeIndex = 0;
+
+                foreach (var scope in context.PositionedScopes)
+                {
+                    heldOutside |= scopeIndex >= positionedBoxCounts.Count || scope.Boxes.Count != positionedBoxCounts[scopeIndex];
+                    scopeIndex++;
+                }
+
+                if (mayBeCutOff || (heldOutside && firstAgain < end))
+                {
+                    // taken back, to be laid out again at the row's height
+                    displayList.RemoveFrom(cellStarts[start]);
+                    stickyScope.RemoveRange(stickyScopeCount, stickyScope.Count - stickyScopeCount);
+                    stickyFlow?.RemoveRange(stickyFlowCount, stickyFlow.Count - stickyFlowCount);
+                    layoutCapture.RecordOrder.RemoveRange(recordStarts[start], layoutCapture.RecordOrder.Count - recordStarts[start]);
+                    layoutCapture.FirstBaselineY = rowFirstBaselineY;
+                    layoutCapture.LastBaselineY = rowLastBaselineY;
+                    scopeIndex = 0;
+
+                    foreach (var scope in context.PositionedScopes)
+                    {
+                        if (scopeIndex < positionedBoxCounts.Count && scope.Boxes.Count > positionedBoxCounts[scopeIndex])
+                        {
+                            scope.Boxes.RemoveRange(positionedBoxCounts[scopeIndex], scope.Boxes.Count - positionedBoxCounts[scopeIndex]);
+                        }
+
+                        scopeIndex++;
+                    }
+
+                    if (mayBeCutOff)
+                    {
+                        // measured in full, as are the rows after it
+                        laysOutCellsOnce = false;
+                        rowHeights[row] = authoredRowHeights[row];
+                        rowBaselines[row] = 0f;
+                        rowDescents[row] = 0f;
+                        return false;
+                    }
+
+                    isMeasured = true;
+                    return false;
+                }
+
+                if (firstAgain < end)
+                {
+                    displayList.RemoveFrom(cellStarts[firstAgain]);
+                    layoutCapture.RecordOrder.RemoveRange(recordStarts[firstAgain], layoutCapture.RecordOrder.Count - recordStarts[firstAgain]);
+                }
+
+                // the cells kept: what was recorded of them says they were laid out at the row's height
+                var firstBaselineY = rowFirstBaselineY;
+                var lastBaselineY = rowLastBaselineY;
+
+                for (var index = start; index < firstAgain; index++)
+                {
+                    var cell = structure.Cells[index];
+
+                    if (!laidOut[index])
+                    {
+                        continue;
+                    }
+
+                    if (!ResolveTextStyle(cell.Style, rowTextStyles[cell.Row], context).IsHidden)
+                    {
+                        shownCells.Add(cell);
+                    }
+
+                    firstBaselineY ??= cellFirstBaselines[index];
+                    lastBaselineY = cellLastBaselines[index] ?? lastBaselineY;
+
+                    if (layoutCapture.Containers is { } containers && containers.TryGetValue(cell.Node.Ref, out var container) && ReferenceEquals(container.Node, cell.Node) &&
+                        layoutCapture.TryGet(cell.Node.Ref, out var metrics))
+                    {
+                        containers[cell.Node.Ref] = container with
+                        {
+                            ContentY = container.ContentY + Math.Max(0f, ContentOffset(index, height)),
+                            ContentHeight = Math.Max(0f, height - metrics.BorderTop - metrics.BorderBottom - metrics.PaddingTop - metrics.PaddingBottom),
+                        };
+                    }
+                }
+
+                layoutCapture.FirstBaselineY = firstBaselineY;
+                layoutCapture.LastBaselineY = lastBaselineY;
+
+                // last first, so that where the cells before go stays where it was
+                for (var index = firstAgain - 1; index >= start; index--)
+                {
+                    var cell = structure.Cells[index];
+
+                    if (!laidOut[index])
+                    {
+                        continue;
+                    }
+
+                    if (grownBoxes[index] is { } grown)
+                    {
+                        GrowItemBox(grown, height, cellHeights[index], displayList, context);
+                    }
+
+                    var backgrounds = new DisplayList();
+                    PaintTablePartBackgrounds(backgrounds, structure, cell, new RenderRect(columnX[cell.Column], rowY[row], SpanWidth(cell), height), context);
+
+                    if (backgrounds.Commands.Count > 0)
+                    {
+                        displayList.InsertRange(cellStarts[index], backgrounds.Commands);
+                    }
+                }
+
+                for (var index = firstAgain; index < end; index++)
+                {
+                    PlaceCell(index);
+                }
+
+                return true;
+            }
+        }
+        else
+        {
+            for (var index = 0; index < cellCount; index++)
+            {
+                MeasureCellByTrial(index);
+            }
+
+            for (var row = 0; row < rowCount; row++)
+            {
+                FinishRowHeight(row);
+            }
+
+            for (var index = 0; index < cellCount; index++)
+            {
+                var cell = structure.Cells[index];
+
+                if (cell.RowSpan <= 1)
+                {
+                    continue;
+                }
+
+                var visibleRows = 0;
+                var spanned = 0f;
+
+                for (var row = cell.Row; row < cell.Row + cell.RowSpan; row++)
+                {
+                    if (!collapsedRows[row])
+                    {
+                        spanned += rowHeights[row];
+                        visibleRows++;
+                    }
+                }
+
+                spanned += Math.Max(0, visibleRows - 1) * verticalSpacing;
+
+                if (visibleRows > 0 && cellHeights[index] > spanned)
+                {
+                    var deficitPerRow = (cellHeights[index] - spanned) / visibleRows;
+
+                    for (var row = cell.Row; row < cell.Row + cell.RowSpan; row++)
+                    {
+                        if (!collapsedRows[row])
+                        {
+                            rowHeights[row] += deficitPerRow;
+                        }
+                    }
+                }
+            }
+
+            // A taller authored table height goes to the rows, in proportion to their heights.
+            contentHeight = rowHeights.Sum() + verticalSpacingTotal;
+
+            if (!float.IsNaN(definiteTableHeight) && definiteTableHeight > contentHeight)
+            {
+                var extra = definiteTableHeight - contentHeight;
+                var rowSum = rowHeights.Sum();
+
+                for (var row = 0; row < rowCount; row++)
+                {
+                    if (!collapsedRows[row])
+                    {
+                        rowHeights[row] += rowSum > 0f ? extra * rowHeights[row] / rowSum : extra / visibleRowCount;
+                    }
+                }
+
+                contentHeight = definiteTableHeight;
+            }
+
+            var nextRowY = contentTop + verticalSpacing;
+
+            for (var row = 0; row < rowCount; row++)
+            {
+                rowY[row] = nextRowY;
+
+                if (!collapsedRows[row])
+                {
+                    nextRowY += rowHeights[row] + verticalSpacing;
+                }
+            }
+
+            borderBoxHeight = contentHeight + verticalExtras;
+            box = box with { BorderRadius = ResolveBorderRadii(styleMap, borderBoxWidth, borderBoxHeight) };
+            decorations = textStyle.IsHidden ? new DisplayList() : displayList;
+            effects = OpenElementEffectScopes(displayList, decorations, styleMap, tableNode.Ref, borderBoxX, borderBoxY, borderBoxWidth, borderBoxHeight, border, padding, box.BorderRadius, textStyle.FontSize);
+            PaintBoxBackground(decorations, styleMap, box, borderBoxX, borderBoxY, borderBoxWidth, borderBoxHeight, border, padding);
+            PaintBoxShadows(decorations, box.BoxShadows, borderBoxX, borderBoxY, borderBoxWidth, borderBoxHeight, box.BorderRadius);
+            PaintBoxBorder(decorations, styleMap, tableNode.Ref, box, borderBoxX, borderBoxY, borderBoxWidth, borderBoxHeight);
+            PaintOutline(decorations, styleMap, borderBoxX, borderBoxY, borderBoxWidth, borderBoxHeight);
+            RecordLayoutMetrics(
+                tableNode.Ref, borderBoxX, borderBoxY, borderBoxWidth, borderBoxHeight,
+                border.Left, border.Right, border.Top, border.Bottom, padding.Left, padding.Right, padding.Top, padding.Bottom,
+                usedMarginLeft, usedMarginRight, usedMarginTop, usedMarginBottom);
+
+            RecordTableRowMetrics(structure, rowY, rowHeights, collapsedRows, contentLeft + horizontalSpacing, Math.Max(0f, contentWidth - (2f * horizontalSpacing)));
+
+            for (var index = 0; index < cellCount; index++)
+            {
+                PlaceCell(index);
+            }
         }
 
         if (structure.CollapseBorders)
@@ -1460,6 +1796,27 @@ public sealed partial class HtmlRenderer
 
         cursorY = tableBottom;
         previousBlockMarginBottom = marginBottom + context.ParagraphSpacing;
+    }
+
+    /// <summary>
+    /// Whether a cell can be laid out at the top of its row before the row's height is known (see
+    /// LayoutTable): laid out again at the row's height, nothing of it moves as long as it fills
+    /// the row and its content starts at its top, unless something inside resolves a percentage
+    /// height against it, sticks inside it or is placed against it, it lays out its content in
+    /// another writing mode or in columns, or a min or max height of its own holds against the
+    /// row's height (which the row's height overrides only in part).
+    /// </summary>
+    private static bool CanLayOutCellOnce(TableCellInfo cell, float positionedContainingX, LayoutContext context)
+    {
+        var style = cell.Style;
+
+        return !ActsAsContainingBlock(style, positionedContainingX) &&
+            style.GetValueOrDefault("writing-mode")?.Trim() is null or "" or "horizontal-tb" &&
+            style.GetValueOrDefault("column-count")?.Trim() is null or "" or "auto" &&
+            style.GetValueOrDefault("column-width")?.Trim() is null or "" or "auto" &&
+            style.GetValueOrDefault("min-height")?.Trim().ToLowerInvariant() is null or "" or "auto" or "0" or "0px" &&
+            style.GetValueOrDefault("max-height")?.Trim().ToLowerInvariant() is null or "" or "none" &&
+            HasHeightIndependentContent(cell.Node, context);
     }
 
     /// <summary>
