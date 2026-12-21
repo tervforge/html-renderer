@@ -12,7 +12,7 @@ public sealed partial class AvaloniaHtmlRenderer
 {
     private IDocument? _parsedDocument;
     private IDomHarness? _interaction;
-    private HitTestMap? _hitTestMap;
+    private RenderedFrame? _hitTestFrame;
     private Point? _pressedAt;
     private bool _dragged;
     private IElement? _disclosureFocus;
@@ -89,7 +89,7 @@ public sealed partial class AvaloniaHtmlRenderer
             return;
 
         IElement? hit;
-        if (_hitTestMap is { } map)
+        if (_hitTestFrame?.HitTestMap is { } map)
         {
             if (PageScrollY is > 0f and var scrollY && StickyLayout is { HasStickyBoxes: true } layout)
                 map = layout.StickyHitTestMap(scrollY);

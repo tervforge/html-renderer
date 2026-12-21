@@ -9,7 +9,9 @@ using AngleSharp.Io;
 using TervForge.HtmlRenderer.Rendering;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using TervForge.HtmlRenderer.Skia;
@@ -83,7 +85,7 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         if (!HasPreparedLayout && _interaction is InteractiveHtmlRendererState state &&
             state.TryUpdateFullPageFrame() is { } updated)
         {
-            ApplyPageLayout(document, new PageLayout(state, updated.Frame.DisplayList, updated.Height, updated.Frame.HitTestMap));
+            ApplyPageLayout(document, new PageLayout(state, updated.Frame.DisplayList, updated.Height, updated.Frame));
         }
         else
         {
@@ -92,7 +94,8 @@ public sealed partial class AvaloniaHtmlRenderer : Control
     }
 
     private sealed record PreparedLayout(DisplayList List, double Height, DefaultRenderDevice? SelectionDevice);
-    private sealed record PageLayout(IDomHarness? Interaction, DisplayList List, double Height, HitTestMap? HitTestMap = null);
+    // the frame says where its boxes are hit (made when first asked, e.g. not for every frame of an animation)
+    private sealed record PageLayout(IDomHarness? Interaction, DisplayList List, double Height, RenderedFrame? Frame = null);
     private static readonly ConditionalWeakTable<HtmlDocument, PreparedLayout> PreparedLayouts = new();
 
     internal static HtmlDocument PrepareDocument(IDocument document, DefaultRenderDevice device)
@@ -155,6 +158,13 @@ public sealed partial class AvaloniaHtmlRenderer : Control
             _pageViewer = viewer;
             viewer.ScrollChanged += OnPageScroll;
         }
+        if (ElementComposition.GetElementVisual(this)?.Compositor is { } compositor)
+        {
+            _pageVisual = compositor.CreateCustomVisual(new AvaloniaDisplayListVisualHandler(AvaloniaRendererComposition.SkiaBackend));
+            _pageVisual.Size = new Vector(Bounds.Width, Bounds.Height);
+            ElementComposition.SetElementChildVisual(this, _pageVisual);
+        }
+        EffectiveViewportChanged += OnEffectiveViewportChanged;
         RenderHtml(Html);
     }
 
@@ -165,6 +175,13 @@ public sealed partial class AvaloniaHtmlRenderer : Control
             viewer.ScrollChanged -= OnPageScroll;
             _pageViewer = null;
         }
+        if (_pageVisual is not null)
+        {
+            ElementComposition.SetElementChildVisual(this, null);
+            _pageVisual = null;
+        }
+        EffectiveViewportChanged -= OnEffectiveViewportChanged;
+        _effectiveViewport = null;
         CancelParse();
         _displayList = null;
         _layoutList = null;
@@ -174,6 +191,8 @@ public sealed partial class AvaloniaHtmlRenderer : Control
     protected override void OnSizeChanged(SizeChangedEventArgs e)
     {
         base.OnSizeChanged(e);
+        if (_pageVisual is not null)
+            _pageVisual.Size = new Vector(e.NewSize.Width, e.NewSize.Height);
 
         // Changing Height is part of the intrinsic-page measurement below. Rebuilding for that
         // height-only notification feeds the measured height back into layout and makes the page
@@ -345,7 +364,7 @@ public sealed partial class AvaloniaHtmlRenderer : Control
 
         _interaction?.EndTextSelection();
         _interaction = null;
-        _hitTestMap = null;
+        _hitTestFrame = null;
         _textInput = null;
         _spacePressedInput = null;
         _parsedDocument = null;
@@ -360,7 +379,7 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         CancelParse();
         RetireParsedDocument();
         _interaction = null;
-        _hitTestMap = null;
+        _hitTestFrame = null;
         _textInput = null;
         _spacePressedInput = null;
         _loadStopped = false;
@@ -408,7 +427,7 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         _spacePressedInput = null;
         _interaction?.EndTextSelection();
         _interaction = null;
-        _hitTestMap = null;
+        _hitTestFrame = null;
         CancelParse();
         RetireParsedDocument();
         RenderHtml(Html);
@@ -451,16 +470,30 @@ public sealed partial class AvaloniaHtmlRenderer : Control
     {
         base.Render(context);
 
-        if (_displayList is not null)
+        var list = _displayList;
+        if (list is not null && PageScrollY is > 0f and var scrollY && StickyLayout is { HasStickyBoxes: true } layout)
+            list = layout.WithStickyOffsets(list, scrollY);
+
+        if (_pageVisual is { } visual)
+        {
+            // the page is painted in the control's composition visual (see ApplyLayout); what is
+            // painted here only has the page hit where it is
+            if (list is not null)
+                context.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size));
+            visual.SendHandlerMessage(new AvaloniaDisplayListVisualHandler.Frame(list, null));
+            return;
+        }
+
+        if (list is not null)
         {
             // ICustomDrawOperation.Bounds is local to this control. Visual.Bounds also carries the
             // control's offset in its parent, which becomes wrong as the ScrollViewer translates it.
-            var list = _displayList;
-            if (PageScrollY is > 0f and var scrollY && StickyLayout is { HasStickyBoxes: true } layout)
-                list = layout.WithStickyOffsets(list, scrollY);
             context.Custom(new AvaloniaSkiaDisplayListOperation(new Rect(Bounds.Size), list, AvaloniaRendererComposition.SkiaBackend));
         }
     }
+
+    // the visual the page is painted in, once the control is in a window
+    private CompositionCustomVisual? _pageVisual;
 
     private void RenderHtml(string? source)
     {
@@ -535,7 +568,7 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         if (interaction is InteractiveHtmlRendererState state && ReferenceEquals(document, document.Context.Active))
         {
             var (frame, height) = state.PrepareFullPageLayout();
-            return new PageLayout(state, frame.DisplayList, height, frame.HitTestMap);
+            return new PageLayout(state, frame.DisplayList, height, frame);
         }
 
         var (list, contentHeight) = new TervForge.HtmlRenderer.HtmlRenderer()
@@ -546,7 +579,7 @@ public sealed partial class AvaloniaHtmlRenderer : Control
     private void ApplyPageLayout(IDocument document, PageLayout layout)
     {
         _interaction = layout.Interaction;
-        _hitTestMap = layout.HitTestMap;
+        _hitTestFrame = layout.Frame;
         ApplyLayout(document, layout.List, layout.Height);
     }
 
@@ -560,54 +593,109 @@ public sealed partial class AvaloniaHtmlRenderer : Control
 
     private void ApplyLayout(IDocument document, DisplayList layoutList, double contentHeight, bool prepared = false)
     {
+        var shown = _displayList;
         _layoutList = layoutList;
         _displayList = TervForge.HtmlRenderer.HtmlRenderer.WithSelection(document, layoutList);
         DisposeRetiredDocument();
-        UpdateLayoutSize(contentHeight, prepared);
+
+        // what only changed a part of the page in place (e.g. a spinner turning) has that part
+        // painted again, not the window: the page is as long as it was, nothing sticks elsewhere
+        if (!prepared && shown is not null && _pageVisual is { } visual && Math.Abs(Math.Ceiling(contentHeight) - Bounds.Height) <= 1 &&
+            !(PageScrollY > 0f && StickyLayout is { HasStickyBoxes: true }) &&
+            Skia.Skia.SkiaRenderBackend.GetChangedBounds(shown, _displayList) is { } changed)
+        {
+            visual.SendHandlerMessage(new AvaloniaDisplayListVisualHandler.Frame(_displayList, new Rect(changed.X, changed.Y, changed.Width, changed.Height)));
+        }
+        else
+        {
+            UpdateLayoutSize(contentHeight, prepared);
+        }
+
         PageLayoutUpdated?.Invoke(this, EventArgs.Empty);
-        QueueTransitionFrame(document);
+        QueueAnimationFrame(document);
     }
 
-    // the time the clock of the page's transitions was last moved on (see QueueTransitionFrame), or 0
-    private long _transitionClockTime;
-    private bool _transitionFrameQueued;
+    // the time the clock of the page's animations was last moved on (see QueueAnimationFrame), or
+    // 0 while none runs
+    private long _animationClockTime;
+    private bool _animationFrameQueued;
+    // the part of the control its window shows, once known
+    private Rect? _effectiveViewport;
+
+    // how often the clock moves on while no animation is in the part of the page shown
+    private static readonly TimeSpan HiddenAnimationInterval = TimeSpan.FromMilliseconds(250);
+    // how often a hidden control (or a minimized window) is looked at again
+    private static readonly TimeSpan HiddenControlInterval = TimeSpan.FromMilliseconds(500);
 
     /// <summary>
-    /// Moves the clock of the page's CSS transitions on with the frames of the window while one
-    /// runs, and lays the page out again for each: nothing else moves it, and a transition shows
-    /// the value it started from until then (e.g. the colors of a theme a script switched).
+    /// Moves the clock of the page's CSS animations and transitions (and those of its scripts)
+    /// on with the frames of the window while one runs: nothing else moves it, and an animation
+    /// shows its first frame until then. A frame that only turns, fades or colors boxes paints
+    /// them again in place (see ApplyLayout), without a layout. While none of the animations is
+    /// in the part of the page shown, the clock moves on a few times a second only, and not at
+    /// all while the control is hidden or its window minimized: it catches up once it is shown.
     /// </summary>
-    private void QueueTransitionFrame(IDocument document)
+    private void QueueAnimationFrame(IDocument document)
     {
-        if (_transitionFrameQueued)
+        if (_animationFrameQueued)
             return;
 
-        if (_interaction is not InteractiveHtmlRendererState { HasRunningTransitions: true } state ||
-            TopLevel.GetTopLevel(this) is not { } window)
+        // (a closed window has no platform window any more)
+        if (_interaction is not InteractiveHtmlRendererState { HasRunningAnimations: true } state ||
+            TopLevel.GetTopLevel(this) is not { PlatformImpl: not null } window)
         {
-            _transitionClockTime = 0;
+            _animationClockTime = 0;
             return;
         }
 
-        _transitionFrameQueued = true;
-        if (_transitionClockTime == 0)
-            _transitionClockTime = System.Diagnostics.Stopwatch.GetTimestamp();
+        _animationFrameQueued = true;
 
-        window.RequestAnimationFrame(_ =>
+        // the time goes on, and the page catches up with it once it is shown
+        if (!IsEffectivelyVisible || window is Window { WindowState: WindowState.Minimized })
         {
-            _transitionFrameQueued = false;
-            if (!ReferenceEquals(_interaction, state) || !ReferenceEquals(Document?.Dom ?? _parsedDocument, document))
+            DispatcherTimer.RunOnce(() =>
             {
-                _transitionClockTime = 0;
-                return;
-            }
+                _animationFrameQueued = false;
+                if (ReferenceEquals(_interaction, state) && ReferenceEquals(Document?.Dom ?? _parsedDocument, document))
+                    QueueAnimationFrame(document);
+                else
+                    _animationClockTime = 0;
+            }, HiddenControlInterval);
+            return;
+        }
 
-            var now = System.Diagnostics.Stopwatch.GetTimestamp();
-            state.AdvanceTime(System.Diagnostics.Stopwatch.GetElapsedTime(_transitionClockTime, now));
-            _transitionClockTime = now;
-            QueueDocumentRefresh();
-        });
+        if (_animationClockTime == 0)
+            _animationClockTime = System.Diagnostics.Stopwatch.GetTimestamp();
+
+        if (IsAnimationShown(state))
+            window.RequestAnimationFrame(_ => OnAnimationFrame(state, document));
+        else
+            DispatcherTimer.RunOnce(() => OnAnimationFrame(state, document), HiddenAnimationInterval);
     }
+
+    private void OnAnimationFrame(InteractiveHtmlRendererState state, IDocument document)
+    {
+        _animationFrameQueued = false;
+        if (!ReferenceEquals(_interaction, state) || !ReferenceEquals(Document?.Dom ?? _parsedDocument, document))
+        {
+            _animationClockTime = 0;
+            return;
+        }
+
+        var now = System.Diagnostics.Stopwatch.GetTimestamp();
+        state.AdvanceTime(System.Diagnostics.Stopwatch.GetElapsedTime(_animationClockTime, now));
+        _animationClockTime = now;
+        QueueDocumentRefresh();
+    }
+
+    // if a running animation may be in the part of the page shown
+    private bool IsAnimationShown(InteractiveHtmlRendererState state) =>
+        _effectiveViewport is not { } viewport || state.GetAnimatedBounds() is not { } bounds ||
+        !bounds.IsEmpty && new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height).Intersects(viewport);
+
+    private void OnEffectiveViewportChanged(object? sender, EffectiveViewportChangedEventArgs e) =>
+        _effectiveViewport = e.EffectiveViewport;
+
 
     private void UpdateLayoutSize(double contentHeight, bool prepared = false)
     {

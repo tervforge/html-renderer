@@ -136,8 +136,54 @@ internal sealed class CssAnimationTracker
         }
     }
 
+    /// <summary>
+    /// Adds the elements with an animation that had not ended (and was not paused) when they
+    /// were last seen: time passing changes them, or ends their animations.
+    /// </summary>
+    public void CollectRunningElements(Dictionary<IElement, bool> elements)
+    {
+        foreach (var (key, state) in _phases)
+        {
+            if (state.Phase is CssAnimationPhase.Before or CssAnimationPhase.Active && !IsPaused(key) && key.Element.IsConnected())
+            {
+                elements.TryAdd(key.Element, false);
+            }
+        }
+    }
+
     private bool IsPaused((IElement Element, string Name) key) =>
         _pausedNames.Contains(key);
+
+    /// <summary>
+    /// Caches the animations of elements and the keyframes they refer to (as while a frame is
+    /// painted, see <see cref="BeginFrame"/>) until the returned scope is disposed, e.g. while the
+    /// animated elements are styled anew for a frame patched in place.
+    /// </summary>
+    public IDisposable CacheLookups()
+    {
+        if (_frameSpecs is not null)
+        {
+            return LookupScope.None;
+        }
+
+        _frameSpecs = [];
+        _frameKeyframes = [];
+        return new LookupScope(this);
+    }
+
+    private sealed class LookupScope(CssAnimationTracker? tracker) : IDisposable
+    {
+        public static readonly LookupScope None = new(null);
+
+        public void Dispose()
+        {
+            if (tracker is not null)
+            {
+                tracker._frameSpecs = null;
+                tracker._frameKeyframes = null;
+            }
+        }
+    }
 
     private sealed class FrameScope(CssAnimationTracker tracker, IDocument? document) : IDisposable
     {
@@ -417,7 +463,7 @@ internal sealed class CssAnimationTracker
                 continue;
             }
 
-            var value = GetAnimatedValueForSpec(element, spec, property, clockMs);
+            var value = GetAnimatedValueForSpec(element, spec, property, clockMs, computedStyle);
 
             if (value is not null)
             {
@@ -461,7 +507,7 @@ internal sealed class CssAnimationTracker
         return stops;
     }
 
-    private string? GetAnimatedValueForSpec(IElement element, CssAnimationSpec spec, string property, double clockMs)
+    private string? GetAnimatedValueForSpec(IElement element, CssAnimationSpec spec, string property, double clockMs, ICssStyleDeclaration? computedStyle = null)
     {
         var keyframes = GetKeyframeStops(element, spec.Name);
 
@@ -520,7 +566,39 @@ internal sealed class CssAnimationTracker
         var progress = iterationRunsBackward ? 1d - rawProgress : rawProgress;
         var eased = spec.TimingFunction.Evaluate(progress);
 
-        return InterpolateAtKeyframes(keyframes, property, eased);
+        return InterpolateAtKeyframes(keyframes, property, eased, () => ReadUnderlyingValue(element, property, computedStyle));
+    }
+
+    // the value of the element without the animation, for a keyframe at the start or end that
+    // declares none: an inherited color is the one of the nearest ancestor declaring one
+    private static string? ReadUnderlyingValue(IElement element, string property, ICssStyleDeclaration? computedStyle)
+    {
+        var kind = CssValueInterpolation.KindOf(property);
+
+        if (CssValueInterpolation.ReadNaturalValue(computedStyle ?? element.ComputeCurrentStyle(), property, kind, element) is { } value)
+        {
+            return value;
+        }
+
+        if (property.Equals("color", StringComparison.OrdinalIgnoreCase))
+        {
+            for (var ancestor = element.ParentElement; ancestor is not null; ancestor = ancestor.ParentElement)
+            {
+                if (CssValueInterpolation.ReadNaturalValue(ancestor.ComputeCurrentStyle(), property, kind) is { } inherited)
+                {
+                    return inherited;
+                }
+            }
+
+            return "rgb(0, 0, 0)";
+        }
+
+        return property.ToLowerInvariant() switch
+        {
+            "opacity" => "1",
+            "background-color" => "transparent",
+            _ => null,
+        };
     }
 
     /// <summary>
@@ -556,42 +634,60 @@ internal sealed class CssAnimationTracker
         return clockMs - _pausedAccumulatedMs.GetValueOrDefault(key);
     }
 
-    private static string? InterpolateAtKeyframes(IReadOnlyList<CssKeyframeStop> stops, string property, double position)
+    /// <summary>
+    /// The value of the property at the position of an iteration, between the keyframes that
+    /// declare it (the others are skipped): before the first and after the last, a keyframe at
+    /// the start or end that declares none has the element's own value (e.g. a spinner going
+    /// only `to { transform: rotate(360deg) }` turns from no transform at all).
+    /// </summary>
+    private static string? InterpolateAtKeyframes(IReadOnlyList<CssKeyframeStop> stops, string property, double position, Func<string?> readUnderlying)
     {
-        if (position <= stops[0].Position)
+        var lowerIndex = -1;
+        var upperIndex = -1;
+
+        for (var index = 0; index < stops.Count; index++)
         {
-            return stops[0].PropertyValues.TryGetValue(property, out var value) ? value : null;
+            if (!stops[index].PropertyValues.ContainsKey(property))
+            {
+                continue;
+            }
+
+            if (stops[index].Position <= position)
+            {
+                lowerIndex = index;
+            }
+            else if (upperIndex < 0)
+            {
+                upperIndex = index;
+            }
         }
 
-        if (position >= stops[^1].Position)
+        if (lowerIndex < 0 && upperIndex < 0)
         {
-            return stops[^1].PropertyValues.TryGetValue(property, out var value) ? value : null;
+            return null;
         }
 
-        var upperIndex = 0;
+        var (lowerPosition, lowerValue) = lowerIndex >= 0 ? (stops[lowerIndex].Position, stops[lowerIndex].PropertyValues[property]) : (0d, null);
+        var (upperPosition, upperValue) = upperIndex >= 0 ? (stops[upperIndex].Position, stops[upperIndex].PropertyValues[property]) : (1d, null);
 
-        while (upperIndex < stops.Count && stops[upperIndex].Position < position)
+        // on a keyframe, or past the last one at the end (e.g. eased beyond it)
+        if (lowerValue is not null && (lowerPosition >= position || upperValue is null && lowerPosition >= 1d))
         {
-            upperIndex++;
+            return lowerValue;
         }
 
-        var lower = stops[upperIndex - 1];
-        var upper = stops[upperIndex];
-        var hasLower = lower.PropertyValues.TryGetValue(property, out var lowerValue);
-        var hasUpper = upper.PropertyValues.TryGetValue(property, out var upperValue);
+        // the keyframe at the start or end the element's own value makes up
+        lowerValue ??= readUnderlying();
+        upperValue ??= readUnderlying();
 
-        if (hasLower && hasUpper)
+        if (lowerValue is null || upperValue is null)
         {
-            var span = upper.Position - lower.Position;
-            var subT = span > 0d ? (position - lower.Position) / span : 1d;
-            return CssValueInterpolation.Interpolate(property, lowerValue!, upperValue!, subT);
+            return lowerValue ?? upperValue;
         }
 
-        // Only one of the two bracketing keyframes declares this property - a defensible
-        // simplification (rather than searching further afield for the nearest declaring
-        // keyframe on either side, which the spec technically requires): use whichever edge
-        // actually declared a value instead of no override at all.
-        return hasLower ? lowerValue : hasUpper ? upperValue : null;
+        var span = upperPosition - lowerPosition;
+        var subT = span > 0d ? (position - lowerPosition) / span : 1d;
+        return CssValueInterpolation.Interpolate(property, lowerValue, upperValue, subT);
     }
 
     private static IReadOnlyList<CssKeyframeStop>? FindKeyframeStops(IElement element, string name)

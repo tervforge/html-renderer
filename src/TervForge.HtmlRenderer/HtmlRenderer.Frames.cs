@@ -148,6 +148,7 @@ public sealed partial class HtmlRenderer
         var displayList = new DisplayList { Fonts = frame.DisplayList.Fonts };
         displayList.InsertRange(0, frame.DisplayList.Commands);
         var isRepaintOnly = snapshot.IsRepaintOnly;
+        var keepsBoxes = snapshot.KeepsBoxes && snapshot.Subframes.Count == 0;
         var start = RenderMetricsRecorder.Now;
 
         if (!snapshot.TryPatch(displayList))
@@ -160,7 +161,18 @@ public sealed partial class HtmlRenderer
         {
             var metrics = snapshot.TakeMetrics();
             metrics.Layout += RenderMetricsRecorder.Since(start);
-            return new RenderedFrame(displayList, frame, metrics.Complete(isIncremental: true, frame.Metrics.Boxes, displayList.Commands.Count, frame.HitTestMap.Count));
+            return new RenderedFrame(displayList, frame, metrics.Complete(isIncremental: true, frame.Metrics.Boxes, displayList.Commands.Count, frame.Metrics.HitTestEntries));
+        }
+
+        // the boxes are where they were, but some are hit elsewhere (e.g. turned by an animation, or
+        // with another cursor): where is found when it is asked for, not for each frame
+        if (keepsBoxes)
+        {
+            var metrics = snapshot.TakeMetrics();
+            metrics.Layout += RenderMetricsRecorder.Since(start);
+            var (layoutMetrics, styleMaps, overscan) = (snapshot.LayoutMetrics, snapshot.StyleMaps, frame.OverscanTop);
+            return new RenderedFrame(displayList, frame, metrics.Complete(isIncremental: true, frame.Metrics.Boxes, displayList.Commands.Count, frame.Metrics.HitTestEntries),
+                () => HitTestMap.Create(document, layoutMetrics, styleMaps, -overscan));
         }
 
         snapshot.ResolveSubframes();

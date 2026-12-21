@@ -148,6 +148,18 @@ Call `AdvanceTime` with however much time you want a frame to represent, then pa
 that pair of calls is how you produce a sequence of frames (for example, to assemble a GIF or
 video of an animation) instead of only ever the resting/end states.
 
+Moving the clock keeps the layout: `UpdateFrame` (and a read of geometry by a script) styles the
+animated elements anew and, when only their `transform`, `opacity`, `filter`, colors or
+backgrounds changed, paints their boxes again in the last frame without laying anything out, so a
+spinner costs about as much per frame as the few boxes it turns. An animation of a property that
+moves boxes (e.g. `width` or `height`) lays out what it changes.
+
+The Avalonia control moves the clock itself, with the frames of its window, while an animation or
+a transition runs, and has the compositor paint again only the part of the page that changed. It
+moves the clock a few times a second only while no animated box is near the part of the page
+shown, and not at all while the control is hidden or its window minimized (the animations catch
+up with the time once it is shown again).
+
 ## CSS `transition`
 
 A `transition` animates a property when its own natural value changes for some other reason: a
@@ -220,7 +232,8 @@ var midway = harness.PaintToPng(); // #box is 50% opaque
 `-iteration-count` (a number, or `infinite`), `-direction` (`normal`/`reverse`/`alternate`/
 `alternate-reverse`), and `-fill-mode` (`none`/`forwards`/`backwards`/`both`) are all supported.
 `animation-play-state: paused` freezes an animation where it is, and the time it is paused does
-not count.
+not count. Keyframes without a start (or an end) go from (or to) the element's own value, as in
+the common `@keyframes spin { to { transform: rotate(360deg) } }`.
 
 The frames tell the element about its animations, like a browser: once a frame (or a picture) is
 painted, `animationstart`, `animationiteration`, `animationend` and `animationcancel` (an

@@ -9,6 +9,8 @@
 - Support transferring a live parsed document to and from session history in the Avalonia control.
 - Update AngleSharp.Css to 1.5.0 to handle omitted values in layered CSS backgrounds.
 - Reuse loaded font faces across layouts and resolve `@font-face` sources from parsed values.
+- Run CSS animations and transitions in the Avalonia control: frames that only change a `transform`, `opacity`, `filter`, colors or backgrounds are painted without a layout, the compositor paints only the changed part of the page, and the clock pauses while the control is hidden.
+- Start keyframes without a `from` or `to` from the element's own value, so a spinner with only `to { transform: rotate(360deg) }` turns.
 
 # 0.11.7
 

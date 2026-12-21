@@ -416,12 +416,27 @@ public sealed partial class HtmlRenderer
         private readonly Dictionary<object, Dictionary<string, string>> _repaints = [];
         // if a repaint changed a cursor or what can be hit (see TryRepaint)
         private bool _repaintsChangeHitTesting;
+        // the boxes whose transform, opacity or filter alone changed (e.g. by an animation), by
+        // their paint key: the style map the frame shows and the one to show (see TryApplyEffects)
+        private readonly Dictionary<object, (Dictionary<string, string> Before, Dictionary<string, string> After)> _effects = [];
 
         /// <summary>
         /// Gets if all that changed since the frame is painted again only (see TryRepaint), which
         /// leaves the boxes and what can be hit where they are.
         /// </summary>
         public bool IsRepaintOnly => _relayouts.Count == 0 && _appended.Count == 0 && !_repaintsChangeHitTesting && _rendered.Count == 0;
+
+        /// <summary>
+        /// Gets if the boxes are where the frame has them (all that changed since is painted again
+        /// only, maybe under another transform), which leaves the height of the page as it was.
+        /// </summary>
+        public bool KeepsBoxes => _relayouts.Count == 0 && _appended.Count == 0 && _rendered.Count == 0 && _moves.Count == 0 && _grown.Count == 0;
+
+        /// <summary>
+        /// Gets if a box painted again since the frame only changed its transform, opacity or filter
+        /// (see TryApplyEffects).
+        /// </summary>
+        public bool HasEffectChanges => _effects.Count > 0;
 
         // the elements whose own text is painted again in a new style (see TryRepaint), with their new
         // style map and if their text has no decorations of an ancestor's (which may change as well)
@@ -492,7 +507,7 @@ public sealed partial class HtmlRenderer
         /// Gets if this is a frame's layout that still looks the same: all boxes laid out again
         /// since were not rendered in the frame and are not now.
         /// </summary>
-        public bool IsUnchangedSinceFrame => _isFrameLayout && _appended.Count == 0 && _repaints.Count == 0 && _recolors.Count == 0 && _rendered.Values.All(rendered => !rendered.Before && !rendered.Now);
+        public bool IsUnchangedSinceFrame => _isFrameLayout && _appended.Count == 0 && _repaints.Count == 0 && _recolors.Count == 0 && _effects.Count == 0 && _rendered.Values.All(rendered => !rendered.Before && !rendered.Now);
 
         /// <summary>Gets if this is a frame's layout (see <see cref="TryPatch"/>).</summary>
         public bool IsFrameLayout => _isFrameLayout;
@@ -564,7 +579,7 @@ public sealed partial class HtmlRenderer
                 }
             }
 
-            if (!TryApplyRepaints(displayList))
+            if (!TryApplyRepaints(displayList) || !TryApplyEffects(displayList))
             {
                 return false;
             }
@@ -574,6 +589,7 @@ public sealed partial class HtmlRenderer
             _relayouts.Clear();
             _repaints.Clear();
             _recolors.Clear();
+            _effects.Clear();
             _repaintsChangeHitTesting = false;
             return true;
         }
@@ -584,6 +600,13 @@ public sealed partial class HtmlRenderer
             "background-color", "background-image", "background-position", "background-size", "background-repeat", "background-origin",
             "background-blend-mode", "background-clip", "border-top-color", "border-right-color", "border-bottom-color", "border-left-color",
             "outline-color", "outline-style", "outline-width", "outline-offset", "box-shadow",
+        };
+
+        // the properties a box is painted under as a whole (its effect scopes), without changing
+        // where anything is laid out
+        private static readonly HashSet<string> s_effectProperties = new(StringComparer.Ordinal)
+        {
+            "transform", "translate", "rotate", "scale", "transform-origin", "opacity", "filter",
         };
 
         // the properties that change neither the layout nor the paint (but the cursor of the frame's map)
@@ -628,6 +651,7 @@ public sealed partial class HtmlRenderer
             var styles = new List<(IElement Element, Dictionary<string, string> StyleMap)>();
             var repaints = new List<(object Key, Dictionary<string, string> StyleMap)>();
             var recolors = new List<(IElement Element, (Dictionary<string, string>, bool) Text)>();
+            var effects = new List<(object Key, Dictionary<string, string> Before, Dictionary<string, string> After)>();
             var changesHitTesting = false;
             if (!Compare(node, reachesDescendants))
             {
@@ -648,6 +672,12 @@ public sealed partial class HtmlRenderer
             foreach (var (changed, text) in recolors)
             {
                 _recolors[changed] = text;
+            }
+
+            foreach (var (key, before, after) in effects)
+            {
+                // the frame shows what the first change since it started from
+                _effects[key] = (_effects.TryGetValue(key, out var pending) ? pending.Before : before, after);
             }
 
             _repaintsChangeHitTesting |= changesHitTesting;
@@ -686,6 +716,8 @@ public sealed partial class HtmlRenderer
                     var isDecorated = false;
                     var isRecolored = false;
                     var changesDecorationLines = false;
+                    var hasEffect = false;
+                    var changesInherited = false;
 
                     foreach (var name in before.Keys.Union(after.Keys))
                     {
@@ -695,11 +727,21 @@ public sealed partial class HtmlRenderer
                         }
 
                         // what the children inherit changed (custom properties are none of the style map's)
-                        visitsChildren |= s_inheritedProperties.Contains(name);
+                        changesInherited |= s_inheritedProperties.Contains(name);
+                        visitsChildren |= changesInherited;
 
                         if (s_inertProperties.Contains(name))
                         {
                             changesHitTesting = true;
+                            continue;
+                        }
+
+                        // the box is painted under its scopes as before, with other values (see
+                        // TryApplyEffects); a transform also moves where it is hit
+                        if (s_effectProperties.Contains(name))
+                        {
+                            hasEffect = true;
+                            changesHitTesting |= name is not ("opacity" or "filter");
                             continue;
                         }
 
@@ -716,6 +758,16 @@ public sealed partial class HtmlRenderer
                         {
                             return false;
                         }
+                    }
+
+                    // what an animation or a transition gives an element is not in the computed
+                    // styles of its children (and pseudo-elements), which take an inherited value
+                    // of it when they are laid out
+                    if (changesInherited && elementNode.Children.Any(static child => child is ElementRenderNode) &&
+                        (elementNode.ComputedStyle.GetPropertyValue("animation-name")?.Trim() is { Length: > 0 } and not "none" ||
+                        CssTransitionTracker.HasTransition(elementNode.ComputedStyle)))
+                    {
+                        return false;
                     }
 
                     // the lines of a box are painted across the text of its descendants, too
@@ -735,6 +787,11 @@ public sealed partial class HtmlRenderer
                     if (isDecorated)
                     {
                         repaints.Add((GetPaintKey(elementNode), after));
+                    }
+
+                    if (hasEffect)
+                    {
+                        effects.Add((GetPaintKey(elementNode), before, after));
                     }
 
                     if (isRecolored)
@@ -813,6 +870,165 @@ public sealed partial class HtmlRenderer
             "text-decoration", "text-decoration-line", "text-decoration-color", "text-decoration-style", "text-decoration-thickness",
             "text-underline-offset",
         };
+
+        /// <summary>
+        /// Paints the boxes whose transform, opacity or filter alone changed (see TryRepaint)
+        /// under their new ones: the scopes a box opens right before its own decorations (see
+        /// OpenElementEffectScopes) get the new values. The scopes have to be the ones the frame
+        /// shows, with the values the frame was painted with, else the frame needs a layout (e.g.
+        /// a box that only gets a transform now paints in another order with the boxes around it).
+        /// </summary>
+        /// <returns>True if all of them were painted so, false if the frame needs a layout.</returns>
+        private bool TryApplyEffects(DisplayList displayList)
+        {
+            if (_effects.Count == 0)
+            {
+                return true;
+            }
+
+            var commands = displayList.Commands;
+            var found = 0;
+
+            for (var index = 0; index < commands.Count && found < _effects.Count; index++)
+            {
+                if (commands[index] is not PaintAnchorCommand anchor || !_effects.TryGetValue(anchor.Key, out var effect))
+                {
+                    continue;
+                }
+
+                found++;
+
+                if (!TryApplyEffect(displayList, index, anchor, effect.Before, effect.After))
+                {
+                    return false;
+                }
+            }
+
+            // a box painted nowhere (e.g. in a trial only) is not known to look the same
+            return found == _effects.Count;
+        }
+
+        private bool TryApplyEffect(DisplayList displayList, int anchorIndex, PaintAnchorCommand anchor, Dictionary<string, string> before, Dictionary<string, string> after)
+        {
+            var box = anchor.BorderBox;
+            var fontSize = ParseLength(before, "font-size", 16f, 16f, allowAuto: false);
+            var oldTransform = ParseCssTransform(before, box.X, box.Y, box.Width, box.Height, fontSize);
+            var newTransform = ParseCssTransform(after, box.X, box.Y, box.Width, box.Height, fontSize);
+            var oldOpacity = ParseCssOpacity(before);
+            var newOpacity = ParseCssOpacity(after);
+            var oldFilters = ParseCssFilter(before);
+            var newFilters = ParseCssFilter(after);
+            var commands = displayList.Commands;
+
+            // the scopes the box opened right before its decorations, outermost first: transform,
+            // blend mode, opacity, filter, clip path, mask, then its backdrop filter
+            var start = anchorIndex;
+
+            while (start > 0 && commands[start - 1] is PushTransformCommand or PushBlendModeCommand or PushOpacityCommand or PushFilterCommand or
+                PushClipShapeCommand or PushMaskCommand or DrawBackdropFilterCommand)
+            {
+                start--;
+            }
+
+            var transformIndex = -1;
+            var opacityIndex = -1;
+            var filterIndex = -1;
+
+            for (var index = start; index < anchorIndex; index++)
+            {
+                switch (commands[index])
+                {
+                    // the box's own one has the transform it was painted with (one before it may be
+                    // of the box around it, e.g. the scroll position of its content)
+                    case PushTransformCommand push when IsAlike(push.Transform, oldTransform):
+                        transformIndex = index;
+                        break;
+                    case PushOpacityCommand:
+                        opacityIndex = index;
+                        break;
+                    case PushFilterCommand:
+                        filterIndex = index;
+                        break;
+                }
+            }
+
+            // a scope the box gets or loses now changes how it is painted with the boxes around it
+            // (an animated box keeps its scopes open, e.g. at the identity transform)
+            if (oldFilters.Count > 0 != newFilters.Count > 0 || filterIndex >= 0 != oldFilters.Count > 0 ||
+                filterIndex >= 0 && !((PushFilterCommand)commands[filterIndex]).Functions.SequenceEqual(oldFilters) ||
+                transformIndex < 0 && (!newTransform.IsIdentity || !oldTransform.IsIdentity) ||
+                opacityIndex < 0 && (newOpacity < 1f || oldOpacity < 1f) ||
+                opacityIndex >= 0 && (transformIndex > opacityIndex || MathF.Abs(((PushOpacityCommand)commands[opacityIndex]).Alpha - oldOpacity) > 1e-4f))
+            {
+                return false;
+            }
+
+            if (filterIndex >= 0 && !oldFilters.SequenceEqual(newFilters))
+            {
+                Replace(filterIndex, new PushFilterCommand(newFilters));
+            }
+
+            if (transformIndex >= 0 && !IsAlike(oldTransform, newTransform))
+            {
+                Replace(transformIndex, new PushTransformCommand(newTransform));
+            }
+
+            if (opacityIndex >= 0 && oldOpacity != newOpacity)
+            {
+                Replace(opacityIndex, new PushOpacityCommand(newOpacity));
+            }
+
+            return true;
+
+            void Replace(int index, RenderCommand replacement)
+            {
+                var replaced = commands[index];
+                displayList.ReplaceRange(index, 1, [replacement]);
+                ReplaceCommandReferences(replaced, replacement);
+            }
+
+            static bool IsAlike(RenderTransform2D a, RenderTransform2D b) =>
+                MathF.Abs(a.A - b.A) < 1e-4f && MathF.Abs(a.B - b.B) < 1e-4f && MathF.Abs(a.C - b.C) < 1e-4f &&
+                MathF.Abs(a.D - b.D) < 1e-4f && MathF.Abs(a.E - b.E) < 1e-2f && MathF.Abs(a.F - b.F) < 1e-2f;
+        }
+
+        // what refers to a command of the frame by itself (where a box's commands start, where the
+        // children of a flow paint) refers to the one put in its place
+        private void ReplaceCommandReferences(RenderCommand before, RenderCommand after)
+        {
+            List<IElement>? starts = null;
+
+            foreach (var (element, range) in _ranges)
+            {
+                if (ReferenceEquals(range.First, before))
+                {
+                    (starts ??= []).Add(element);
+                }
+            }
+
+            foreach (var element in starts ?? [])
+            {
+                _ranges[element] = (after, _ranges[element].Count);
+            }
+
+            List<IElement>? layers = null;
+
+            foreach (var (element, layer) in _layers)
+            {
+                if (ReferenceEquals(layer.End, before) || layer.Raised.Any(raised => ReferenceEquals(raised.First, before)))
+                {
+                    (layers ??= []).Add(element);
+                }
+            }
+
+            foreach (var element in layers ?? [])
+            {
+                var layer = _layers[element];
+                _layers[element] = new PaintLayer(
+                    layer.Raised.Select(raised => ReferenceEquals(raised.First, before) ? raised with { First = after } : raised).ToList(),
+                    ReferenceEquals(layer.End, before) ? after : layer.End);
+            }
+        }
 
         /// <summary>
         /// Paints the decorations of the boxes kept by <see cref="TryRepaint"/> in their new style,

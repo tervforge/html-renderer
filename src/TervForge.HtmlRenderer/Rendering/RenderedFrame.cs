@@ -18,6 +18,9 @@ public sealed class RenderedFrame
     private readonly DisplayList? _selection;
     private HtmlRenderer.TextMap? _textMap;
     private readonly AngleSharp.Dom.IDocument? _document;
+    // where the boxes are hit, or what makes it once it is asked for
+    private HitTestMap? _hitTestMap;
+    private Func<HitTestMap>? _createHitTestMap;
 
     internal RenderedFrame(DisplayList displayList, IRasterRenderBackend backend, RenderViewport surface, int viewportHeight, double scrollTop, int overscanTop, double contentHeight, bool isScrollShiftable, bool canReposition, HitTestMap hitTestMap, float shiftY = 0f, AngleSharp.Dom.IDocument? document = null)
     {
@@ -32,12 +35,13 @@ public sealed class RenderedFrame
         OverscanTop = overscanTop;
         ContentHeight = contentHeight;
         IsScrollShiftable = isScrollShiftable;
-        HitTestMap = hitTestMap;
+        _hitTestMap = hitTestMap;
     }
 
     private RenderedFrame(RenderedFrame frame, DisplayList? overlay, DisplayList? selection)
-        : this(frame._displayList, frame._backend, frame._surface, frame.ViewportHeight, frame.ScrollTop, frame.OverscanTop, frame.ContentHeight, frame.IsScrollShiftable, frame.CanReposition, frame.HitTestMap, frame._shiftY, frame._document)
+        : this(frame._displayList, frame._backend, frame._surface, frame.ViewportHeight, frame.ScrollTop, frame.OverscanTop, frame.ContentHeight, frame.IsScrollShiftable, frame.CanReposition, frame._hitTestMap!, frame._shiftY, frame._document)
     {
+        _createHitTestMap = frame._createHitTestMap;
         IsAnimating = frame.IsAnimating;
         IsPartial = frame.IsPartial;
         Metrics = frame.Metrics;
@@ -51,8 +55,22 @@ public sealed class RenderedFrame
     /// again), whose boxes are where the frame has them.
     /// </summary>
     internal RenderedFrame(DisplayList displayList, RenderedFrame frame, RenderMetrics metrics)
-        : this(displayList, frame._backend, frame._surface, frame.ViewportHeight, frame.ScrollTop, frame.OverscanTop, frame.ContentHeight, frame.IsScrollShiftable, frame.CanReposition, frame.HitTestMap, frame._shiftY, frame._document)
+        : this(displayList, frame._backend, frame._surface, frame.ViewportHeight, frame.ScrollTop, frame.OverscanTop, frame.ContentHeight, frame.IsScrollShiftable, frame.CanReposition, frame._hitTestMap!, frame._shiftY, frame._document)
     {
+        _createHitTestMap = frame._createHitTestMap;
+        IsAnimating = frame.IsAnimating;
+        Metrics = metrics;
+    }
+
+    /// <summary>
+    /// Creates the frame showing the given display list, whose boxes are where the frame has them
+    /// but may be hit elsewhere (e.g. turned by an animation): where they are hit is found once
+    /// it is asked for, not for every frame of the animation.
+    /// </summary>
+    internal RenderedFrame(DisplayList displayList, RenderedFrame frame, RenderMetrics metrics, Func<HitTestMap> createHitTestMap)
+        : this(displayList, frame._backend, frame._surface, frame.ViewportHeight, frame.ScrollTop, frame.OverscanTop, frame.ContentHeight, frame.IsScrollShiftable, frame.CanReposition, null!, frame._shiftY, frame._document)
+    {
+        _createHitTestMap = createHitTestMap;
         IsAnimating = frame.IsAnimating;
         Metrics = metrics;
     }
@@ -133,7 +151,7 @@ public sealed class RenderedFrame
     /// <summary>
     /// Gets what is painted where, in viewport coordinates of this frame.
     /// </summary>
-    public HitTestMap HitTestMap { get; }
+    public HitTestMap HitTestMap => _hitTestMap ??= _createHitTestMap!();
 
     /// <summary>
     /// Moves the frame to another scroll position without laying out the page again: its

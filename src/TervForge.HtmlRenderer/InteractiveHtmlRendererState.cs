@@ -432,6 +432,13 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
     /// </summary>
     internal bool HasRunningTransitions => _transitionTracker.HasRunningTransitions;
 
+    /// <summary>
+    /// Gets if a CSS animation, a CSS transition or an animation of a script has not ended (and
+    /// is not paused): until its host moves the clock on (see <see cref="AdvanceTime"/>), the
+    /// page shows it as it was when the clock last moved.
+    /// </summary>
+    internal bool HasRunningAnimations => _transitionTracker.HasRunningTransitions || _animationTracker.HasRunningAnimations || HasRunningScriptAnimations;
+
     public void AdvanceTime(TimeSpan delta)
     {
         _clockMs += delta.TotalMilliseconds;
@@ -443,7 +450,120 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
             subframe.AdvanceTime(delta);
         }
 
-        OnPaintInvalidated();
+        // the layout stays: the animated elements are styled anew for the next frame or read of
+        // geometry, which often only paints their boxes again (e.g. a spinner turning)
+        _hasTimeAdvanced = true;
+        OnPaintInvalidated(keepsMetrics: true);
+    }
+
+    /// <summary>
+    /// Gets where the boxes of the running animations and transitions are painted in the last
+    /// frame, in its coordinates, turned by their own transforms and with room around them to
+    /// move: a host may move the clock on less often while none of them is shown. Null if that
+    /// is not known (e.g. the animations of a script, or of an iframe).
+    /// </summary>
+    internal RenderRect? GetAnimatedBounds()
+    {
+        if (_lastFrameLayout is not { } layout || _scriptAnimations.Count > 0 || _subframes.Count > 0)
+        {
+            return null;
+        }
+
+        var elements = new Dictionary<IElement, bool>(ReferenceEqualityComparer.Instance);
+        _animationTracker.CollectRunningElements(elements);
+        _transitionTracker.CollectTransitionedElements(elements);
+        RenderRect? bounds = null;
+
+        foreach (var element in elements.Keys)
+        {
+            if (!layout.LayoutMetrics.TryGetValue(element, out var metrics))
+            {
+                continue;
+            }
+
+            var box = new RenderRect(metrics.BorderBoxX, metrics.BorderBoxY, metrics.BorderBoxWidth, metrics.BorderBoxHeight);
+
+            if (layout.StyleMaps.TryGetValue(element, out var styleMap) && HtmlRenderer.HasTransform(styleMap))
+            {
+                box = HtmlRenderer.ResolveTransform(styleMap, metrics).MapBounds(box);
+            }
+
+            // a box moves, and its content and shadows reach beyond it
+            box = new RenderRect(box.X - box.Width - 50f, box.Y - box.Height - 50f, (box.Width * 3f) + 100f, (box.Height * 3f) + 100f);
+            bounds = bounds is { } union
+                ? Union(union, box)
+                : box;
+        }
+
+        return bounds ?? new RenderRect(0f, 0f, 0f, 0f);
+
+        static RenderRect Union(RenderRect a, RenderRect b)
+        {
+            var left = Math.Min(a.X, b.X);
+            var top = Math.Min(a.Y, b.Y);
+            return new RenderRect(left, top, Math.Max(a.X + a.Width, b.X + b.Width) - left, Math.Max(a.Y + a.Height, b.Y + b.Height) - top);
+        }
+    }
+
+    // if the clock moved since the animated elements were last styled (see TakeAnimationRestyles)
+    private bool _hasTimeAdvanced;
+    // if they were styled for the time since the last frame was given out
+    private bool _hasAnimatedSinceFrame;
+    // the elements animated by a script when the clock last moved, which are styled once more
+    // after their animations ended
+    private HashSet<IElement> _scriptAnimatedElements = new(ReferenceEqualityComparer.Instance);
+
+    // takes the changes into the layout; the animations of the elements styled anew are read once
+    private bool TryUpdateLayout(HtmlRenderer.LayoutSnapshot metrics)
+    {
+        using (_animationTracker.CacheLookups())
+        {
+            return metrics.TryUpdate(_pendingMutations, _pendingRestyles);
+        }
+    }
+
+    /// <summary>
+    /// Has the elements whose animations or transitions the clock moved since styled anew with
+    /// the changes taken into the layout (see <see cref="HtmlRenderer.LayoutSnapshot.TryUpdate"/>):
+    /// what only paints differently (e.g. a transform or a color) is painted again, what moves
+    /// boxes is laid out again on its own.
+    /// </summary>
+    private void TakeAnimationRestyles()
+    {
+        if (!_hasTimeAdvanced)
+        {
+            return;
+        }
+
+        _hasTimeAdvanced = false;
+        _hasAnimatedSinceFrame = true;
+        _animationTracker.CollectRunningElements(_pendingRestyles);
+        _transitionTracker.CollectTransitionedElements(_pendingRestyles);
+
+        if (_scriptAnimations.Count == 0 && _scriptAnimatedElements.Count == 0)
+        {
+            return;
+        }
+
+        var animated = new HashSet<IElement>(ReferenceEqualityComparer.Instance);
+
+        foreach (var animation in _scriptAnimations)
+        {
+            if (animation.IsRunning && animation.Effect.Target is { } target)
+            {
+                animated.Add(target);
+            }
+        }
+
+        foreach (var element in animated.Concat(_scriptAnimatedElements))
+        {
+            if (element.IsConnected())
+            {
+                _pendingRestyles.TryAdd(element, false);
+            }
+        }
+
+        _scriptAnimatedElements = animated;
     }
 
     /// <summary>
@@ -566,9 +686,13 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
     private (RenderedFrame Frame, double Height) GetFullPageFrame()
     {
         var layout = _lastFrameLayout!;
-        var height = HtmlRenderer.GetIntrinsicContentHeight(Context.Active!, layout.LayoutMetrics, layout.StyleMaps);
+        var height = _fullPageHeight ??= HtmlRenderer.GetIntrinsicContentHeight(Context.Active!, layout.LayoutMetrics, layout.StyleMaps);
         return (_lastFrame!, height);
     }
+
+    // the height of the page of the last frame, while its boxes stay where they are (e.g. while
+    // an animation only turns one of them)
+    private double? _fullPageHeight;
 
     /// <summary>
     /// Prepares the next frame (see <see cref="PrepareFrame(int)"/>), for <paramref name="viewportOnly"/>
@@ -592,6 +716,9 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
         _metrics = null;
         _isPreparingFrame = true;
         _hasChangedSinceFrame = false;
+        _hasTimeAdvanced = false;
+        _hasAnimatedSinceFrame = false;
+        _fullPageHeight = null;
 
         try
         {
@@ -671,7 +798,13 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
         KeepMutations(_metricsObserver!.Flush());
         var metrics = _metrics;
 
-        if ((_pendingMutations.Count > 0 || _pendingRestyles.Count > 0) && metrics is not null && (_metricsViewport != viewport || !metrics.TryUpdate(_pendingMutations, _pendingRestyles)))
+        if (metrics is not null)
+        {
+            // geometry read by a script follows the time, too
+            TakeAnimationRestyles();
+        }
+
+        if ((_pendingMutations.Count > 0 || _pendingRestyles.Count > 0) && metrics is not null && (_metricsViewport != viewport || !TryUpdateLayout(metrics)))
         {
             metrics = null;
         }
@@ -680,6 +813,7 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
 
         if (metrics is null || _metricsViewport != viewport)
         {
+            _hasTimeAdvanced = false;
             metrics = _renderer.CaptureLayout(document, RenderDevice, TakeStyleReuse(document), keepsStyleMaps: true);
             _metricsViewport = viewport;
             isNew = true;
@@ -722,8 +856,9 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
         }
 
         KeepMutations(_metricsObserver.Flush());
+        TakeAnimationRestyles();
 
-        if ((_pendingMutations.Count > 0 || _pendingRestyles.Count > 0) && !metrics.TryUpdate(_pendingMutations, _pendingRestyles))
+        if ((_pendingMutations.Count > 0 || _pendingRestyles.Count > 0) && !TryUpdateLayout(metrics))
         {
             _metrics = null;
         }
@@ -739,8 +874,10 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
 
         if (frame is not null)
         {
-            // an animation started by the changes needs the frames to come
-            frame.IsAnimating |= _animationTracker.HasRunningAnimations;
+            // an animation started by the changes needs the frames to come, one that ended since
+            // the clock moved does not
+            frame.IsAnimating = _hasAnimatedSinceFrame ? HasRunningAnimations : frame.IsAnimating || _animationTracker.HasRunningAnimations;
+            _hasAnimatedSinceFrame = false;
             FrameUpdated?.Invoke(this, EventArgs.Empty);
         }
 
@@ -772,7 +909,9 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
             return null;
         }
 
-        if ((_pendingMutations.Count > 0 || _pendingRestyles.Count > 0) && !metrics.TryUpdate(_pendingMutations, _pendingRestyles))
+        TakeAnimationRestyles();
+
+        if ((_pendingMutations.Count > 0 || _pendingRestyles.Count > 0) && !TryUpdateLayout(metrics))
         {
             _metrics = null;
             _pendingMutations.Clear();
@@ -782,6 +921,12 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
 
         _pendingMutations.Clear();
         _pendingRestyles.Clear();
+
+        if (!metrics.KeepsBoxes)
+        {
+            _fullPageHeight = null;
+        }
+
         _lastFrame = _renderer.UpdateFrame(document, _lastFrame, metrics);
         return _lastFrame is { } updated ? ShowSelection(updated) : null;
     }

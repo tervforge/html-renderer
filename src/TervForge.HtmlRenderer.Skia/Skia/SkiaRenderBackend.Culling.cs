@@ -316,6 +316,197 @@ sealed partial class SkiaRenderBackend
         return new SKRect(x - (size * 2f), y - (size * 3f), x + width, y + (size * 2f));
     }
 
+    /// <summary>
+    /// Gets where a display list paints differently from the one it was made from by replacing
+    /// commands in place (e.g. the transform of a box turning, or its color), in the coordinates
+    /// of the lists: what has to be painted again of what the earlier list painted. Empty if they
+    /// paint the same commands, null if that is not known (e.g. commands were added or removed,
+    /// or one paints anywhere).
+    /// </summary>
+    /// <param name="before">The earlier list.</param>
+    /// <param name="after">The list made from it.</param>
+    public static RenderRect? GetChangedBounds(DisplayList before, DisplayList after)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(after);
+
+        var beforeCommands = before.Commands;
+        var afterCommands = after.Commands;
+
+        if (beforeCommands.Count != afterCommands.Count)
+        {
+            return null;
+        }
+
+        List<int>? replaced = null;
+
+        for (var index = 0; index < afterCommands.Count; index++)
+        {
+            if (!ReferenceEquals(beforeCommands[index], afterCommands[index]))
+            {
+                (replaced ??= []).Add(index);
+            }
+        }
+
+        if (replaced is null)
+        {
+            return new RenderRect(0f, 0f, 0f, 0f);
+        }
+
+        if (GetPaintIndex(before) is not { } beforeRoots || GetDerivedPaintIndex(before, beforeRoots, after, replaced) is not { } afterRoots)
+        {
+            return null;
+        }
+
+        var changed = SKRect.Empty;
+
+        foreach (var index in replaced)
+        {
+            if (!TryGetPageBounds(beforeRoots, beforeCommands, index, out var was) || !TryGetPageBounds(afterRoots, afterCommands, index, out var now))
+            {
+                return null;
+            }
+
+            foreach (var bounds in (ReadOnlySpan<SKRect>)[was, now])
+            {
+                if (bounds.IsEmpty)
+                {
+                    continue;
+                }
+
+                if (!IsFinite(bounds))
+                {
+                    return null;
+                }
+
+                changed = changed.IsEmpty ? bounds : SKRect.Union(changed, bounds);
+            }
+        }
+
+        if (changed.IsEmpty)
+        {
+            return new RenderRect(0f, 0f, 0f, 0f);
+        }
+
+        // antialiased edges reach into the pixels around
+        changed.Inflate(2f, 2f);
+        return new RenderRect(changed.Left, changed.Top, changed.Width, changed.Height);
+    }
+
+    /// <summary>
+    /// Gets the tree of a list made from another by replacing commands with ones of the same kind
+    /// (see GetChangedBounds): the tree of the other one, with the nodes on the way to each
+    /// replaced command made anew, instead of indexing the whole list again for every frame.
+    /// </summary>
+    private static PaintNode[]? GetDerivedPaintIndex(DisplayList before, PaintNode[] beforeRoots, DisplayList after, List<int> replaced)
+    {
+        if (PaintIndexes.TryGetValue(after, out var known) && known.Version == after.Version)
+        {
+            return known.Roots;
+        }
+
+        var roots = beforeRoots;
+
+        foreach (var index in replaced)
+        {
+            // a push for a draw (or the other way round) makes other scopes
+            if (before.Commands[index].GetType() != after.Commands[index].GetType())
+            {
+                return GetPaintIndex(after);
+            }
+
+            roots = Rebuild(roots, index);
+        }
+
+        PaintIndexes.AddOrUpdate(after, new PaintIndex(after.Version, roots));
+        return roots;
+
+        PaintNode[] Rebuild(PaintNode[] nodes, int index)
+        {
+            for (var position = 0; position < nodes.Length; position++)
+            {
+                var node = nodes[position];
+
+                if (node.Start > index || index > node.End)
+                {
+                    continue;
+                }
+
+                var copy = (PaintNode[])nodes.Clone();
+                copy[position] = node.Kind switch
+                {
+                    PaintNodeKind.Command => node with { Bounds = CommandBounds(after.Commands[index]) },
+                    PaintNodeKind.Group => Regroup(node, Rebuild(node.Children, index)),
+                    // the push or pop of the scope itself, or of something it encloses
+                    _ => Rescope(node, node.Start == index || node.End == index ? node.Children : Rebuild(node.Children, index)),
+                };
+                return copy;
+            }
+
+            // a marker, which paints nothing
+            return nodes;
+        }
+
+        static PaintNode Regroup(PaintNode node, PaintNode[] children) => node with { Bounds = UnionOf(children), Children = children };
+
+        PaintNode Rescope(PaintNode node, PaintNode[] children) =>
+            node with { Bounds = ScopeBounds(after.Commands[node.Start], UnionOf(children)), Children = children };
+    }
+
+    /// <summary>
+    /// Gets where the command at the index paints (a push with all it encloses), in the
+    /// coordinates of the list: mapped out through the scopes around it. Nothing for a marker.
+    /// </summary>
+    private static bool TryGetPageBounds(PaintNode[] roots, IReadOnlyList<RenderCommand> commands, int index, out SKRect bounds)
+    {
+        var scopes = new List<RenderCommand>();
+        var nodes = roots;
+        bounds = SKRect.Empty;
+
+        while (true)
+        {
+            PaintNode? found = null;
+
+            foreach (var node in nodes)
+            {
+                if (node.Start <= index && index <= node.End)
+                {
+                    found = node;
+                    break;
+                }
+            }
+
+            // a marker paints nothing, nor does a scope's pop on its own
+            if (found is null)
+            {
+                return true;
+            }
+
+            if (found.Kind == PaintNodeKind.Group)
+            {
+                nodes = found.Children;
+                continue;
+            }
+
+            // the command, or the push or pop of a scope with all it encloses
+            if (found.Kind == PaintNodeKind.Command || found.Start == index || found.End == index)
+            {
+                bounds = found.Bounds;
+                break;
+            }
+
+            scopes.Add(commands[found.Start]);
+            nodes = found.Children;
+        }
+
+        for (var scope = scopes.Count - 1; scope >= 0 && !bounds.IsEmpty; scope--)
+        {
+            bounds = ScopeBounds(scopes[scope], bounds);
+        }
+
+        return true;
+    }
+
     /// <summary>Draws the nodes that reach into the canvas's clip, in order.</summary>
     private static void DrawNodes(SKCanvas canvas, PaintNode[] nodes, IReadOnlyList<RenderCommand> commands, FontFaceSet fonts, DrawState state, SKRect clip)
     {

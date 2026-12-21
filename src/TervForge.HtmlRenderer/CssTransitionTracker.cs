@@ -84,6 +84,21 @@ internal sealed class CssTransitionTracker
     /// </summary>
     internal bool HasRuns => _activeRuns.Count > 0;
 
+    /// <summary>
+    /// Adds the elements with a transition that was running when it was last asked for (it may
+    /// have ended since, and then shows its end once more): time passing changes them.
+    /// </summary>
+    public void CollectTransitionedElements(Dictionary<IElement, bool> elements)
+    {
+        foreach (var (element, _) in _activeRuns.Keys)
+        {
+            if (element.IsConnected())
+            {
+                elements.TryAdd(element, false);
+            }
+        }
+    }
+
     public bool HasRunningTransitions
     {
         get
