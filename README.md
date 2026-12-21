@@ -9,6 +9,12 @@ TervForge HTML Renderer is a fork of [AngleSharp.Renderer](https://github.com/An
 | `TervForge.HtmlRenderer` | HTML/CSS layout and backend-neutral display lists |
 | `TervForge.HtmlRenderer.Skia` | Standalone PNG and pixel rendering, SVG, Canvas and text shaping |
 | `TervForge.HtmlRenderer.Avalonia` | Avalonia controls backed by the Skia compositor |
+| `TervForge.HtmlRenderer.HtmlParser` | HTML parser, DOM and selector engine used by the renderer |
+| `TervForge.HtmlRenderer.CssParser` | CSS parser, CSSOM and cascade used by the renderer |
+
+The renderer and both parsers build together from this repository. The [HTML parser](parsers/html/README.md) is a fork of AngleSharp and the [CSS parser](parsers/css/README.md) is a fork of AngleSharp.Css. The parser packages use the `TervForge.HtmlRenderer` prefix and retain the `AngleSharp` and `AngleSharp.Css` assemblies and namespaces. Referencing a renderer package brings in the parser packages transitively.
+
+When updating an application that added direct NuGet references to `AngleSharp` or `AngleSharp.Css` for the renderer, remove those references so the application uses the renderer's parser assemblies.
 
 Choose the [standalone Skia guide](docs/skia.md) for the original AngleSharp.Renderer workflow or the [Avalonia integration guide](docs/avalonia.md) for an application UI. See the [documentation index](docs/README.md) for renderer reference material.
 

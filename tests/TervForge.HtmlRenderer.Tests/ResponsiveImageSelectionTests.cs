@@ -237,13 +237,12 @@ public sealed class ResponsiveImageSelectionTests
             """));
         await document.WaitForReadyAsync();
         var element = (AngleSharp.Html.Dom.IHtmlImageElement)document.QuerySelector("img")!;
-        var downloaded = ((ILoadableElement)element).CurrentDownload!.Target.Href;
+        await AngleSharp.Html.Dom.ImageExtensions.LoadAsync(element, new Url("http://localhost/large.png"), 2d);
 
         var image = SingleDrawnImage(document, CreateDevice(400, devicePixelRatio: 2d));
 
         Assert.Equal(30, image.Image.Width);
         Assert.Equal(1, requester.Requests["http://localhost/large.png"]);
-        Assert.Equal(1, requester.Requests[downloaded]);
     }
 
     [Fact]

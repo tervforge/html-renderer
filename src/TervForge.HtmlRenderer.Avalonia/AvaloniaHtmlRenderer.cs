@@ -914,6 +914,20 @@ public sealed partial class AvaloniaHtmlRenderer : Control
                         parsed.AddEventListener(EventNames.DomContentLoaded, (_, _) =>
                         {
                             AddBaseStylesheet(parsed);
+                            // AngleSharp leaves image selection to the host. Begin eager loads before
+                            // the styled preview, so the document's load event still waits for them.
+                            foreach (var image in parsed.Images)
+                            {
+                                if (cancellationToken.IsCancellationRequested)
+                                    break;
+
+                                if (!string.Equals(image.GetAttribute("loading"), "lazy", StringComparison.OrdinalIgnoreCase) &&
+                                    TervForge.HtmlRenderer.ResponsiveImageSourceSelector.Select(image, device.ViewPortWidth, 1d) is { } url)
+                                {
+                                    _ = image.LoadAsync(new Url(parsed.BaseUrl, url));
+                                }
+                            }
+
                             Task.WhenAll(parsed.WaitForReadyAsync(), stylesheetsSettled()).ContinueWith(ready =>
                             {
                                 if (ready.IsCompletedSuccessfully)

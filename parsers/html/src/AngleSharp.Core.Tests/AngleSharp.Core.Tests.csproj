@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies> <!-- https://github.com/Tyrrrz/GitHubActionsTestLogger/issues/5 -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AngleSharp\AngleSharp.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" />
+    <PackageReference Include="GitHubActionsTestLogger" PrivateAssets="all" />
+    <PackageReference Include="NUnit" />
+    <PackageReference Include="NUnit3TestAdapter" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="System.Reflection.DispatchProxy" Condition=" '$(TargetFrameworkIdentifier)' == '.NETFramework' " />
+    <!-- See AngleSharp.Core.csproj: the IsTargetFrameworkCompatible intrinsic breaks in-process evaluation. -->
+    <PackageReference Include="Microsoft.Net.Http" Condition=" '$(TargetFrameworkIdentifier)' != '.NETCoreApp' " />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Remove="Xml\DTDTree.cs" />
+    <Compile Remove="Xml\XmlDTD.cs" />
+    <Compile Remove="Xml\XmlInvalidDocuments.cs" />
+    <Compile Remove="Xml\XmlNotWfDocuments.cs" />
+    <Compile Remove="Xml\XmlNotWfExtDtd.cs" />
+    <Compile Remove="Xml\XmlValidDocuments.cs" />
+    <Compile Remove="Xml\XmlValidExtDtd.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Pages\*.*" />
+    <EmbeddedResource Include="Resources\*.bin" />
+    <EmbeddedResource Include="Resources\*.json" />
+    <EmbeddedResource Include="Html\*.txt" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Remove="Html\BrokenMail.txt" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="Resources\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

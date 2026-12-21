@@ -13,8 +13,6 @@
   <PropertyGroup Label="Packaging">
     <PackageTags>html;html5;css;css3;dom;rendering;canvas;dotnet;avalonia</PackageTags>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
-    <AngleSharpVersion Condition=" '$(AngleSharpVersion)' == '' ">1.10.0</AngleSharpVersion>
-    <AngleSharpCssVersion Condition=" '$(AngleSharpCssVersion)' == '' ">1.5.0</AngleSharpCssVersion>
   </PropertyGroup>
 
   <ItemGroup>
@@ -26,8 +24,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="AngleSharp" Version="[$(AngleSharpVersion),2.0.0)" />
-    <PackageReference Include="AngleSharp.Css" Version="[$(AngleSharpCssVersion),2.0.0)" />
+    <ProjectReference Include="../../parsers/html/src/AngleSharp/AngleSharp.Core.csproj" />
+    <ProjectReference Include="../../parsers/css/src/AngleSharp.Css/AngleSharp.Css.csproj" />
   </ItemGroup>
 
   <ItemGroup>

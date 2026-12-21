@@ -5718,7 +5718,8 @@ public sealed class HtmlRendererTests
     [InlineData("tel")]
     public async Task BuildDisplayList_TextLikeInputGetsDefaultChromeAndShowsItsValue(string type)
     {
-        var document = await ParseAsync($"""<html><body><input type="{type}" value="Hello" /></body></html>""");
+        var value = type == "number" ? "42" : "Hello";
+        var document = await ParseAsync($"""<html><body><input type="{type}" value="{value}" /></body></html>""");
 
         var renderer = new HtmlRenderer();
         var displayList = renderer.BuildDisplayList(document, new DefaultRenderDevice
@@ -5738,7 +5739,7 @@ public sealed class HtmlRendererTests
         var borderEdges = displayList.Commands.OfType<FillRectCommand>().Where(f => f.Color.Equals(new RenderColor(118, 118, 118))).ToList();
         Assert.NotEmpty(borderEdges);
 
-        var valueText = Assert.Single(displayList.Commands.OfType<DrawTextCommand>().Where(t => t.Text == "Hello"));
+        var valueText = Assert.Single(displayList.Commands.OfType<DrawTextCommand>().Where(t => t.Text == value));
         // Left-aligned at the content box's own left edge (border + padding in from the box), not
         // centered - matching how a browser shows typed input text.
         Assert.Equal(background.Rect.X + 1f + 2f, valueText.X, precision: 3);

@@ -4,6 +4,14 @@
     <Project Path="src/TervForge.HtmlRenderer.Skia/TervForge.HtmlRenderer.Skia.csproj" />
     <Project Path="src/TervForge.HtmlRenderer/TervForge.HtmlRenderer.csproj" />
   </Folder>
+  <Folder Name="/parsers/">
+    <Project Path="parsers/html/src/AngleSharp/AngleSharp.Core.csproj" />
+    <Project Path="parsers/css/src/AngleSharp.Css/AngleSharp.Css.csproj" />
+  </Folder>
+  <Folder Name="/tests/parsers/">
+    <Project Path="parsers/html/src/AngleSharp.Core.Tests/AngleSharp.Core.Tests.csproj" />
+    <Project Path="parsers/css/src/AngleSharp.Css.Tests/AngleSharp.Css.Tests.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/TervForge.HtmlRenderer.Avalonia.Tests/TervForge.HtmlRenderer.Avalonia.Tests.csproj" />
     <Project Path="tests/TervForge.HtmlRenderer.Tests/TervForge.HtmlRenderer.Tests.csproj" />
