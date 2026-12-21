@@ -91,8 +91,8 @@ public sealed partial class AvaloniaHtmlRenderer
         IElement? hit;
         if (_hitTestMap is { } map)
         {
-            if (_pageViewer is { Offset.Y: > 0 } viewer && StickyLayout is { HasStickyBoxes: true } layout)
-                map = layout.StickyHitTestMap((float)viewer.Offset.Y);
+            if (PageScrollY is > 0f and var scrollY && StickyLayout is { HasStickyBoxes: true } layout)
+                map = layout.StickyHitTestMap(scrollY);
             hit = map.HitTest(point.X, point.Y)?.Element;
         }
         else

@@ -433,6 +433,14 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         _interaction is InteractiveHtmlRendererState state && (Document?.Dom ?? _parsedDocument) is { } document
             ? state.GetLastFullFrameLayout(document) : null;
 
+    /// <summary>
+    /// How far the page scroll viewer has moved this control. Its arrange rounds the offset to
+    /// device pixels (a trackpad scrolls by fractions of one) and catches up with a new offset
+    /// only in the next layout pass, so the sticky boxes are held against where the page is, not
+    /// against <see cref="ScrollViewer.Offset"/>: else they move by the difference.
+    /// </summary>
+    private float PageScrollY => _pageViewer is null ? 0f : (float)Math.Max(0d, Margin.Top - Bounds.Y);
+
     private void OnPageScroll(object? sender, ScrollChangedEventArgs args)
     {
         if (args.OffsetDelta.Y != 0 && StickyLayout is { HasStickyBoxes: true })
@@ -448,8 +456,8 @@ public sealed partial class AvaloniaHtmlRenderer : Control
             // ICustomDrawOperation.Bounds is local to this control. Visual.Bounds also carries the
             // control's offset in its parent, which becomes wrong as the ScrollViewer translates it.
             var list = _displayList;
-            if (_pageViewer is { Offset.Y: > 0 } viewer && StickyLayout is { HasStickyBoxes: true } layout)
-                list = layout.WithStickyOffsets(list, (float)viewer.Offset.Y);
+            if (PageScrollY is > 0f and var scrollY && StickyLayout is { HasStickyBoxes: true } layout)
+                list = layout.WithStickyOffsets(list, scrollY);
             context.Custom(new AvaloniaSkiaDisplayListOperation(new Rect(Bounds.Size), list, AvaloniaRendererComposition.SkiaBackend));
         }
     }

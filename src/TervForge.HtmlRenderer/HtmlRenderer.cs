@@ -559,6 +559,11 @@ public sealed partial class HtmlRenderer
             probe.Metrics = metrics;
         }
 
+        if (s_stickyScrollport is { } scrollport && ReferenceEquals(scrollport.Element, element))
+        {
+            scrollport.Metrics = metrics;
+        }
+
         s_layoutCapture.Value?.Record(element, metrics);
     }
 

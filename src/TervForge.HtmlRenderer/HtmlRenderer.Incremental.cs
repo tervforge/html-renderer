@@ -1023,6 +1023,9 @@ public sealed partial class HtmlRenderer
             var ranges = new List<(int Index, RenderCommand Command)>();
             foreach (var record in _stickies.Values)
             {
+                if (record.InScrollContainer)
+                    continue;
+
                 var box = record.Box;
                 var (_, y) = ComputeStickyOffset(box, record.ContainingBlock, viewport);
                 var delta = y - record.OffsetY;
@@ -1334,6 +1337,12 @@ public sealed partial class HtmlRenderer
 
             for (var sticky = metrics.Sticky; sticky is not null && _stickies.TryGetValue(sticky, out var record); sticky = record.Box.EnclosingSticky)
             {
+                // the page's scrolling does not move a box in a scroll container, only the boxes around it
+                if (record.InScrollContainer)
+                {
+                    continue;
+                }
+
                 var (stickX, stickY) = ComputeStickyOffset(record.Box, record.ContainingBlock, viewport);
                 offsetX += stickX - record.OffsetX;
                 offsetY += stickY - record.OffsetY;

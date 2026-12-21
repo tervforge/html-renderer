@@ -1,6 +1,7 @@
 using AngleSharp;
 using AngleSharp.Css;
 using AngleSharp.Dom;
+using TervForge.HtmlRenderer.Rendering;
 
 namespace TervForge.HtmlRenderer.Tests;
 
@@ -172,6 +173,93 @@ public sealed class ScrolledGeometryTests
         var link = document.GetElementById("link")!.GetBoundingClientRect();
         Assert.Equal(0d, link.Top, 3);
         Assert.Equal(10d, link.Left, 3);
+    }
+
+    // a sticky sidebar holding a scroll container with a sticky title, as the menus of MkDocs
+    // Material: the title sticks to the scroll container, which the page's scrolling does not scroll
+    private static string SidebarPage(int items) => $$"""
+        <html>
+          <head>
+            <style>
+              html, body { margin: 0; padding: 0; }
+              #header { position: sticky; top: 0; height: 40px; background: rgb(255, 255, 255); }
+              #main { display: flex; }
+              #sidebar { position: sticky; top: 40px; align-self: flex-start; width: 150px; height: 200px; }
+              #wrap { overflow-y: auto; max-height: 100%; }
+              #title { position: sticky; top: 0; height: 20px; background: rgb(0, 0, 255); }
+              .item { height: 20px; }
+              #content { flex: 1; height: 2000px; }
+            </style>
+          </head>
+          <body>
+            <div id="header">Header</div>
+            <div id="main">
+              <div id="sidebar"><div id="wrap"><nav><div id="title">Contents</div>{{string.Concat(Enumerable.Repeat("<div class=\"item\">Item</div>", items))}}</nav></div></div>
+              <div id="content"></div>
+            </div>
+          </body>
+        </html>
+        """;
+
+    [Theory]
+    [InlineData(0d)]
+    [InlineData(150d)]
+    [InlineData(1000d)]
+    public async Task StickyBoxesInAScrollContainerStickToIt(double scrollTop)
+    {
+        var document = await ParseAsync(SidebarPage(6));
+        document.DocumentElement!.SetScrollTop(scrollTop);
+
+        // as in Chrome: the sidebar sticks below the header, and the title stays at its top
+        Assert.Equal(40d, document.GetElementById("sidebar")!.GetBoundingClientRect().Top, 3);
+        Assert.Equal(40d, document.GetElementById("title")!.GetBoundingClientRect().Top, 3);
+    }
+
+    [Fact]
+    public async Task StickyBoxesInAScrolledContainerStickToItsTop()
+    {
+        var document = await ParseAsync(SidebarPage(14));
+        document.DocumentElement!.SetScrollTop(150);
+        document.GetElementById("wrap")!.SetScrollTop(30);
+
+        Assert.Equal(40d, document.GetElementById("title")!.GetBoundingClientRect().Top, 3);
+        Assert.Equal(30d, document.QuerySelector(".item")!.GetBoundingClientRect().Top, 3);
+    }
+
+    [Fact]
+    public async Task StickyBoxesInAScrollContainerArePaintedWhereTheyStick()
+    {
+        var document = await ParseAsync(SidebarPage(6));
+        var snapshot = HtmlRenderer.LayoutSnapshot.LayOut(document, document.Context.GetService<IRenderDevice>()!, RendererServices.TextMeasurer, 0f, 0, isFrame: false, out var list);
+
+        // the page scroll viewer moves the page up by 150; the stuck boxes are moved back
+        var commands = snapshot.WithStickyOffsets(list, 150f).Commands;
+        var title = commands.Select((command, index) => (command, index))
+            .Single(entry => entry.command is FillRectCommand { Color: var color } && color == new RenderColor(0, 0, 255)).index;
+
+        Assert.Equal(150d + 40d, TranslationAt(commands, title) + ((FillRectCommand)commands[title]).Rect.Y, 3);
+    }
+
+    private static float TranslationAt(IReadOnlyList<RenderCommand> commands, int at)
+    {
+        var stack = new Stack<float>();
+        var y = 0f;
+
+        for (var index = 0; index < at; index++)
+        {
+            switch (commands[index])
+            {
+                case PushTransformCommand push:
+                    stack.Push(y);
+                    y += push.Transform.F;
+                    break;
+                case PopTransformCommand:
+                    y = stack.Pop();
+                    break;
+            }
+        }
+
+        return y;
     }
 
     [Fact]
