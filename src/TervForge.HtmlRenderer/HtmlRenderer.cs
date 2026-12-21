@@ -10797,9 +10797,9 @@ public sealed partial class HtmlRenderer
             return !pending.IsCompleted;
         }
 
-        if (loader == TryLoadImageResource)
+        if (loader == TryLoadImageResource && element is ILoadableElement { CurrentDownload: { } download })
         {
-            return element is ILoadableElement { CurrentDownload: { IsCompleted: false } };
+            return !download.IsCompleted;
         }
 
         if (cacheKey.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ||
@@ -10863,6 +10863,11 @@ public sealed partial class HtmlRenderer
                     bytes = null;
                 }
             }
+        }
+        else if (source is not null)
+        {
+            // AngleSharp can leave image fetching to the renderer.
+            return TryLoadBackgroundImageResource(element, source, out imageResource);
         }
 
         if (bytes is null && TryParseDataUri(source, out var dataUriBytes, out var dataUriMimeType))
