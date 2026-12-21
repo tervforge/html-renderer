@@ -26,6 +26,7 @@ sealed class SkiaTextMeasurer : ITextMeasurer, IFontMetricsMeasurer
         public Dictionary<RenderFont, SKPaint> Paints { get; } = [];
         public Dictionary<(string Text, RenderFont Font), float> Widths { get; } = [];
         public Dictionary<RenderFont, float> XHeights { get; } = [];
+        public Dictionary<RenderFont, (float Ascent, float Descent)> FontHeights { get; } = [];
     }
 
     private static Measurements Cache(RenderFont font) =>
@@ -100,6 +101,26 @@ sealed class SkiaTextMeasurer : ITextMeasurer, IFontMetricsMeasurer
     }
 
     (float Ascent, float Descent) IFontMetricsMeasurer.MeasureFontHeights(RenderFont font)
+    {
+        // asked for every line and inline box: reading the paint's typeface each time costs more
+        // than the arithmetic, as SkiaSharp looks its managed wrapper up under a lock
+        var heights = Cache(font).FontHeights;
+
+        if (!heights.TryGetValue(font, out var measured))
+        {
+            if (heights.Count >= MaxCachedPaints)
+            {
+                heights.Clear();
+            }
+
+            measured = MeasureFontHeights(font);
+            heights[font] = measured;
+        }
+
+        return measured;
+    }
+
+    private static (float Ascent, float Descent) MeasureFontHeights(RenderFont font)
     {
         var metrics = SkiaTextShaping.GetFontTableMetrics(GetPaint(font).Typeface);
 

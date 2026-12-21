@@ -2962,7 +2962,8 @@ public sealed partial class HtmlRenderer
         bool HasDeferredMainSize = false,
         float DeferredMeasureWidth = float.NaN,
         float CrossMarginStart = 0f,
-        float CrossMarginEnd = 0f)
+        float CrossMarginEnd = 0f,
+        bool HasDeferredMinimum = false)
     {
         /// <summary>The margins along the cross axis, where an auto margin (NaN) counts as zero.</summary>
         public float CrossMargins => UsedMargin(CrossMarginStart) + UsedMargin(CrossMarginEnd);
@@ -3506,7 +3507,9 @@ public sealed partial class HtmlRenderer
                 return 0f;
             }
 
-            var mainSizes = ResolveFlexibleLengths(line, containerMainSize - Math.Max(0, line.Count - 1) * mainGap - line.Sum(item => item.MainMargins));
+            var available = containerMainSize - Math.Max(0, line.Count - 1) * mainGap - line.Sum(item => item.MainMargins);
+            ResolveDeferredFlexMinimums(line, available, containingWidth, inheritedTextStyle, context);
+            var mainSizes = ResolveFlexibleLengths(line, available);
             return line.Select((item, index) => item.CrossMargins + (item.HasDefiniteCrossSize
                 ? item.CrossSize
                 : Math.Max(item.CrossSize, EstimateCrossSize(item, mainSizes[index])))).Max();
@@ -3568,6 +3571,7 @@ public sealed partial class HtmlRenderer
                 var lineGap = Math.Max(0, line.Count - 1) * mainGap;
                 var lineMargins = line.Sum(item => item.MainMargins);
                 var lineItems = new List<(FlexItemLayoutInfo Item, float FinalMainSize)>(line.Count);
+                ResolveDeferredFlexMinimums(line, containerMainSize - lineGap - lineMargins, containingWidth, inheritedTextStyle, context);
                 var finalMainSizes = ResolveFlexibleLengths(line, containerMainSize - lineGap - lineMargins);
                 var lineMainSize = lineGap + lineMargins;
 
@@ -6823,7 +6827,24 @@ public sealed partial class HtmlRenderer
         var hasDeferredMainSize = false;
         var deferredMeasureWidth = float.NaN;
 
-        if (isRowDirection)
+        // An item of a row with a definite width (and no content-sized width, basis or limits) has
+        // it for its flex base size, and the automatic minimum, the smaller of that width and the
+        // min-content width, is at most its base size: it is only read when its line shrinks (see
+        // ResolveDeferredFlexMinimum), so its content is only measured then (e.g. a row of cards).
+        var defersMinimum = isRowDirection && !float.IsNaN(specifiedMainSize) && formControlKind == FormControlKind.None &&
+            !IsReplacedElement(elementChild.Ref) && !ShouldClipOverflow(childStyle) &&
+            GetContentSizeKeyword(childStyle, "width") is null && GetContentSizeKeyword(childStyle, "flex-basis") is null &&
+            GetContentSizeKeyword(childStyle, "min-width") is null && GetContentSizeKeyword(childStyle, "max-width") is null &&
+            childStyle.GetValueOrDefault("min-width")?.Trim() is null or "" or "auto" &&
+            ResolveFlexBaseSize(childStyle, mainRelativeTo, mainBorderAndPadding) is var definiteBasis &&
+            (float.IsNaN(definiteBasis) || definiteBasis == specifiedMainSize);
+
+        if (defersMinimum)
+        {
+            contentMainSize = specifiedMainSize;
+            contentMinimum = 0f;
+        }
+        else if (isRowDirection)
         {
             var intrinsic = TryResolveReplacedContentWidth(elementChild, childStyle, relativeTo, context, out var replacedWidth)
                 ? new IntrinsicWidths(replacedWidth, replacedWidth)
@@ -6917,7 +6938,38 @@ public sealed partial class HtmlRenderer
             hasDeferredMainSize,
             deferredMeasureWidth,
             CrossMarginStart: ParseLength(childStyle, isRowDirection ? "margin-top" : "margin-left", relativeTo, isRowDirection ? childBox.Margin.Top : childBox.Margin.Left, allowAuto: true),
-            CrossMarginEnd: ParseLength(childStyle, isRowDirection ? "margin-bottom" : "margin-right", relativeTo, isRowDirection ? childBox.Margin.Bottom : childBox.Margin.Right, allowAuto: true));
+            CrossMarginEnd: ParseLength(childStyle, isRowDirection ? "margin-bottom" : "margin-right", relativeTo, isRowDirection ? childBox.Margin.Bottom : childBox.Margin.Right, allowAuto: true),
+            HasDeferredMinimum: defersMinimum);
+    }
+
+    /// <summary>
+    /// The automatic minimum main size of the items of a line whose items do not fit, for those
+    /// that left it until needed (see <see cref="CreateFlexItemLayoutInfo"/>): the smaller of their
+    /// width and their min-content width. A line whose items fit does not read it (CSS Flexbox
+    /// §9.7: the items grow or keep their base size, which is not below it).
+    /// </summary>
+    private static void ResolveDeferredFlexMinimums(List<FlexItemLayoutInfo> line, float availableSpace, float relativeTo, RenderTextStyle inheritedTextStyle, LayoutContext context)
+    {
+        if (!line.Exists(item => item.HasDeferredMinimum) || line.Sum(item => item.HypotheticalMainSize) <= availableSpace)
+        {
+            return;
+        }
+
+        for (var index = 0; index < line.Count; index++)
+        {
+            if (line[index] is { HasDeferredMinimum: true, Node: ElementRenderNode element } item)
+            {
+                var textStyle = ResolveTextStyle(item.Style, inheritedTextStyle, context);
+                var minimum = Math.Min(ComputeContentIntrinsicWidths(element, textStyle, relativeTo, context).Min, item.BaseMainSize - item.MainBorderAndPadding);
+
+                if (!float.IsPositiveInfinity(item.MaxMainSize))
+                {
+                    minimum = Math.Min(minimum, item.MaxMainSize - item.MainBorderAndPadding);
+                }
+
+                line[index] = item with { MinMainSize = minimum + item.MainBorderAndPadding, HasDeferredMinimum = false };
+            }
+        }
     }
 
     /// <summary>
@@ -7330,16 +7382,22 @@ public sealed partial class HtmlRenderer
     /// </summary>
     private static RenderTextStyle ResolveTextStyle(Dictionary<string, string> styleMap, RenderTextStyle inherited, LayoutContext context)
     {
-        var memo = context.TextStyles.GetValue(styleMap, static _ => new TextStyleMemo());
+        // A style map of an element keeps its memo itself, which spares a weak table entry per
+        // element and layout (a lock and a dependent handle each); it can outlive the layout (see
+        // StyleReuse), so the memo also says which layout it is of, as the fonts may have changed.
+        var layout = context.TextStyles;
+        var memo = styleMap is StyleMap own
+            ? (TextStyleMemo)(own.TextStyleMemo ??= new TextStyleMemo())
+            : layout.GetValue(styleMap, static _ => new TextStyleMemo());
 
-        // one read of the pair, so a thread never takes the result of another inherited style
-        if (Volatile.Read(ref memo.Last) is { } last && ReferenceEquals(last.Inherited, inherited))
+        // one read of the entry, so a thread never takes the result of another inherited style
+        if (Volatile.Read(ref memo.Last) is { } last && ReferenceEquals(last.Inherited, inherited) && ReferenceEquals(last.Layout, layout))
         {
             return last.Resolved;
         }
 
         var resolved = ResolveTextStyleCore(styleMap, inherited, context);
-        Volatile.Write(ref memo.Last, new TextStyleMemo.Entry(inherited, resolved));
+        Volatile.Write(ref memo.Last, new TextStyleMemo.Entry(layout, inherited, resolved));
         return resolved;
     }
 
@@ -7355,7 +7413,7 @@ public sealed partial class HtmlRenderer
     {
         public Entry? Last;
 
-        public sealed record Entry(RenderTextStyle Inherited, RenderTextStyle Resolved);
+        public sealed record Entry(object Layout, RenderTextStyle Inherited, RenderTextStyle Resolved);
     }
 
     private static RenderTextStyle ResolveTextStyleCore(Dictionary<string, string> styleMap, RenderTextStyle inherited, LayoutContext context)
@@ -8058,9 +8116,9 @@ public sealed partial class HtmlRenderer
             return CompleteStyleMap(context, element, style, KeepCreatedStyleMap(context, element, taken));
         }
 
-        if (context.StyleSharing?.TryCopy(element) is { } copy)
+        if (TakeSharedStyleMap(context, element) is { } shared)
         {
-            return CompleteStyleMap(context, element, style, KeepCreatedStyleMap(context, element, copy));
+            return CompleteStyleMap(context, element, style, KeepCreatedStyleMap(context, element, shared));
         }
 
         var map = CreateComputedStyleMap(style, element, context);
@@ -8339,6 +8397,9 @@ public sealed partial class HtmlRenderer
         // fully opaque. Script animations keep the natural no-scope-when-opaque behavior.
         // Not carried by Copy, which serves other elements.
         public bool OpacityOverriddenByMotion { get; set; }
+
+        // The last text style resolved from this map (see ResolveTextStyle), a TextStyleMemo. Not carried by Copy.
+        public object? TextStyleMemo { get; set; }
 
         public StyleMap()
             : base(StringComparer.OrdinalIgnoreCase)
@@ -8943,7 +9004,7 @@ public sealed partial class HtmlRenderer
 
             if (map is null)
             {
-                map = sharing?.TryCopy(nodes[i].Ref);
+                map = TakeSharedStyleMap(context, nodes[i].Ref);
 
                 if (map is null)
                 {
@@ -13438,7 +13499,7 @@ public sealed partial class HtmlRenderer
     {
         var result = new List<RenderMaskLayer>();
 
-        if (!styleMap.ContainsKey("mask-image"))
+        if (HasNoImageLayers(styleMap, "mask-image"))
         {
             return result;
         }
@@ -14361,11 +14422,20 @@ public sealed partial class HtmlRenderer
             ? []
             : ParseImageLayers(styleMap, element, "background", url => TryGetOrLoadBackgroundImageResource(element, url, out var resource) ? resource : null);
 
-    /// <summary>Whether the `background-image` or `mask-image` (<paramref name="property"/>) of a box is unset or `none`.</summary>
+    /// <summary>
+    /// Whether the `background-image` or `mask-image` (<paramref name="property"/>) of a box is
+    /// unset or `none`. AngleSharp.Css computes the longhand of a `background: #fafafa` shorthand
+    /// as `initial`, which is `none` too (and so is `unset`, as neither is inherited).
+    /// </summary>
     private static bool HasNoImageLayers(Dictionary<string, string> styleMap, string property) =>
         !styleMap.TryGetValue(property, out var images) ||
         string.IsNullOrWhiteSpace(images) ||
-        images.AsSpan().Trim().Equals("none", StringComparison.OrdinalIgnoreCase);
+        IsNoImageKeyword(images.AsSpan().Trim());
+
+    private static bool IsNoImageKeyword(ReadOnlySpan<char> value) =>
+        value.Equals("none", StringComparison.OrdinalIgnoreCase) ||
+        value.Equals("initial", StringComparison.OrdinalIgnoreCase) ||
+        value.Equals("unset", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The layers of `background-image` or `mask-image` (<paramref name="prefix"/>), each with
@@ -14387,7 +14457,7 @@ public sealed partial class HtmlRenderer
         {
             var item = items[index].Trim();
 
-            if (item.Length == 0 || string.Equals(item, "none", StringComparison.OrdinalIgnoreCase))
+            if (item.Length == 0 || IsNoImageKeyword(item))
             {
                 continue;
             }

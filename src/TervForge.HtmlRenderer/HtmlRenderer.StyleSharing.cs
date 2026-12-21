@@ -126,6 +126,19 @@ public sealed partial class HtmlRenderer
             }
         }
 
+        /// <summary>
+        /// Gets the map of the element's kind itself, if one was kept, for an element whose map is
+        /// kept as created and completed on a copy (see <see cref="KeepCreatedStyleMap"/>), which
+        /// changes neither.
+        /// </summary>
+        public StyleMap? TryGetTemplate(IElement element)
+        {
+            lock (_lock)
+            {
+                return !_stopped && GetKind(element) is var kind and >= 0 && _templates.TryGetValue(kind, out var template) ? template : null;
+            }
+        }
+
         /// <summary>Keeps a copy of the element's map, as created, for the other elements of its kind.</summary>
         public void Keep(IElement element, Dictionary<string, string> map)
         {

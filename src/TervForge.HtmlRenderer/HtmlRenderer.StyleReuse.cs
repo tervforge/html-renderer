@@ -254,6 +254,16 @@ public sealed partial class HtmlRenderer
     }
 
     /// <summary>
+    /// The map of the element's kind (see <see cref="StyleSharing"/>), if one was kept: the kept
+    /// map itself when the element's map is kept as created and completed on a copy (see
+    /// <see cref="KeepCreatedStyleMap"/>), since neither changes it, else a copy to complete.
+    /// </summary>
+    private static StyleMap? TakeSharedStyleMap(LayoutContext context, IElement element) =>
+        context.CreatedStyleMaps is not null && element is not IPseudoElement
+            ? context.StyleSharing?.TryGetTemplate(element)
+            : context.StyleSharing?.TryCopy(element);
+
+    /// <summary>
     /// Keeps the element's map as created, before the transitions and animations running are
     /// added and the layout changes it (e.g. the collapsed borders of a table), for a later layout
     /// (see <see cref="StyleReuse"/>), and gets the copy to complete.

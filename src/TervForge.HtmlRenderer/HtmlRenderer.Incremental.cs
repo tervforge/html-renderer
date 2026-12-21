@@ -2414,7 +2414,7 @@ public sealed partial class HtmlRenderer
 
             info = info with { Node = null!, Style = null! };
 
-            if (info with { MinMainSize = flex.Info.MinMainSize } != flex.Info)
+            if (info with { MinMainSize = flex.Info.MinMainSize, HasDeferredMinimum = flex.Info.HasDeferredMinimum } != flex.Info)
             {
                 return false;
             }
