@@ -557,6 +557,48 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         DisposeRetiredDocument();
         UpdateLayoutSize(contentHeight, prepared);
         PageLayoutUpdated?.Invoke(this, EventArgs.Empty);
+        QueueTransitionFrame(document);
+    }
+
+    // the time the clock of the page's transitions was last moved on (see QueueTransitionFrame), or 0
+    private long _transitionClockTime;
+    private bool _transitionFrameQueued;
+
+    /// <summary>
+    /// Moves the clock of the page's CSS transitions on with the frames of the window while one
+    /// runs, and lays the page out again for each: nothing else moves it, and a transition shows
+    /// the value it started from until then (e.g. the colors of a theme a script switched).
+    /// </summary>
+    private void QueueTransitionFrame(IDocument document)
+    {
+        if (_transitionFrameQueued)
+            return;
+
+        if (_interaction is not InteractiveHtmlRendererState { HasRunningTransitions: true } state ||
+            TopLevel.GetTopLevel(this) is not { } window)
+        {
+            _transitionClockTime = 0;
+            return;
+        }
+
+        _transitionFrameQueued = true;
+        if (_transitionClockTime == 0)
+            _transitionClockTime = System.Diagnostics.Stopwatch.GetTimestamp();
+
+        window.RequestAnimationFrame(_ =>
+        {
+            _transitionFrameQueued = false;
+            if (!ReferenceEquals(_interaction, state) || !ReferenceEquals(Document?.Dom ?? _parsedDocument, document))
+            {
+                _transitionClockTime = 0;
+                return;
+            }
+
+            var now = System.Diagnostics.Stopwatch.GetTimestamp();
+            state.AdvanceTime(System.Diagnostics.Stopwatch.GetElapsedTime(_transitionClockTime, now));
+            _transitionClockTime = now;
+            QueueDocumentRefresh();
+        });
     }
 
     private void UpdateLayoutSize(double contentHeight, bool prepared = false)

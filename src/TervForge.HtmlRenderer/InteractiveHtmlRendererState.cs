@@ -426,6 +426,12 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
     }
 
 
+    /// <summary>
+    /// Gets if a CSS transition has not reached its end on the clock <see cref="AdvanceTime"/>
+    /// moves: until its host moves the clock on, the page shows the value it started from.
+    /// </summary>
+    internal bool HasRunningTransitions => _transitionTracker.HasRunningTransitions;
+
     public void AdvanceTime(TimeSpan delta)
     {
         _clockMs += delta.TotalMilliseconds;
