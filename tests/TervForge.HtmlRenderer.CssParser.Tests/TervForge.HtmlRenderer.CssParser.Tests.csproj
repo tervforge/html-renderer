@@ -5,7 +5,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Nullable>enable</Nullable>
     <RootNamespace>TervForge.HtmlRenderer.CssParser.Tests</RootNamespace>
-    <AssemblyName>AngleSharp.Css.Tests</AssemblyName>
+    <AssemblyName>TervForge.HtmlRenderer.CssParser.Tests</AssemblyName>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies> <!-- https://github.com/Tyrrrz/GitHubActionsTestLogger/issues/5 -->
   </PropertyGroup>
 

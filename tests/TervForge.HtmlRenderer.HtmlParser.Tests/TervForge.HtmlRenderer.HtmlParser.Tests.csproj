@@ -3,7 +3,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <IsPackable>false</IsPackable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <AssemblyName>AngleSharp.Core.Tests</AssemblyName>
+    <AssemblyName>TervForge.HtmlRenderer.HtmlParser.Tests</AssemblyName>
     <RootNamespace>TervForge.HtmlRenderer.HtmlParser.Tests</RootNamespace>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies> <!-- https://github.com/Tyrrrz/GitHubActionsTestLogger/issues/5 -->
   </PropertyGroup>

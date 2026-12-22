@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <AssemblyName>AngleSharp</AssemblyName>
+    <AssemblyName>TervForge.HtmlRenderer.HtmlParser</AssemblyName>
     <AssemblyVersion>1.11.3.0</AssemblyVersion>
     <FileVersion>1.11.3.0</FileVersion>
     <RootNamespace>TervForge.HtmlRenderer.HtmlParser</RootNamespace>
@@ -37,7 +37,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="AngleSharp.Core.Tests" />
+    <InternalsVisibleTo Include="TervForge.HtmlRenderer.HtmlParser.Tests" />
     <AssemblyAttribute Include="System.Runtime.InteropServices.ComVisibleAttribute">
       <_Parameter1>false</_Parameter1>
     </AssemblyAttribute>
