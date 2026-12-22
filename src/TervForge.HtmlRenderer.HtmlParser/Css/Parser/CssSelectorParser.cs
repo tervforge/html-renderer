@@ -1,11 +1,12 @@
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Text;
+using System;
+using System.Collections.Generic;
+using System.Threading;
+
 namespace TervForge.HtmlRenderer.CssParser.Parser
 {
-    using TervForge.HtmlRenderer.CssParser.Dom;
-    using TervForge.HtmlRenderer.HtmlParser.Text;
-    using System;
-    using System.Collections.Generic;
-    using System.Threading;
-
     /// <summary>
     /// Allows the simply creation of CSS selectors.
     /// </summary>

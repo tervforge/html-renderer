@@ -1,8 +1,11 @@
-﻿namespace TervForge.HtmlRenderer.CssParser.Dom
+﻿using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.HtmlParser.Attributes;
+using System;
+using System.Collections.Generic;
+
+namespace TervForge.HtmlRenderer.CssParser.Dom
 {
-    using TervForge.HtmlRenderer.HtmlParser.Attributes;
-    using System;
-    using System.Collections.Generic;
+  
 
     /// <summary>
     /// A collection of media queries.

@@ -42,5 +42,5 @@ The bundled fonts cover Latin, Greek, Cyrillic, Hebrew and Arabic (DejaVu) and D
 
 ## Visual Testing
 
-The test suite compares PNG snapshots under `verification-assets/`. Missing baselines fail the test. Set `KADOTY_UPDATE_SNAPSHOTS=1` to create or replace baselines explicitly.
+The test suite compares PNG snapshots under `verification-assets/`. Missing baselines fail the test. To accept a new look, review the image a failed test writes to `failure-assets/` and copy it over its baseline.
 

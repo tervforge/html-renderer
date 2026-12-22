@@ -1,8 +1,9 @@
-﻿namespace TervForge.HtmlRenderer.CssParser.Dom
-{
-    using System;
-    using System.Collections.Generic;
+﻿using TervForge.HtmlRenderer.HtmlParser;
+using System;
+using System.Collections.Generic;
 
+namespace TervForge.HtmlRenderer.CssParser.Dom
+{
     /// <summary>
     /// Represents a CSS medium.
     /// </summary>

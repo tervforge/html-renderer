@@ -1,19 +1,20 @@
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
+using TervForge.HtmlRenderer.HtmlParser.Common;
+using TervForge.HtmlRenderer.CssParser.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Text;
+using System;
+using System.Collections.Generic;
+#if NET8_0_OR_GREATER
+using System.Collections.Frozen;
+#endif
+using System.Globalization;
+using System.Linq;
+
 namespace TervForge.HtmlRenderer.CssParser.Parser
 {
-    using TervForge.HtmlRenderer.CssParser;
-    using TervForge.HtmlRenderer.HtmlParser.Common;
-    using TervForge.HtmlRenderer.CssParser.Dom;
-    using TervForge.HtmlRenderer.HtmlParser.Dom;
-    using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
-    using TervForge.HtmlRenderer.HtmlParser.Text;
-    using System;
-    using System.Collections.Generic;
-#if NET8_0_OR_GREATER
-    using System.Collections.Frozen;
-#endif
-    using System.Globalization;
-    using System.Linq;
-
     /// <summary>
     /// Class for construction for CSS selectors as specified in
     /// http://www.w3.org/html/wg/drafts/html/master/selectors.html.

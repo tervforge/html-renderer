@@ -1,10 +1,11 @@
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.HtmlParser.Text;
+using System;
+using System.Collections.Generic;
+using System.IO;
+
 namespace TervForge.HtmlRenderer.CssParser
 {
-    using TervForge.HtmlRenderer.HtmlParser.Text;
-    using System;
-    using System.Collections.Generic;
-    using System.IO;
-
     /// <summary>
     /// Represents the standard CSS3 style formatter.
     /// </summary>

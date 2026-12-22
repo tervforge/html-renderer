@@ -6,8 +6,6 @@ namespace TervForge.HtmlRenderer.Tests;
 
 internal static class VisualSnapshotVerifier
 {
-    private const string UpdateModeEnvironmentVariable = "KADOTY_UPDATE_SNAPSHOTS";
-
     /// <summary>
     /// The platforms a baseline has to exist for. Skia rasterizes glyphs through a different
     /// scaler per platform (FreeType on Linux, DirectWrite on Windows, CoreText on macOS), so
@@ -47,20 +45,12 @@ internal static class VisualSnapshotVerifier
         var failurePath = Path.Combine(failureAssetsPath, platformSnapshotName);
         var diffPath = Path.Combine(failureAssetsPath, Path.GetFileNameWithoutExtension(platformSnapshotName) + ".diff.png");
 
-        if (IsEnabled(UpdateModeEnvironmentVariable))
-        {
-            File.WriteAllBytes(baselinePath, actualPng);
-            DeleteIfExists(failurePath);
-            DeleteIfExists(diffPath);
-            return;
-        }
-
         if (!File.Exists(baselinePath))
         {
             File.WriteAllBytes(failurePath, actualPng);
             throw new XunitException(
                 $"Missing baseline snapshot '{platformSnapshotName}' at '{baselinePath}'. " +
-                $"Actual output written to '{failurePath}'. Set {UpdateModeEnvironmentVariable}=1 to update baselines explicitly.");
+                $"Actual output written to '{failurePath}'. Review it and copy it over the baseline to accept it.");
         }
 
         var baselinePng = File.ReadAllBytes(baselinePath);
@@ -119,14 +109,6 @@ internal static class VisualSnapshotVerifier
         }
 
         return Environment.OSVersion.Platform.ToString().ToLowerInvariant();
-    }
-
-    private static bool IsEnabled(string environmentVariable)
-    {
-        var value = Environment.GetEnvironmentVariable(environmentVariable);
-
-        return string.Equals(value, "1", StringComparison.OrdinalIgnoreCase) ||
-               string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
     }
 
     private static void DeleteIfExists(string path)

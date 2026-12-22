@@ -203,6 +203,7 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         {
             ElementComposition.SetElementChildVisual(this, null);
             _pageVisual = null;
+            _sentFrame = null;
         }
         EffectiveViewportChanged -= OnEffectiveViewportChanged;
         _effectiveViewport = null;
@@ -502,14 +503,33 @@ public sealed partial class AvaloniaHtmlRenderer : Control
 
     private void OnPageScroll(object? sender, ScrollChangedEventArgs args)
     {
-        if (args.OffsetDelta.Y != 0 && (StickyLayout is { HasStickyBoxes: true } || HasViewportAnchors(_displayList)))
+        if (args.OffsetDelta.Y == 0 || !(StickyLayout is { HasStickyBoxes: true } || HasViewportAnchors(_displayList)))
+            return;
+
+        // A message sent while rendering reaches the compositor one commit after the page's new
+        // place, and the boxes held in place trail the scroll. Here both go in the same commit.
+        if (_pageVisual is { } visual)
+            SendFrame(visual);
+        else
             InvalidateVisual();
     }
 
-    public override void Render(DrawingContext context)
-    {
-        base.Render(context);
+    // the page and scroll position last sent to the page visual
+    private (DisplayList? List, float ScrollY)? _sentFrame;
 
+    private void SendFrame(CompositionCustomVisual visual)
+    {
+        var frame = (_displayList, PageScrollY);
+        if (_sentFrame == frame)
+            return;
+
+        _sentFrame = frame;
+        visual.SendHandlerMessage(new AvaloniaDisplayListVisualHandler.Frame(GetShownList(), null));
+    }
+
+    // the page with its sticky and fixed boxes where they are at the scroll position
+    private DisplayList? GetShownList()
+    {
         var list = _displayList;
         if (list is not null && PageScrollY is > 0f and var scrollY)
         {
@@ -520,17 +540,24 @@ public sealed partial class AvaloniaHtmlRenderer : Control
                 list = KeepViewportAnchorsInPlace(list, scrollY);
         }
 
+        return list;
+    }
+
+    public override void Render(DrawingContext context)
+    {
+        base.Render(context);
+
         if (_pageVisual is { } visual)
         {
             // the page is painted in the control's composition visual (see ApplyLayout); what is
             // painted here only has the page hit where it is
-            if (list is not null)
+            if (_displayList is not null)
                 context.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size));
-            visual.SendHandlerMessage(new AvaloniaDisplayListVisualHandler.Frame(list, null));
+            SendFrame(visual);
             return;
         }
 
-        if (list is not null)
+        if (GetShownList() is { } list)
         {
             // ICustomDrawOperation.Bounds is local to this control. Visual.Bounds also carries the
             // control's offset in its parent, which becomes wrong as the ScrollViewer translates it.
@@ -669,10 +696,12 @@ public sealed partial class AvaloniaHtmlRenderer : Control
             !(PageScrollY > 0f && (StickyLayout is { HasStickyBoxes: true } || HasViewportAnchors(shown) || HasViewportAnchors(_displayList))) &&
             Skia.Skia.SkiaRenderBackend.GetChangedBounds(shown, _displayList) is { } changed)
         {
+            _sentFrame = (_displayList, PageScrollY);
             visual.SendHandlerMessage(new AvaloniaDisplayListVisualHandler.Frame(_displayList, new Rect(changed.X, changed.Y, changed.Width, changed.Height)));
         }
         else
         {
+            _sentFrame = null;
             UpdateLayoutSize(contentHeight, prepared);
         }
 

@@ -1,7 +1,8 @@
-﻿namespace TervForge.HtmlRenderer.CssParser.Dom
-{
-    using System;
+﻿using TervForge.HtmlRenderer.HtmlParser;
+using System;
 
+namespace TervForge.HtmlRenderer.CssParser.Dom
+{
     /// <summary>
     /// Represents a CSS media feature.
     /// </summary>

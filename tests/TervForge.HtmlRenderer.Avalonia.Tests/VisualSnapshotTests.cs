@@ -49,13 +49,6 @@ public sealed class VisualSnapshotTests
             : OperatingSystem.IsMacOS() ? "table-page.macos.png"
             : "table-page.png";
         var snapshotPath = Path.Combine(AppContext.BaseDirectory, "verification-assets", snapshotName);
-        if (Environment.GetEnvironmentVariable("KADOTY_UPDATE_SNAPSHOTS") == "1")
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(snapshotPath)!);
-            await File.WriteAllBytesAsync(snapshotPath, encoded!.ToArray());
-            return;
-        }
-
         Assert.True(File.Exists(snapshotPath), $"Missing visual snapshot: {snapshotPath}");
         using var expected = SKBitmap.Decode(snapshotPath);
         using var actual = SKBitmap.Decode(encoded!.ToArray());

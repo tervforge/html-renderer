@@ -84,6 +84,62 @@ public sealed partial class AvaloniaHeadlessRendererTests
         }, timeout.Token);
     }
 
+    [Fact]
+    public async Task StickyHeader_MovesInTheSameFrameAsThePage()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var session = HeadlessUnitTestSession.StartNew(typeof(HeadlessTestApplication));
+        await session.Dispatch<int>(async () =>
+        {
+            var renderer = new AvaloniaHtmlRenderer();
+            var viewer = new ScrollViewer
+            {
+                Content = renderer,
+                Template = new FuncControlTemplate<ScrollViewer>((scrollViewer, scope) => new ScrollContentPresenter
+                {
+                    Name = "PART_ContentPresenter",
+                    [~ContentPresenter.ContentProperty] = scrollViewer[~ContentControl.ContentProperty],
+                }.RegisterInNameScope(scope)),
+            };
+            var window = new Window { Width = 300, Height = 200, Content = viewer };
+            var rendered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            renderer.DocumentRendered += (_, _) => rendered.TrySetResult();
+            window.Show();
+            try
+            {
+                renderer.LoadHtml(
+                    """
+                    <body style="margin:0;background:rgb(255,255,255)">
+                      <div style="position:sticky;top:0;height:40px;background:rgb(0,0,255)"></div>
+                      <div style="height:2000px"></div>
+                    </body>
+                    """,
+                    "https://example.test/");
+                await rendered.Task.WaitAsync(timeout.Token);
+                window.UpdateLayout();
+                window.CaptureRenderedFrame()?.Dispose();
+
+                for (var offset = 50; offset <= 250; offset += 50)
+                {
+                    viewer.Offset = new Vector(0, offset);
+                    // one frame only: a later one would hide a header that trails the page
+                    Dispatcher.UIThread.RunJobs(DispatcherPriority.Render);
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                    using var frame = window.GetLastRenderedFrame()!;
+                    Assert.Equal((0, 0, 255), PixelAt(frame, 10, 0));
+                    Assert.Equal((0, 0, 255), PixelAt(frame, 10, 39));
+                    Assert.Equal((255, 255, 255), PixelAt(frame, 10, 40));
+                }
+            }
+            finally
+            {
+                window.Close();
+            }
+
+            return 0;
+        }, timeout.Token);
+    }
+
     private static (int R, int G, int B) PixelAt(WriteableBitmap bitmap, int x, int y)
     {
         using var buffer = bitmap.Lock();
