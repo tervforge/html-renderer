@@ -259,6 +259,52 @@ public sealed partial class AvaloniaHeadlessRendererTests
         }
     }
 
+    [Fact]
+    public async Task ClickAndTyping_TellTheClientPointAndTheEdit()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var session = HeadlessUnitTestSession.StartNew(typeof(HeadlessTestApplication));
+        await session.Dispatch<int>(async () =>
+        {
+            var renderer = new AvaloniaHtmlRenderer { Focusable = true };
+            var viewer = new ScrollViewer { Content = renderer };
+            var window = new Window { Width = 500, Height = 300, Content = viewer };
+            var events = new List<string>();
+            renderer.DocumentEvent += (_, args) =>
+            {
+                if (args.Type == "click")
+                    events.Add($"click:{args.Element.Id}:{args.ClientPoint}");
+                if (args.Type == "input")
+                    events.Add($"input:{args.TextInput?.InputType}:{args.TextInput?.Data ?? "null"}");
+            };
+            window.Show();
+            try
+            {
+                renderer.LoadHtml("""
+                    <style>body{margin:0;height:1000px}input{position:absolute;top:400px;left:20px;width:150px;height:30px}</style>
+                    <input id="field">
+                    """, "https://example.test/");
+                while (double.IsNaN(renderer.Height))
+                    await Task.Delay(10, timeout.Token);
+                window.UpdateLayout();
+                viewer.Offset = new Vector(0, 350);
+                window.UpdateLayout();
+
+                Click(window, renderer, new Point(30, 410));
+                window.KeyTextInput("ab");
+                window.KeyPressQwerty(PhysicalKey.Backspace, RawInputModifiers.None);
+
+                Assert.Equal(["click:field:30, 60", "input:insertText:ab", "input:deleteContentBackward:null"], events);
+            }
+            finally
+            {
+                window.Close();
+            }
+
+            return 0;
+        }, timeout.Token);
+    }
+
     private static void Click(Window window, AvaloniaHtmlRenderer renderer, Point location)
     {
         var point = renderer.TranslatePoint(location, window)!.Value;

@@ -1,6 +1,7 @@
 using System.Globalization;
 using TervForge.HtmlRenderer.HtmlParser.Dom;
 using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
@@ -41,7 +42,7 @@ public sealed partial class AvaloniaHtmlRenderer
         first.Name == second.Name && ReferenceEquals(first.Form, second.Form) &&
         ReferenceEquals(first.GetRoot(), second.GetRoot());
 
-    private void ActivateCheckableInput(IHtmlInputElement input, IDomHarness harness)
+    private void ActivateCheckableInput(IHtmlInputElement input, IDomHarness harness, Point? clientPoint = null)
     {
         if (!input.IsConnected() || input.IsDisabled())
             return;
@@ -67,7 +68,7 @@ public sealed partial class AvaloniaHtmlRenderer
             input.IsChecked = !isCheckbox || !wasChecked;
         if (isCheckbox)
             input.IsIndeterminate = false;
-        if (!RaiseDocumentEvent(input, "click", cancelable: true))
+        if (!RaiseDocumentEvent(input, "click", cancelable: true, clientPoint: clientPoint))
         {
             input.IsChecked = wasChecked;
             if (isCheckbox)
@@ -200,7 +201,7 @@ public sealed partial class AvaloniaHtmlRenderer
         base.OnTextInput(e);
         if (!e.Handled && GetFocusedTextInput() is { } input && !string.IsNullOrEmpty(e.Text))
         {
-            InsertText(input, e.Text);
+            InsertText(input, e.Text, "insertText");
             e.Handled = true;
         }
     }
@@ -231,7 +232,7 @@ public sealed partial class AvaloniaHtmlRenderer
 
         if (e.Key == Key.Enter && input is IHtmlTextAreaElement)
         {
-            InsertText(input, "\n");
+            InsertText(input, "\n", "insertLineBreak");
             e.Handled = true;
         }
         else if (e.Key == Key.Enter && input is IHtmlInputElement { Form: { } form })
@@ -246,7 +247,7 @@ public sealed partial class AvaloniaHtmlRenderer
             var (value, start, end) = ReadTextSelection(input);
             if (start == end && start > 0)
                 start = StringInfo.ParseCombiningCharacters(value[..start])[^1];
-            ReplaceText(input, value, start, end, "");
+            ReplaceText(input, value, start, end, "", "deleteContentBackward");
             e.Handled = true;
         }
         else if (e.Key == Key.A && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
@@ -264,7 +265,7 @@ public sealed partial class AvaloniaHtmlRenderer
             {
                 var text = await clipboard.TryGetTextAsync();
                 if (GetFocusedTextInput() == input && text is not null)
-                    InsertText(input, text);
+                    InsertText(input, text, "insertFromPaste");
             }
             catch (Exception exception)
             {
@@ -305,7 +306,7 @@ public sealed partial class AvaloniaHtmlRenderer
             "text" or "search" or "url" or "tel" or "email" or "password" or "date" or "month" or
             "week" or "time" or "datetime-local" or "number") == 1;
 
-    private void InsertText(IHtmlElement input, string text)
+    private void InsertText(IHtmlElement input, string text, string inputType)
     {
         text = input is IHtmlTextAreaElement
             ? text.Replace("\r\n", "\n").Replace('\r', '\n')
@@ -320,10 +321,10 @@ public sealed partial class AvaloniaHtmlRenderer
         }
 
         if (text.Length > 0)
-            ReplaceText(input, value, start, end, text);
+            ReplaceText(input, value, start, end, text, inputType);
     }
 
-    private void ReplaceText(IHtmlElement input, string value, int start, int end, string text)
+    private void ReplaceText(IHtmlElement input, string value, int start, int end, string text, string inputType)
     {
         if (input.IsDisabled() || input is IHtmlInputElement { IsReadOnly: true } or IHtmlTextAreaElement { IsReadOnly: true })
             return;
@@ -339,7 +340,9 @@ public sealed partial class AvaloniaHtmlRenderer
 
         var caret = start + text.Length;
         SelectText(input, caret, caret);
-        RaiseDocumentEvent(input, "input", cancelable: false);
+        // a line break and a deletion carry no data (Input Events 2 §4.2)
+        RaiseDocumentEvent(input, "input", cancelable: false,
+            textInput: new HtmlTextInput(inputType, inputType is "insertText" or "insertFromPaste" ? text : null));
         ScheduleFormRepaint(input);
     }
 

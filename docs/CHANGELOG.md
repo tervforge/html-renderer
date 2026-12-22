@@ -12,6 +12,7 @@
 - Run CSS animations and transitions in the Avalonia control: frames that only change a `transform`, `opacity`, `filter`, colors or backgrounds are painted without a layout, the compositor paints only the changed part of the page, and the clock pauses while the control is hidden.
 - Start keyframes without a `from` or `to` from the element's own value, so a spinner with only `to { transform: rotate(360deg) }` turns.
 - Add `DocumentLock` for hosts that run a page's scripts on a thread of their own: the renderer lays the page out and reads its layout under it, and the Avalonia control makes its next frame once a script turn holding it has ended. Before, such a turn moving boxes while the control updated a frame could misplace them or crash the window.
+- Tell the host where a pointer click was in the viewport (`HtmlDocumentEventArgs.ClientPoint`) and what a user's edit of a text field was (`TextInput`: its `inputType` and `data`), so that a page's scripts get them in `clientX`/`clientY` and in an `InputEvent`.
 - Bring styles up to date when script reads a computed style, and follow an element whose transitions are turned off: a change made while they are off (e.g. MkDocs Material switching its color scheme) starts no transition once they are on again. `UpdateStylesForScript` does this for hosts with their own `getComputedStyle`.
 
 # 0.11.7

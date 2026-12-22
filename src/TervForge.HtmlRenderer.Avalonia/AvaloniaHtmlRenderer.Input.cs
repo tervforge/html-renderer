@@ -103,20 +103,23 @@ public sealed partial class AvaloniaHtmlRenderer
             hit = harness.HoveredElement;
         }
 
+        // shortcut: the page is only scrolled vertically here (Kadoty's viewer); subtract a horizontal scroll once there is one
+        var clientPoint = new Point(point.X, point.Y - PageScrollY);
+
         if (hit is IHtmlInputElement input && IsCheckable(input))
         {
-            ActivateCheckableInput(input, harness);
+            ActivateCheckableInput(input, harness, clientPoint);
             return;
         }
 
-        if (hit is not null && (!RaiseDocumentEvent(hit, "click", cancelable: true) ||
+        if (hit is not null && (!RaiseDocumentEvent(hit, "click", cancelable: true, clientPoint: clientPoint) ||
             !ReferenceEquals(_interaction, harness)))
             return;
 
         var control = FindFormControl(hit);
         if (control is IHtmlInputElement labeledInput && IsCheckable(labeledInput))
         {
-            ActivateCheckableInput(labeledInput, harness);
+            ActivateCheckableInput(labeledInput, harness, clientPoint);
             return;
         }
 
@@ -139,7 +142,8 @@ public sealed partial class AvaloniaHtmlRenderer
         }
     }
 
-    private bool RaiseDocumentEvent(IElement element, string type, bool cancelable, KeyEventArgs? keyboard = null)
+    private bool RaiseDocumentEvent(IElement element, string type, bool cancelable, KeyEventArgs? keyboard = null,
+        Point? clientPoint = null, HtmlTextInput? textInput = null)
     {
         if (DocumentEvent is not { } handler)
             return true;
@@ -147,6 +151,8 @@ public sealed partial class AvaloniaHtmlRenderer
         var args = new HtmlDocumentEventArgs(element, type, cancelable)
         {
             Keyboard = keyboard is null ? null : ReadKeyboard(keyboard),
+            ClientPoint = clientPoint,
+            TextInput = textInput,
         };
         handler(this, args);
         return !cancelable || !args.Handled;
