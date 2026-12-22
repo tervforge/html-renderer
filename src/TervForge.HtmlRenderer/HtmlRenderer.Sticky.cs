@@ -245,8 +245,18 @@ public sealed partial class HtmlRenderer
             }
         }
 
-        if (probe?.Metrics is { } metrics && displayList.Commands.Count > start && context.StickyScopes.TryPeek(out var scope))
+        if (probe?.Metrics is { } metrics && context.StickyScopes.TryPeek(out var scope))
         {
+            if (displayList.Commands.Count == start)
+            {
+                if (capture is null)
+                    return;
+
+                // A transparent sticky box still moves the rectangles reported to scripts.
+                displayList.PushTransform(RenderTransform2D.Identity);
+                displayList.PopTransform();
+            }
+
             var records = ReferenceEquals(capture, s_layoutCapture.Value) && capture is not null ? recordStart..capture.RecordOrder.Count : default;
             scope.Add(new StickyBox(displayList, displayList.Commands[start], displayList.Commands.Count - start, node.Ref, styleMap, metrics, capture, records, enclosingSticky));
         }

@@ -17,21 +17,27 @@ public static class ElementCssomViewExtensions
     /// Returns the element's border-box rectangle in viewport coordinates.
     /// </summary>
     [DomName("getBoundingClientRect")]
-    public static IDomRect GetBoundingClientRect(this IElement element)
+    public static IDomRect GetBoundingClientRect(this IElement element) => GetBoundingClientRect(element, null);
+
+    /// <summary>Returns the element's rectangle at a scroll offset supplied by the page host.</summary>
+    public static IDomRect GetBoundingClientRect(this IElement element, double scrollX, double scrollY) =>
+        GetBoundingClientRect(element, (scrollX, scrollY));
+
+    private static IDomRect GetBoundingClientRect(IElement element, (double X, double Y)? scroll)
     {
         ArgumentNullException.ThrowIfNull(element);
 
-        if (GetViewportMetrics(element) is not { } metrics)
+        if (GetViewportMetrics(element, scroll) is not { } metrics)
         {
             return new DomRect();
         }
 
-        var box = ApplyTransforms(element, metrics.ReportedBox);
+        var box = ApplyTransforms(element, metrics.ReportedBox, scroll);
         return new DomRect(box.X, box.Y, box.Width, box.Height);
     }
 
     // the box where it is painted: under the transforms of the element and the ones around it
-    internal static RenderRect ApplyTransforms(IElement element, RenderRect box)
+    internal static RenderRect ApplyTransforms(IElement element, RenderRect box, (double X, double Y)? scroll = null)
     {
         if (element.Owner is not { } owner || owner.Context.GetDomHarness() is not InteractiveHtmlRendererState state)
         {
@@ -42,7 +48,7 @@ public static class ElementCssomViewExtensions
 
         for (var current = element; current is not null; current = current.ParentElement)
         {
-            if (styles.TryGetValue(current, out var style) && HtmlRenderer.HasTransform(style) && GetViewportMetrics(current) is { } metrics)
+            if (styles.TryGetValue(current, out var style) && HtmlRenderer.HasTransform(style) && GetViewportMetrics(current, scroll) is { } metrics)
             {
                 box = HtmlRenderer.ResolveTransform(style, metrics).MapBounds(box);
             }
@@ -55,11 +61,17 @@ public static class ElementCssomViewExtensions
     /// Returns the list of border-box fragments for the element.
     /// </summary>
     [DomName("getClientRects")]
-    public static IDomRectList GetClientRects(this IElement element)
+    public static IDomRectList GetClientRects(this IElement element) => GetClientRects(element, null);
+
+    /// <summary>Returns border-box fragments at a scroll offset supplied by the page host.</summary>
+    public static IDomRectList GetClientRects(this IElement element, double scrollX, double scrollY) =>
+        GetClientRects(element, (scrollX, scrollY));
+
+    private static IDomRectList GetClientRects(IElement element, (double X, double Y)? scroll)
     {
         ArgumentNullException.ThrowIfNull(element);
 
-        if (GetViewportMetrics(element) is not { } metrics)
+        if (GetViewportMetrics(element, scroll) is not { } metrics)
         {
             return new ClientRectList([]);
         }
@@ -69,7 +81,7 @@ public static class ElementCssomViewExtensions
             return new ClientRectList(fragments.Select(fragment => (IDomRect)new DomRect(metrics.BorderBoxX + fragment.X, metrics.BorderBoxY + fragment.Y, fragment.Width, fragment.Height)).ToList());
         }
 
-        var box = ApplyTransforms(element, metrics.ReportedBox);
+        var box = ApplyTransforms(element, metrics.ReportedBox, scroll);
 
         return box.Width <= 0f && box.Height <= 0f
             ? new ClientRectList([])
@@ -435,7 +447,7 @@ public static class ElementCssomViewExtensions
 
     // The box of the element in the viewport: the metrics are laid out unscrolled, so this is
     // where the page's scroll position (and sticky boxes sticking for it) come in.
-    internal static HtmlRenderer.ElementLayoutMetrics? GetViewportMetrics(IElement element)
+    internal static HtmlRenderer.ElementLayoutMetrics? GetViewportMetrics(IElement element, (double X, double Y)? scroll = null)
     {
         var owner = element.Owner;
 
@@ -453,11 +465,19 @@ public static class ElementCssomViewExtensions
                 return null;
             }
 
+            if (scroll is { } offset)
+                return snapshot.ToViewport(metrics, offset.X, offset.Y);
+
             var root = owner.DocumentElement;
             return root is null ? metrics : snapshot.ToViewport(metrics, state.GetScrollLeft(root, double.MaxValue), state.GetScrollTop(root, double.MaxValue));
         }
 
-        return GetMetricsMap(element) is { } metricsMap && metricsMap.TryGetValue(element, out var unscrolled) ? unscrolled : null;
+        if (GetMetricsMap(element) is not { } metricsMap || !metricsMap.TryGetValue(element, out var unscrolled))
+            return null;
+
+        return scroll is { } hostOffset && !unscrolled.IsViewportAnchored
+            ? unscrolled with { BorderBoxX = unscrolled.BorderBoxX - (float)hostOffset.X, BorderBoxY = unscrolled.BorderBoxY - (float)hostOffset.Y }
+            : unscrolled;
     }
 
     internal static HtmlRenderer.ElementLayoutMetrics? GetPageMetrics(IElement element)
