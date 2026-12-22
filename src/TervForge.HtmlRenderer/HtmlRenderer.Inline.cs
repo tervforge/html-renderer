@@ -51,6 +51,8 @@ public sealed partial class HtmlRenderer
         var run = new List<IRenderNode>();
         var runHasInlineContent = false;
         var paintOrder = new PaintOrder();
+        var negativeLayer = new NegativeLayer();
+        var negativeRangesStart = negativeZIndexRanges.Count;
         var paintedFloatsStart = floats.Painted.Count;
         var flowCommandsStart = displayList.Commands.Count;
         List<(int PaintedBefore, int PaintedAfter, RenderCommand? First, float Top, float Bottom)>? flowBlocks = null;
@@ -109,7 +111,8 @@ public sealed partial class HtmlRenderer
                     positionedContainingWidth,
                     positionedContainingHeight,
                     negativeZIndexRanges,
-                    paintOrder);
+                    paintOrder,
+                    negativeLayer);
             }
 
             EndColumnParagraph(outerColumnParagraph);
@@ -187,11 +190,7 @@ public sealed partial class HtmlRenderer
                 (flowBlocks ??= []).Add((paintedBeforeChild, floats.Painted.Count, paintsOver ? displayList.Commands[childRangeStart] : null, blockTop, Math.Max(blockTop, cursorY)));
             }
 
-            if (IsNegativeZIndexChild(child, context) && !IsStickyElement(child, context))
-            {
-                negativeZIndexRanges.Add((childRangeStart, displayList.Commands.Count - childRangeStart));
-            }
-
+            negativeLayer.Track(child, displayList, childRangeStart, context);
             paintOrder.Track(child, displayList, childRangeStart, context);
 
             // `text-indent` only applies to the first formatted line of the container.
@@ -209,6 +208,7 @@ public sealed partial class HtmlRenderer
                     NoteCutOff(maxY);
                 }
 
+                negativeLayer.Apply(displayList, flowCommandsStart, negativeZIndexRanges, negativeRangesStart);
                 RaiseFlowFloats();
                 paintOrder.Apply(displayList);
                 RecordPaintLayer(paintOrder, children, displayList);
@@ -217,6 +217,7 @@ public sealed partial class HtmlRenderer
         }
 
         FlushRun(ref cursorY, ref previousBlockMarginBottom, ref suppressNextBlockTopMargin, floats, ref textIndentConsumed);
+        negativeLayer.Apply(displayList, flowCommandsStart, negativeZIndexRanges, negativeRangesStart);
         RaiseFlowFloats();
         paintOrder.Apply(displayList);
         RecordPaintLayer(paintOrder, children, displayList);
@@ -936,11 +937,15 @@ public sealed partial class HtmlRenderer
         float positionedContainingWidth,
         float positionedContainingHeight,
         List<(int StartIndex, int Count)> negativeZIndexRanges,
-        PaintOrder? sharedPaintOrder = null)
+        PaintOrder? sharedPaintOrder = null,
+        NegativeLayer? sharedNegativeLayer = null)
     {
         var collector = new InlineContentCollector(context, contentWidth, containingHeight);
         var rootStyleId = collector.GetStyleId(nodes);
         var paintOrder = sharedPaintOrder ?? new PaintOrder();
+        var negativeLayer = sharedNegativeLayer ?? new NegativeLayer();
+        var commandsStart = displayList.Commands.Count;
+        var negativeRangesStart = negativeZIndexRanges.Count;
 
         foreach (var node in nodes)
         {
@@ -1063,7 +1068,7 @@ public sealed partial class HtmlRenderer
 
             if (!hasLineBox)
             {
-                LayoutOutOfFlowPieces(linePieces, false, 0f, contentX, lineTop, contentWidth, context, displayList, maxY, containingHeight, positionedContainingX, positionedContainingY, positionedContainingWidth, positionedContainingHeight, paintOrder);
+                LayoutOutOfFlowPieces(linePieces, false, 0f, contentX, lineTop, contentWidth, context, displayList, maxY, containingHeight, positionedContainingX, positionedContainingY, positionedContainingWidth, positionedContainingHeight, paintOrder, negativeLayer);
                 continue;
             }
 
@@ -1088,7 +1093,7 @@ public sealed partial class HtmlRenderer
                 positionedContainingHeight,
                 negativeZIndexRanges);
 
-            LayoutOutOfFlowPieces(linePieces, true, lineHeight, contentX, lineTop, contentWidth, context, displayList, maxY, containingHeight, positionedContainingX, positionedContainingY, positionedContainingWidth, positionedContainingHeight, paintOrder);
+            LayoutOutOfFlowPieces(linePieces, true, lineHeight, contentX, lineTop, contentWidth, context, displayList, maxY, containingHeight, positionedContainingX, positionedContainingY, positionedContainingWidth, positionedContainingHeight, paintOrder, negativeLayer);
 
             lineTop += lineHeight;
             emittedAnyLine = true;
@@ -1109,6 +1114,11 @@ public sealed partial class HtmlRenderer
 
                 break;
             }
+        }
+
+        if (sharedNegativeLayer is null)
+        {
+            negativeLayer.Apply(displayList, commandsStart, negativeZIndexRanges, negativeRangesStart);
         }
 
         if (sharedPaintOrder is null)
@@ -2495,7 +2505,8 @@ public sealed partial class HtmlRenderer
         float positionedContainingY,
         float positionedContainingWidth,
         float positionedContainingHeight,
-        PaintOrder paintOrder)
+        PaintOrder paintOrder,
+        NegativeLayer negativeLayer)
     {
         foreach (var piece in linePieces)
         {
@@ -2546,6 +2557,7 @@ public sealed partial class HtmlRenderer
                 positionedContainingY: blockY,
                 positionedContainingWidth: blockWidth,
                 positionedContainingHeight: blockHeight);
+            negativeLayer.Track(piece.Element!, displayList, rangeStart, context);
             paintOrder.Track(piece.Element!, displayList, rangeStart, context);
         }
     }
@@ -2637,7 +2649,7 @@ public sealed partial class HtmlRenderer
     /// </summary>
     private static float? ResolveItemsBaseline(ElementRenderNode element, (ElementLayoutMetrics? Metrics, float? LastBaselineY, float? FirstBaselineY, IReadOnlyDictionary<IElement, ElementLayoutMetrics> Laidout, float? AutoContentHeight) trial, LayoutContext context)
     {
-        foreach (var child in OrderChildrenForLayout(element.Children, context))
+        foreach (var child in element.Children)
         {
             switch (child)
             {

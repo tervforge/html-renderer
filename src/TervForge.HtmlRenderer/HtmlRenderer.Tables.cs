@@ -163,6 +163,12 @@ public sealed partial class HtmlRenderer
                 case "table-column" or "table-column-group":
                     break;
                 default:
+                    if (role is "grid" or "inline-grid")
+                    {
+                        // a run of text in a grid is an anonymous item of its own (CSS Grid 1 §6.1)
+                        WrapMissingChildren(element, children, child => child is TextRenderNode, "block");
+                    }
+
                     WrapMissingParents(element, children, child => GetTableRole(child) == "table-cell", "table-row");
                     WrapMissingParents(element, children, child => IsProperTableChildRole(GetTableRole(child)), role is "inline" ? "inline-table" : "table");
                     break;

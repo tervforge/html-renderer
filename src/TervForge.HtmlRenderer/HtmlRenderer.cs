@@ -2233,8 +2233,8 @@ public sealed partial class HtmlRenderer
                                PaintsOwnContent(formControlKind) ||
                                (formControlKind == FormControlKind.TextArea && ResolveChangedTextAreaValue(element) is not null))
             ? []
-            // the render tree's own list when no child is lifted below the others, read but never changed here
-            : OrderChildrenForLayout(node.Children, context);
+            // the render tree's own list, read but never changed here
+            : node.Children as IReadOnlyList<IRenderNode> ?? [.. node.Children];
         // a control painting its own label (or selected option) has no children to lay out as items
         var layoutsItems = !PaintsOwnContent(formControlKind);
 
@@ -3132,7 +3132,8 @@ public sealed partial class HtmlRenderer
     /// was recorded of it (its metrics, the entry of its flow and the one laying it out again on
     /// its own, and the range of its commands) says it was laid out at it.
     /// </summary>
-    private static void GrowItemBox(StretchedItemBox laidOut, float borderBoxHeight, float measuredHeight, DisplayList displayList, LayoutContext context)
+    /// <returns>How many commands were inserted.</returns>
+    private static int GrowItemBox(StretchedItemBox laidOut, float borderBoxHeight, float measuredHeight, DisplayList displayList, LayoutContext context)
     {
         var element = laidOut.Node.Ref;
         var borderBox = laidOut.BorderBox with { Height = borderBoxHeight };
@@ -3143,7 +3144,7 @@ public sealed partial class HtmlRenderer
 
         if (s_layoutCapture.Value is not { } capture)
         {
-            return;
+            return decorations.Commands.Count;
         }
 
         if (capture.TryGet(element, out var metrics))
@@ -3186,6 +3187,8 @@ public sealed partial class HtmlRenderer
                 }
             }
         }
+
+        return decorations.Commands.Count;
     }
 
     private readonly record struct GridPlacement(int LineIndex, int Span);
@@ -3325,7 +3328,7 @@ public sealed partial class HtmlRenderer
             string.Equals(justifyContent, "space-evenly", StringComparison.OrdinalIgnoreCase);
         // percentage heights of the items refer to the container's height, if it is definite (else they are auto)
         var definiteContentHeight = ResolveAuthoredDimension(styleMap, "height", containingHeight, float.NaN, borderTop + borderBottom + paddingTop + paddingBottom);
-        var children = OrderChildrenForLayout(FlattenDisplayContents(node.Children, context), context).ToList();
+        var children = FlattenDisplayContents(node.Children, context).ToList();
         // absolutely positioned children do not take part in the flex layout
         var outOfFlowChildren = children
             .OfType<ElementRenderNode>()
@@ -3568,6 +3571,7 @@ public sealed partial class HtmlRenderer
         var childPreviousBlockMarginBottom = 0f;
         var totalLineMainSize = 0f;
         var paintOrder = new PaintOrder();
+        var negativeLayer = new NegativeLayer();
         var finalLineCrossSizes = new List<float>(lines.Count);
         var initialCrossOffset = currentCrossOffset;
         var itemsStart = displayList.Commands.Count;
@@ -3581,6 +3585,7 @@ public sealed partial class HtmlRenderer
             childPreviousBlockMarginBottom = 0f;
             totalLineMainSize = 0f;
             paintOrder = new PaintOrder();
+            negativeLayer = new NegativeLayer();
             finalLineCrossSizes = new List<float>(lines.Count);
 
             for (var lineIndex = 0; lineIndex < lines.Count; lineIndex++)
@@ -3822,6 +3827,7 @@ public sealed partial class HtmlRenderer
                                 effectiveAlignment.Equals("stretch", StringComparison.OrdinalIgnoreCase) && !hasCrossAutoMargin));
                             lineCrossSize = Math.Max(lineCrossSize, item.CrossMargins + Math.Max(item.CrossSize, measured));
                         }
+                        negativeLayer.Track(elementChild, displayList, itemRangeStart, context);
                         paintOrder.Track(elementChild, displayList, itemRangeStart, context);
 
                         if (item.HasDeferredMainSize)
@@ -3861,7 +3867,8 @@ public sealed partial class HtmlRenderer
                         var finalCrossSize = laidOut.IsStretched && lineSpace > 0f
                             ? Math.Max(0f, lineSpace - crossMargins)
                             : Math.Max(laidOut.Item.CrossSize, laidOut.Measured);
-                        GrowItemBox(laidOut.Request, Math.Max(finalCrossSize, laidOut.CrossExtras), laidOut.Measured, displayList, context);
+                        var grown = GrowItemBox(laidOut.Request, Math.Max(finalCrossSize, laidOut.CrossExtras), laidOut.Measured, displayList, context);
+                        negativeLayer.Grow(laidOut.Request.Node.Ref, displayList, laidOut.Request.InsertIndex, grown);
                     }
                 }
 
@@ -3932,6 +3939,7 @@ public sealed partial class HtmlRenderer
         }
 
         LayoutOutOfFlowChildren(contentHeight);
+        negativeLayer.Apply(displayList, itemsStart);
         paintOrder.Apply(displayList);
         // the hidden children, which the flattened ones leave out
         RecordPaintLayer(paintOrder, node.Children, displayList);
@@ -4096,6 +4104,7 @@ public sealed partial class HtmlRenderer
                     positionedContainingY: isContainingBlock ? borderBoxY + borderTop : positionedContainingY,
                     positionedContainingWidth: isContainingBlock ? paddingLeft + containingWidth + paddingRight : positionedContainingWidth,
                     positionedContainingHeight: isContainingBlock ? paddingTop + usedContentHeight + paddingBottom : positionedContainingHeight);
+                negativeLayer.Track(child, displayList, childRangeStart, context);
                 paintOrder.Track(child, displayList, childRangeStart, context);
             }
         }
@@ -4228,6 +4237,7 @@ public sealed partial class HtmlRenderer
             .ToList();
         gridItems.RemoveAll(child => child is ElementRenderNode element && outOfFlowChildren.Contains(element));
         var paintOrder = new PaintOrder();
+        var negativeLayer = new NegativeLayer();
 
         var explicitGridTemplateColumns = styleMap.GetValueOrDefault("grid-template-columns") ?? string.Empty;
         var columnLineNames = new Dictionary<string, List<int>>(StringComparer.Ordinal);
@@ -4635,6 +4645,8 @@ public sealed partial class HtmlRenderer
         var rowAlignment = ResolveGridContentAlignment(styleMap.GetValueOrDefault("align-content")?.Trim().ToLowerInvariant(), rowSizes, resolvedRowGap, containerHeight);
 
         // Pass 2: lay out every item for real, against the now-fully-resolved track sizes.
+        var itemsStart = displayList.Commands.Count;
+
         foreach (var child in gridItems)
         {
             if (child is TextRenderNode textNode)
@@ -4780,6 +4792,7 @@ public sealed partial class HtmlRenderer
                 positionedContainingHeight: itemContainingHeight,
                 mainAxisMarginsPlaced: true);
             SetUsedMargins(elementChild.Ref, usedMargins);
+            negativeLayer.Track(elementChild, displayList, itemRangeStart, context);
             paintOrder.Track(elementChild, displayList, itemRangeStart, context);
 
             EdgeSizes ResolveUsedGridMargins()
@@ -4819,6 +4832,7 @@ public sealed partial class HtmlRenderer
         }
         var borderBoxHeight = borderTop + paddingTop + resolvedGridContentHeight + paddingBottom + borderBottom;
         LayoutOutOfFlowChildren();
+        negativeLayer.Apply(displayList, itemsStart);
         paintOrder.Apply(displayList);
         // the hidden children, which the flattened ones leave out
         RecordPaintLayer(paintOrder, node.Children, displayList);
@@ -4966,6 +4980,7 @@ public sealed partial class HtmlRenderer
                     positionedContainingY: isContainingBlock ? areaTop : positionedContainingY,
                     positionedContainingWidth: isContainingBlock ? Math.Max(0f, areaRight - areaLeft) : positionedContainingWidth,
                     positionedContainingHeight: isContainingBlock ? Math.Max(0f, areaBottom - areaTop) : positionedContainingHeight);
+                negativeLayer.Track(child, displayList, childRangeStart, context);
                 paintOrder.Track(child, displayList, childRangeStart, context);
             }
         }
@@ -9618,43 +9633,143 @@ public sealed partial class HtmlRenderer
     }
 
     /// <summary>
-    /// The children in the order they are laid out: the ones painted below the in-flow content
-    /// (negative z-index) first, all others in document order. Unlike with
-    /// <see cref="OrderChildrenForPainting"/>, positioned children keep their place, which their
-    /// static position (and the position of a z-indexed in-flow box) depends on; their commands
-    /// are moved above the in-flow ones by <see cref="PaintOrder"/> once laid out.
+    /// Moves the commands of the children painted below the in-flow content (negative z-index) to
+    /// the start of their parent's content, ordered by z-index and then by document order (CSS 2.2
+    /// Appendix E), once all siblings are laid out in document order, which their positions
+    /// depend on (the z-index changes where a box paints, never where it is).
     /// </summary>
-    private static IReadOnlyList<IRenderNode> OrderChildrenForLayout(IEnumerable<IRenderNode> children, LayoutContext context)
+    private sealed class NegativeLayer
     {
-        var list = children as IReadOnlyList<IRenderNode> ?? children.ToList();
-        List<IRenderNode>? negatives = null;
+        private List<(int Z, int Order, IElement Element, RenderCommand First, int Count)>? _lowered;
 
-        foreach (var child in list)
+        public void Track(IRenderNode child, DisplayList displayList, int start, LayoutContext context)
         {
-            if (IsNegativeZIndexChild(child, context))
+            var count = displayList.Commands.Count - start;
+
+            if (count > 0 && child is ElementRenderNode element && IsNegativeZIndexChild(child, context) && !IsStickyElement(child, context))
             {
-                (negatives ??= []).Add(child);
+                var styleMap = GetOrCreateStyleMap(context, element.Ref, element.ComputedStyle);
+                (_lowered ??= []).Add((ParseZIndex(styleMap), _lowered.Count, element.Ref, displayList.Commands[start], count));
             }
         }
 
-        // most children have no negative z-index, and keep their order
-        if (negatives is null)
+        /// <summary>Takes in the decorations inserted into a tracked box grown to its line (see GrowItemBox).</summary>
+        public void Grow(IElement element, DisplayList displayList, int insertIndex, int inserted)
         {
-            return list;
-        }
-
-        var ordered = new List<IRenderNode>(list.Count);
-        ordered.AddRange(OrderChildrenForPainting(negatives, context));
-
-        foreach (var child in list)
-        {
-            if (!IsNegativeZIndexChild(child, context))
+            if (_lowered is null || inserted <= 0)
             {
-                ordered.Add(child);
+                return;
+            }
+
+            for (var index = 0; index < _lowered.Count; index++)
+            {
+                var entry = _lowered[index];
+
+                if (entry.Element == element)
+                {
+                    var first = IndexOf(displayList, entry.First, 0);
+                    _lowered[index] = entry with
+                    {
+                        First = insertIndex <= first ? displayList.Commands[insertIndex] : entry.First,
+                        Count = entry.Count + inserted,
+                    };
+                    return;
+                }
             }
         }
 
-        return ordered;
+        /// <summary>
+        /// Moves the tracked ranges to <paramref name="regionStart"/>. The ranges of
+        /// <paramref name="negativeRanges"/> from <paramref name="from"/> on (content painted below
+        /// the flow, held as indices) are kept pointing at their commands, and the moved ones are added.
+        /// </summary>
+        public void Apply(DisplayList displayList, int regionStart, List<(int StartIndex, int Count)>? negativeRanges = null, int from = 0)
+        {
+            if (_lowered is null)
+            {
+                return;
+            }
+
+            var others = new List<(RenderCommand First, int Count)>();
+
+            if (negativeRanges is not null)
+            {
+                for (var index = from; index < negativeRanges.Count; index++)
+                {
+                    var (start, count) = negativeRanges[index];
+
+                    if (count > 0 && start < displayList.Commands.Count)
+                    {
+                        others.Add((displayList.Commands[start], count));
+                    }
+                }
+
+                negativeRanges.RemoveRange(from, negativeRanges.Count - from);
+            }
+
+            var pieces = new List<(int Start, int Count, int Z, int Order)>(_lowered.Count);
+
+            foreach (var entry in _lowered)
+            {
+                var start = IndexOf(displayList, entry.First, regionStart);
+
+                if (start >= 0)
+                {
+                    pieces.Add((start, Math.Min(entry.Count, displayList.Commands.Count - start), entry.Z, entry.Order));
+                }
+            }
+
+            _lowered = null;
+            var moved = new List<(List<RenderCommand> Commands, int Z, int Order)>(pieces.Count);
+
+            // from the last, so that where the ones before start stays where it was
+            foreach (var piece in pieces.OrderByDescending(piece => piece.Start))
+            {
+                var commands = new List<RenderCommand>(piece.Count);
+
+                for (var index = 0; index < piece.Count; index++)
+                {
+                    commands.Add(displayList.Commands[piece.Start + index]);
+                }
+
+                displayList.ReplaceRange(piece.Start, piece.Count, []);
+                moved.Add((commands, piece.Z, piece.Order));
+            }
+
+            var insertAt = regionStart;
+
+            foreach (var (commands, _, _) in moved.OrderBy(piece => piece.Z).ThenBy(piece => piece.Order))
+            {
+                displayList.InsertRange(insertAt, commands);
+                negativeRanges?.Add((insertAt, commands.Count));
+                insertAt += commands.Count;
+            }
+
+            foreach (var (first, count) in others)
+            {
+                var start = IndexOf(displayList, first, regionStart);
+
+                if (start >= 0)
+                {
+                    negativeRanges!.Add((start, count));
+                }
+            }
+        }
+
+        private static int IndexOf(DisplayList displayList, RenderCommand command, int from)
+        {
+            var commands = displayList.Commands;
+
+            for (var index = from; index < commands.Count; index++)
+            {
+                if (ReferenceEquals(commands[index], command))
+                {
+                    return index;
+                }
+            }
+
+            return -1;
+        }
     }
 
     /// <summary>

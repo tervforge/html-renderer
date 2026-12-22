@@ -196,6 +196,100 @@ public sealed class ChromeParityLayoutTests
         Assert.Equal(1d, input.Top, 3);
     }
 
+    // a negative z-index changes where a box paints (below the in-flow content), never where it is
+    [Fact]
+    public async Task NegativeZIndex_InFlowBlock_KeepsItsPlaceAndPaintsBelowTheFlow()
+    {
+        var document = await ParseAsync("""
+            <html><body style="margin:0">
+              <div style="position:relative">
+                <p id="first" style="margin:0; height:20px; background:#ff0000"></p>
+                <div id="negative" style="position:relative; z-index:-1; top:-10px; height:20px; background:#0000ff"></div>
+                <p id="last" style="margin:0; height:20px; background:#00ff00"></p>
+              </div>
+            </body></html>
+            """);
+
+        Assert.Equal(0d, document.GetElementById("first")!.GetBoundingClientRect().Top, 3);
+        Assert.Equal(10d, document.GetElementById("negative")!.GetBoundingClientRect().Top, 3);
+        Assert.Equal(40d, document.GetElementById("last")!.GetBoundingClientRect().Top, 3);
+        AssertPaintedBefore(document, new RenderColor(0, 0, 255), new RenderColor(255, 0, 0), new RenderColor(0, 255, 0));
+    }
+
+    [Fact]
+    public async Task NegativeZIndex_FlexItem_KeepsItsPlaceInTheRowAndPaintsBelowItsSiblings()
+    {
+        var document = await ParseAsync("""
+            <html><body style="margin:0">
+              <div style="display:flex">
+                <div id="first" style="width:50px; height:20px; background:#ff0000"></div>
+                <div id="negative" style="width:50px; height:20px; margin-left:-10px; position:relative; z-index:-1; background:#0000ff"></div>
+                <div id="last" style="width:50px; height:20px; background:#00ff00"></div>
+              </div>
+            </body></html>
+            """);
+
+        Assert.Equal(0d, document.GetElementById("first")!.GetBoundingClientRect().Left, 3);
+        Assert.Equal(40d, document.GetElementById("negative")!.GetBoundingClientRect().Left, 3);
+        Assert.Equal(90d, document.GetElementById("last")!.GetBoundingClientRect().Left, 3);
+        AssertPaintedBefore(document, new RenderColor(0, 0, 255), new RenderColor(255, 0, 0), new RenderColor(0, 255, 0));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("z-index:-1")]
+    public async Task AbsolutelyPositionedBox_AfterInFlowContent_GetsTheSameStaticPositionWhateverItsZIndex(string style)
+    {
+        var document = await ParseAsync($"""
+            <html><body style="margin:0; font:16px/20px sans-serif">
+              <div style="position:relative; height:60px"><p style="margin:0; height:20px"></p><div id="block" style="position:absolute; {style}">block</div></div>
+              <div>text before <span id="inline" style="position:absolute; {style}">inline</span>text after</div>
+              <div><span id="reference">text before </span>text after</div>
+            </body></html>
+            """);
+
+        Assert.Equal(20d, document.GetElementById("block")!.GetBoundingClientRect().Top, 3);
+        var inline = document.GetElementById("inline")!.GetBoundingClientRect();
+        Assert.Equal(60d, inline.Top, 3);
+        Assert.Equal(document.GetElementById("reference")!.GetBoundingClientRect().Right, inline.Left, 1);
+    }
+
+    // a run of text in a grid is an anonymous item, as tall as its lines
+    [Theory]
+    [InlineData("display:grid")]
+    [InlineData("display:grid; position:absolute; top:100px")]
+    [InlineData("display:inline-grid")]
+    public async Task Grid_WithOnlyText_IsAsTallAsTheText(string style)
+    {
+        var document = await ParseAsync($"""
+            <html><body style="margin:0; font:16px/20px sans-serif">
+              <div id="grid" style="{style}">grid text</div>
+              <p id="after" style="margin:0">after</p>
+            </body></html>
+            """);
+
+        Assert.Equal(20d, document.GetElementById("grid")!.GetBoundingClientRect().Height, 3);
+
+        if (!style.Contains("absolute", StringComparison.Ordinal))
+        {
+            Assert.Equal(20d, document.GetElementById("after")!.GetBoundingClientRect().Top, 3);
+        }
+    }
+
+    private static void AssertPaintedBefore(IDocument document, params RenderColor[] colors)
+    {
+        var displayList = new HtmlRenderer().BuildDisplayList(document, new DefaultRenderDevice
+        {
+            ViewPortWidth = 400,
+            ViewPortHeight = 400,
+        });
+        var fills = displayList.Commands.OfType<FillRectCommand>().ToArray();
+        var indices = colors.Select(color => Array.FindIndex(fills, fill => fill.Color.Equals(color))).ToArray();
+
+        Assert.DoesNotContain(-1, indices);
+        Assert.All(indices.Skip(1), index => Assert.True(index > indices[0], $"fill order {string.Join(", ", indices)}"));
+    }
+
     [Theory]
     [InlineData("width:150px", 50d, 0d)]
     [InlineData("width:80px", 0d, 200d)]
