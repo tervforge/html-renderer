@@ -30,12 +30,24 @@ namespace TervForge.HtmlRenderer.CssParser.Declarations
         sealed class TransitionAggregator : IValueAggregator, IValueConverter
         {
             private static readonly IValueConverter converter = WithAny(
-                AnimatableConverter.Option(InitialValues.TransitionPropertyDecl),
+                Or(AnimatableConverter, None).Option(InitialValues.TransitionPropertyDecl),
                 TimeConverter.Option(InitialValues.TransitionDurationDecl),
                 TransitionConverter.Option(InitialValues.TransitionTimingFunctionDecl),
                 TimeConverter.Option(InitialValues.TransitionDelayDecl)).FromList();
 
-            public ICssValue Convert(StringSource source) => converter.Convert(source);
+            public ICssValue Convert(StringSource source)
+            {
+                var value = converter.Convert(source);
+
+                // `none` is a transition of its own only: not one of a list (CSS Transitions 1 §2.5)
+                if (value is CssListValue { Items.Length: > 1 } list &&
+                    list.Items.Any(item => item is CssTupleValue tuple && tuple.Items[0]?.CssText == CssKeywords.None))
+                {
+                    return null;
+                }
+
+                return value;
+            }
 
             public ICssValue Merge(ICssValue[] values)
             {

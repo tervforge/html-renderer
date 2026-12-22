@@ -352,5 +352,31 @@
             Assert.IsTrue(property.HasValue);
             Assert.AreEqual("all 1s ease, height 50ms step-start, width, cubic-bezier(0.2, 0.5, 1, 1)", property.Value);
         }
+
+        [Test]
+        public void CssTransitionNoneLegal()
+        {
+            var snippet = "transition : none";
+            var property = ParseDeclaration(snippet);
+            Assert.AreEqual("transition", property.Name);
+            Assert.IsTrue(property.HasValue);
+            Assert.AreEqual("none", property.Value);
+        }
+
+        [Test]
+        public void CssTransitionNoneSetsTheLonghands()
+        {
+            var rule = ParseStyle("a { transition: width 1s; transition: none }");
+            Assert.AreEqual("none", rule.Style.GetPropertyValue("transition-property"));
+            Assert.AreNotEqual("1s", rule.Style.GetPropertyValue("transition-duration"));
+        }
+
+        [Test]
+        public void CssTransitionNoneInAListIllegal()
+        {
+            var snippet = "transition : width 1s, none";
+            var property = ParseDeclaration(snippet);
+            Assert.IsFalse(property.HasValue);
+        }
     }
 }

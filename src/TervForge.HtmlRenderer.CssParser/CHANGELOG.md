@@ -8,6 +8,7 @@ Released on tbd.
 - Updated `big`, `small`, `sub` and `sup` to use `larger` and `smaller`
 - Fixed computing a `skewX()` or `skewY()` transform throwing a `NullReferenceException`
 - Fixed `smaller` computing to 80% instead of dividing by 1.2 (as in browsers)
+- Fixed the `transition` shorthand rejecting `none`, which left the transition of an earlier rule in place
 
 # 1.6.0
 

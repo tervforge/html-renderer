@@ -131,6 +131,20 @@ public class CssTransitionEventTests
     }
 
     [Fact]
+    public async Task InlineTransitionNone_TurnsOffTheTransitionOfTheClass()
+    {
+        var (document, harness) = await OpenAsync(Fade + """<div id="box" class="box" style="transition: none"></div>""");
+        var box = document.GetElementById("box")!;
+        var events = Listen(box);
+        harness.PrepareFrame();
+
+        box.ClassList.Add("on");
+        harness.PrepareFrame();
+
+        Assert.Empty(events);
+    }
+
+    [Fact]
     public async Task PropertyNotInterpolated_StillHasTheEvents()
     {
         var (document, harness) = await OpenAsync("""
