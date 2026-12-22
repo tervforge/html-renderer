@@ -18,11 +18,17 @@ namespace TervForge.HtmlRenderer.HtmlParser.Tests
         /// <summary>
         /// Indicates whether any network connection is available
         /// Filter connections below a specified speed, as well as virtual network cards.
-        /// Additionally writes an inconclusive message if no network is available.
+        /// Additionally writes an inconclusive message if no network is available
+        /// or if the tests that need public sites were not asked for with HTML_PARSER_NETWORK_TESTS=1.
         /// </summary>
         /// <returns>True if a network connection is available; otherwise false.</returns>
         public static Boolean IsNetworkAvailable()
         {
+            if (Environment.GetEnvironmentVariable("HTML_PARSER_NETWORK_TESTS") != "1")
+            {
+                Assert.Inconclusive("Set HTML_PARSER_NETWORK_TESTS=1 to run tests that need public sites.");
+            }
+
             if (IsNetworkAvailable(0))
             {
                 return true;

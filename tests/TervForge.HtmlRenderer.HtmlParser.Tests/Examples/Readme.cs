@@ -11,6 +11,8 @@ namespace TervForge.HtmlRenderer.HtmlParser.Tests.Examples
         [Test]
         public async Task SimpleExampleOnReadmeShouldWork()
         {
+            Helper.IsNetworkAvailable();
+
             // Setup the configuration to support document loading
             var config = Configuration.Default.WithDefaultLoader();
             // Load the names of all The Big Bang Theory episodes from Wikipedia

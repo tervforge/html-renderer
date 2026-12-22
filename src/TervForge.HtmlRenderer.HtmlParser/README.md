@@ -27,6 +27,8 @@ dotnet build src/TervForge.HtmlRenderer.HtmlParser/TervForge.HtmlRenderer.HtmlPa
 dotnet test tests/TervForge.HtmlRenderer.HtmlParser.Tests/TervForge.HtmlRenderer.HtmlParser.Tests.csproj
 ```
 
+Tests that need public sites are skipped, also in CI. Set `HTML_PARSER_NETWORK_TESTS=1` to run them.
+
 ## Upstream and license
 
 The source was imported from [tervforge/html-parser at `593f58b37`](https://github.com/tervforge/html-parser/tree/593f58b377f1e05d7f6185ec9e7f88303c585be4). See the [imported changelog](CHANGELOG.md), [contributors](CONTRIBUTORS.md), and [MIT license](LICENSE).
