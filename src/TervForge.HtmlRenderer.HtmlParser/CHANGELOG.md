@@ -7,6 +7,7 @@ Released on TBD.
 - Improved performance of matching `:nth-of-type()` and `:nth-last-of-type()`, which counted the siblings of each candidate from the start
 - Fixed a script starting once it has any parent instead of once it is in the document
 - Fixed `:scope` inside `:is()`, `:where()` and `:not()` referring to the document element instead of the query or `:has()` scope
+- Fixed moving the focus firing no `focusin` and `focusout` events
 
 # 1.11.2
 

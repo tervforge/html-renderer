@@ -198,5 +198,24 @@ namespace TervForge.HtmlRenderer.HtmlParser.Tests.Html
             Assert.IsFalse(target.IsFocused);
             Assert.AreNotSame(target, document.ActiveElement);
         }
+
+        [Test]
+        public void MovingTheFocusFiresBlurFocusOutFocusAndFocusIn()
+        {
+            var document = ("<div id=box><input id=a><input id=b></div>").ToHtmlDocument();
+            var box = document.GetElementById("box");
+            var log = new System.Collections.Generic.List<String>();
+
+            foreach (var type in new[] { "focus", "blur", "focusin", "focusout" })
+            {
+                // focusin and focusout bubble to the box, focus and blur don't
+                box.AddEventListener(type, (_, ev) => log.Add(ev.Type + ":" + ((IElement)ev.OriginalTarget).Id));
+            }
+
+            (document.GetElementById("a") as IHtmlElement).DoFocus();
+            (document.GetElementById("b") as IHtmlElement).DoFocus();
+
+            Assert.AreEqual(new[] { "focusin:a", "focusout:a", "focusin:b" }, log);
+        }
     }
 }

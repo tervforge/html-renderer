@@ -1638,8 +1638,11 @@ namespace TervForge.HtmlRenderer.HtmlParser.Dom
                 var previous = _focus;
                 _focus = element;
 
+                // blur, focusout, focus, focusin (UI Events §5.2.2), the second of each bubbling
                 previous?.Fire<FocusEvent>(m => m.Init(EventNames.Blur, false, false));
+                previous?.Fire<FocusEvent>(m => m.Init(EventNames.FocusOut, true, false));
                 element?.Fire<FocusEvent>(m => m.Init(EventNames.Focus, false, false));
+                element?.Fire<FocusEvent>(m => m.Init(EventNames.FocusIn, true, false));
             }
         }
 

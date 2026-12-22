@@ -143,6 +143,16 @@
         public static readonly String Focus = "focus";
 
         /// <summary>
+        /// The focusin event.
+        /// </summary>
+        public static readonly String FocusIn = "focusin";
+
+        /// <summary>
+        /// The focusout event.
+        /// </summary>
+        public static readonly String FocusOut = "focusout";
+
+        /// <summary>
         /// The fullscreenchange event.
         /// </summary>
         public static readonly String FullscreenChange = "fullscreenchange";
