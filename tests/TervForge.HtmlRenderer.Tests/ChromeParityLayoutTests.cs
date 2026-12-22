@@ -196,6 +196,29 @@ public sealed class ChromeParityLayoutTests
         Assert.Equal(1d, input.Top, 3);
     }
 
+    // an absolutely positioned box at its static position is offset by its margins, like one placed by offsets
+    [Theory]
+    // block-level, after a block
+    [InlineData("<div style=\"height:10px\"></div>", "", false, 15d)]
+    // inline-level, on the line after the text
+    [InlineData("text ", "", true, 5d)]
+    // block-level, below the line before it
+    [InlineData("text ", "display:block", false, 25d)]
+    public async Task AbsolutelyPositionedBox_AtItsStaticPosition_IsOffsetByItsMargins(string before, string display, bool onTheLine, double top)
+    {
+        var document = await ParseAsync($"""
+            <html><body style="margin:0; font:16px/20px sans-serif">
+              <div style="width:300px">{before}<span id="mark"></span><span id="abs" style="position:absolute; {display}; margin:5px 0 0 7px; width:20px; height:10px"></span>x</div>
+            </body></html>
+            """);
+
+        var staticLeft = onTheLine ? document.GetElementById("mark")!.GetBoundingClientRect().Left : 0d;
+        var abs = document.GetElementById("abs")!.GetBoundingClientRect();
+
+        Assert.Equal(staticLeft + 7d, abs.Left, 1);
+        Assert.Equal(top, abs.Top, 1);
+    }
+
     // a negative z-index changes where a box paints (below the in-flow content), never where it is
     [Fact]
     public async Task NegativeZIndex_InFlowBlock_KeepsItsPlaceAndPaintsBelowTheFlow()

@@ -2060,18 +2060,20 @@ public sealed partial class HtmlRenderer
         // with both offsets of an axis auto, an absolutely positioned box stays where it would be in flow
         var hasStaticX = isAbsolute && float.IsNaN(rightOffset) && float.IsNaN(ParseLength(styleMap, "left", flowContainingWidth, float.NaN, allowAuto: true));
         var hasStaticY = isAbsolute && float.IsNaN(bottomOffset) && float.IsNaN(ParseLength(styleMap, "top", flowContainingWidth, float.NaN, allowAuto: true));
-        // an offset places the margin box of an absolutely positioned box
+        // an offset places the margin box of an absolutely positioned box, and so does its static
+        // position (CSS 2.2 §10.3.7, §10.6.4)
+        // shortcut: the static position is taken from the left even in right-to-left text; mirror it if that shows
         var borderBoxX = isFixed
             ? context.Padding + leftOffset + positionedMargins.Left
             : isAbsolute
-                ? hasStaticX ? flowBorderBoxX : absoluteContainingX + leftOffset + positionedMargins.Left
+                ? hasStaticX ? flowContainingX + positionedMargins.Left : absoluteContainingX + leftOffset + positionedMargins.Left
                 : flowBorderBoxX + (isRelative ? leftOffset : 0f);
         // `position: sticky` is laid out at its natural position; its container shifts it once
         // its own box is known (see ResolveStickyBoxes).
         var borderBoxY = isFixed
             ? context.Padding + topOffset + positionedMargins.Top
             : isAbsolute
-                ? hasStaticY ? flowBorderBoxY : absoluteContainingY + topOffset + positionedMargins.Top
+                ? hasStaticY ? flowBorderBoxY + positionedMargins.Top : absoluteContainingY + topOffset + positionedMargins.Top
                 : flowBorderBoxY + (isRelative ? topOffset : 0f);
         var contentX = borderBoxX + borderLeft + paddingLeft;
         var contentY = borderBoxY + borderTop + paddingTop;
