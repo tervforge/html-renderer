@@ -51,7 +51,8 @@ namespace AngleSharp.Css.Tests.Styling
         {
             var style = ComputedStyle(html);
 
-            AssertBorder(style, "1px", "solid", "rgba(118, 118, 118, 1)");
+            // As in Chrome, which paints the thin frame of its theme over the inset border
+            AssertBorder(style, "2px", "inset", "rgba(118, 118, 118, 1)");
             AssertPadding(style, "1px", "2px");
             Assert.AreEqual("rgba(255, 255, 255, 1)", style.GetPropertyValue("background-color"));
         }
@@ -66,16 +67,16 @@ namespace AngleSharp.Css.Tests.Styling
             Assert.AreEqual("rgba(255, 255, 255, 1)", style.GetPropertyValue("background-color"));
         }
 
-        [TestCase("<input id=target>")]
-        [TestCase("<button id=target>Go</button>")]
-        [TestCase("<select id=target></select>")]
-        [TestCase("<textarea id=target></textarea>")]
-        public void ControlsDoNotInheritTheFontOfThePage(string html)
+        [TestCase("<input id=target>", "Arial")]
+        [TestCase("<button id=target>Go</button>", "Arial")]
+        [TestCase("<select id=target></select>", "Arial")]
+        [TestCase("<textarea id=target></textarea>", "monospace")]
+        public void ControlsDoNotInheritTheFontOfThePage(string html, string family)
         {
             var style = ComputedStyle(html);
 
             Assert.AreEqual("13.3333px", style.GetPropertyValue("font-size"));
-            StringAssert.StartsWith("Arial", style.GetPropertyValue("font-family"));
+            StringAssert.StartsWith(family, style.GetPropertyValue("font-family"));
         }
 
         [TestCase("<input id=target>")]
@@ -97,7 +98,7 @@ namespace AngleSharp.Css.Tests.Styling
             AssertBorder(style, "1px", "solid", "rgba(118, 118, 118, 1)");
             AssertPadding(style, "0px", "0px");
             Assert.AreEqual("border-box", style.GetPropertyValue("box-sizing"));
-            Assert.AreEqual("rgba(232, 232, 232, 1)", style.GetPropertyValue("background-color"));
+            Assert.AreEqual("rgba(255, 255, 255, 1)", style.GetPropertyValue("background-color"));
         }
 
         [TestCase("<button id=target>Go</button>")]
@@ -108,9 +109,9 @@ namespace AngleSharp.Css.Tests.Styling
         {
             var style = ComputedStyle(html);
 
-            AssertBorder(style, "1px", "solid", "rgba(118, 118, 118, 1)");
+            AssertBorder(style, "2px", "outset", "rgba(118, 118, 118, 1)");
             AssertPadding(style, "1px", "6px");
-            Assert.AreEqual("rgba(232, 232, 232, 1)", style.GetPropertyValue("background-color"));
+            Assert.AreEqual("rgba(239, 239, 239, 1)", style.GetPropertyValue("background-color"));
         }
 
         [Test]
@@ -170,7 +171,7 @@ namespace AngleSharp.Css.Tests.Styling
 
             AssertBorder(style, "1px", "solid", "rgba(118, 118, 118, 1)");
             AssertPadding(style, "1px", "2px");
-            Assert.AreEqual("rgba(232, 232, 232, 1)", style.GetPropertyValue("background-color"));
+            Assert.AreEqual("rgba(239, 239, 239, 1)", style.GetPropertyValue("background-color"));
         }
 
         [TestCase("checkbox")]

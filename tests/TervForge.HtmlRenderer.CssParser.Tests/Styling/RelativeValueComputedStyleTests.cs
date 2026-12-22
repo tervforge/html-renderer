@@ -141,5 +141,22 @@ namespace AngleSharp.Css.Tests.Styling
 
             Assert.That(computed, Does.EndWith("px"));
         }
+
+        [TestCase("skewX(10deg)", "skewX(")]
+        [TestCase("skewY(5deg) rotate(3deg)", "skewY(")]
+        [TestCase("skew(10deg, 5deg)", "skew(")]
+        public void SkewWithOneAngleComputes(string transform, string start)
+        {
+            // skewX() and skewY() keep the other angle null, which computing it did not expect
+            StringAssert.StartsWith(start, Computed($"<div id=target style=\"transform: {transform}\">x</div>", "transform"));
+        }
+
+        [TestCase("larger", "24")]
+        [TestCase("smaller", "16.666")]
+        public void RelativeFontSizeKeywordsScaleByOnePointTwo(string keyword, string expected)
+        {
+            // Browsers multiply by 1.2 for larger and divide by 1.2 for smaller
+            StringAssert.StartsWith(expected, Computed($"<div style=\"font-size: 24px\"><p style=\"font-size: 20px\"><span id=target style=\"font-size: {keyword}\">x</span></p></div>", "font-size"));
+        }
     }
 }

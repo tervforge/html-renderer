@@ -223,8 +223,8 @@ public sealed class SelectPopup
     {
         public static readonly RenderColor Transparent = new(0, 0, 0, 0);
 
-        // what the default style sheet gives a select, which isn't chosen by the author
-        private static readonly RenderColor DefaultSelectBackground = new(232, 232, 232);
+        // what the default style sheet gives a select (white, as in Chrome), which isn't chosen by the author
+        private static readonly RenderColor DefaultSelectBackground = new(255, 255, 255);
 
         public static Palette Resolve(IElement select, ICssStyleDeclaration? style, IRenderDevice device, IDocument document)
         {

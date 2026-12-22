@@ -321,7 +321,8 @@ namespace AngleSharp.Css
             { CssKeywords.XxLarge, new CssLengthValue(2.0, CssLengthValue.Unit.Em) },
             { CssKeywords.XxxLarge, new CssLengthValue(3.0, CssLengthValue.Unit.Em) },
             { CssKeywords.Larger, new CssLengthValue(120.0, CssLengthValue.Unit.Percent) },
-            { CssKeywords.Smaller, new CssLengthValue(80.0, CssLengthValue.Unit.Percent) },
+            // Browsers divide by 1.2 for smaller, as they multiply by 1.2 for larger
+            { CssKeywords.Smaller, new CssLengthValue(100.0 / 1.2, CssLengthValue.Unit.Percent) },
         };
 
         /// <summary>

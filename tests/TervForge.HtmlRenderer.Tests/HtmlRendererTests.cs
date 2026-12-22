@@ -5736,13 +5736,13 @@ public sealed class HtmlRendererTests
         // full-viewport white fill.
         var background = Assert.Single(displayList.Commands.OfType<FillRectCommand>().Where(f => f.Color.Equals(new RenderColor(255, 255, 255)) && f.Rect.Width is > 100f and < 299f));
 
-        var borderEdges = displayList.Commands.OfType<FillRectCommand>().Where(f => f.Color.Equals(new RenderColor(118, 118, 118))).ToList();
-        Assert.NotEmpty(borderEdges);
+        // The default 2px inset border is painted as the theme's thin frame, as in Chrome.
+        Assert.Contains(displayList.Commands.OfType<StrokeRoundedRectCommand>(), stroke => stroke.Color.Equals(new RenderColor(118, 118, 118)) && stroke.StrokeWidth == 1f);
 
         var valueText = Assert.Single(displayList.Commands.OfType<DrawTextCommand>().Where(t => t.Text == value));
         // Left-aligned at the content box's own left edge (border + padding in from the box), not
         // centered - matching how a browser shows typed input text.
-        Assert.Equal(background.Rect.X + 1f + 2f, valueText.X, precision: 3);
+        Assert.Equal(background.Rect.X + 2f + 2f, valueText.X, precision: 3);
     }
 
     [Fact]
@@ -5990,9 +5990,9 @@ public sealed class HtmlRendererTests
         var background = Assert.Single(displayList.Commands.OfType<FillRectCommand>().Where(f => f.Color.Equals(new RenderColor(255, 255, 255)) && f.Rect.Width is > 100f and < 299f));
         var caret = Assert.Single(displayList.Commands.OfType<FillRectCommand>().Where(f => f.Rect.Width == 1.5f));
 
-        // border-left-width 1px + default padding-left 2px, the same content-edge math the value
+        // border-left-width 2px + default padding-left 2px, the same content-edge math the value
         // text itself is positioned at (see BuildDisplayList_TextLikeInputGetsDefaultChromeAndShowsItsValue).
-        Assert.Equal(background.Rect.X + 1f + 2f, caret.Rect.X, precision: 3);
+        Assert.Equal(background.Rect.X + 2f + 2f, caret.Rect.X, precision: 3);
     }
 
     [Fact]
@@ -6318,8 +6318,8 @@ public sealed class HtmlRendererTests
             FontSize = 16f,
         });
 
-        // Button-like gray background, not the white a text-like input gets.
-        var background = Assert.Single(displayList.Commands.OfType<FillRectCommand>().Where(f => f.Color.Equals(new RenderColor(232, 232, 232)) && f.Rect.Width < 300f));
+        // White, as in Chrome, inside the select's own 1px border.
+        var background = Assert.Single(displayList.Commands.OfType<FillRectCommand>().Where(f => f.Color.Equals(new RenderColor(255, 255, 255)) && f.Rect.Width < 300f));
         var label = Assert.Single(displayList.Commands.OfType<DrawTextCommand>().Where(t => t.Text == "Second"));
         var arrow = Assert.Single(displayList.Commands.OfType<DrawTextCommand>().Where(t => t.Text == "⌄"));
 
@@ -6385,7 +6385,7 @@ public sealed class HtmlRendererTests
 
         var label = Assert.Single(displayList.Commands.OfType<DrawTextCommand>().Where(t => t.Text == expectedLabel));
 
-        var background = Assert.Single(displayList.Commands.OfType<FillRectCommand>().Where(f => f.Color.Equals(new RenderColor(232, 232, 232))));
+        var background = Assert.Single(displayList.Commands.OfType<FillRectCommand>().Where(f => f.Color.Equals(new RenderColor(239, 239, 239))));
         // Shrink-to-fit: the button's own box is sized to its measured label, not a fixed default
         // width the way a text-like input is - so it must be narrower than 150px while
         // still being wide enough to actually contain the label text just drawn.
@@ -7888,12 +7888,14 @@ public sealed class HtmlRendererTests
             FontSize = 16f,
         });
 
-        // Baseline (the identical markup without the ::before rule) paints exactly 6
-        // FillRectCommands (the input's default chrome, plus page/body backgrounds) and 1
-        // DrawTextCommand (its own "hi" value) - a pseudo-element misidentified as the same form
-        // control would duplicate that chrome and/or the value text. Only the pseudo's own "*"
-        // text should be added on top.
-        Assert.Equal(6, displayList.Commands.OfType<FillRectCommand>().Count());
+        // A pseudo-element misidentified as the same form control would duplicate the input's
+        // chrome and/or its value text, so the fills and frames must be those of the identical
+        // markup without the ::before rule, with only the pseudo's own "*" text added on top.
+        var baseline = renderer.BuildDisplayList(
+            await ParseAsync("""<html><body><input id="target" type="text" value="hi" /></body></html>"""),
+            new DefaultRenderDevice { ViewPortWidth = 300, ViewPortHeight = 200, FontSize = 16f });
+        Assert.Equal(baseline.Commands.OfType<FillRectCommand>().Count(), displayList.Commands.OfType<FillRectCommand>().Count());
+        Assert.Equal(baseline.Commands.OfType<StrokeRoundedRectCommand>().Count(), displayList.Commands.OfType<StrokeRoundedRectCommand>().Count());
         var texts = displayList.Commands.OfType<DrawTextCommand>().ToArray();
         Assert.Equal(2, texts.Length);
         Assert.Contains(texts, t => t.Text == "*");

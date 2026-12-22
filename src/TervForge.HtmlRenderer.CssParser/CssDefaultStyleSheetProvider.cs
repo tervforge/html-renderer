@@ -117,17 +117,17 @@ th              { font-weight: bold; text-align: center }
 caption         { text-align: center }
 body            { margin: 8px }
 h1              { font-size: 2em; margin: .67em 0 }
-h2              { font-size: 1.5em; margin: .75em 0 }
-h3              { font-size: 1.17em; margin: .83em 0 }
-h4              { margin: 1.12em 0 }
+h2              { font-size: 1.5em; margin: .83em 0 }
+h3              { font-size: 1.17em; margin: 1em 0 }
+h4              { margin: 1.33em 0 }
 blockquote,
 figure, listing,
 p, plaintext,
 pre, xmp,
 dir, dl, menu,
 ol, ul          { margin: 1em 0 }
-h5              { font-size: .83em; margin: 1.5em 0 }
-h6              { font-size: .75em; margin: 1.67em 0 }
+h5              { font-size: .83em; margin: 1.67em 0 }
+h6              { font-size: .67em; margin: 2.33em 0 }
 h1, h2, h3, h4,
 h5, h6          { font-weight: bold }
 b, strong       { font-weight: bolder }
@@ -145,36 +145,35 @@ progress, meter { display: inline-block; font: 13.3333px/normal Arial, sans-seri
 progress, meter { box-sizing: border-box; vertical-align: -0.2em; font: inherit }
 input, textarea,
 select, button  { border: 1px solid rgb(118, 118, 118); padding: 1px 2px; background-color: rgb(255, 255, 255); color: rgb(0, 0, 0) }
-textarea        { padding: 2px }
+textarea        { padding: 2px; font-family: monospace }
+input           { border: 2px inset rgb(118, 118, 118) }
 select          { padding: 0px; box-sizing: border-box }
-select, button,
-input[type=button],
-input[type=submit],
-input[type=reset],
-input[type=color] { background-color: rgb(232, 232, 232) }
-select[multiple],
-select[size]    { background-color: rgb(255, 255, 255) }
 button,
 input[type=button],
 input[type=submit],
-input[type=reset] { padding: 1px 6px; box-sizing: border-box }
+input[type=reset],
+input[type=color] { background-color: rgb(239, 239, 239) }
+button,
+input[type=button],
+input[type=submit],
+input[type=reset] { padding: 1px 6px; box-sizing: border-box; border: 2px outset rgb(118, 118, 118) }
 input[type=file] { border: none; padding: 0px; background-color: transparent; color: inherit }
 input[type=search] { box-sizing: border-box }
-input[type=color] { padding: 1px 2px; box-sizing: border-box }
+input[type=color] { padding: 1px 2px; box-sizing: border-box; border: 1px solid rgb(118, 118, 118) }
 input[type=date],
 input[type=time],
 input[type=datetime-local],
 input[type=month],
 input[type=week] { padding: 0px 0px 0px 1px }
 input[type=checkbox],
-input[type=radio] { padding: 0px; box-sizing: border-box; margin: 3px 3px 3px 4px }
+input[type=radio] { padding: 0px; box-sizing: border-box; margin: 3px 3px 3px 4px; border: 1px solid rgb(118, 118, 118) }
 input[type=radio] { border-radius: 50%; margin: 3px 3px 0px 5px }
 input[type=range] { border: none; padding: 0px; margin: 2px; background-color: transparent }
 input[type=hidden] { display: none }
 textarea        { white-space: pre-wrap }
 ::placeholder   { color: darkgray }
-big             { font-size: 1.17em }
-small, sub, sup { font-size: .83em }
+big             { font-size: larger }
+small, sub, sup { font-size: smaller }
 sub             { vertical-align: sub }
 sup             { vertical-align: super }
 iframe          { border: 2px inset rgb(238, 238, 238) }
@@ -183,7 +182,7 @@ thead, tbody,
 tfoot           { vertical-align: middle }
 td, th, tr      { vertical-align: inherit }
 s, strike, del  { text-decoration: line-through }
-hr              { border: 1px inset; margin: 0.5em auto }
+hr              { color: gray; border: 1px inset; margin: 0.5em auto }
 ol, ul, dir,
 menu            { padding-left: 40px; list-style-type: disc; list-style-position: outside }
 dd              { margin-left: 40px }
