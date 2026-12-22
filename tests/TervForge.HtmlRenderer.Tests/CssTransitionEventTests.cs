@@ -185,6 +185,51 @@ public class CssTransitionEventTests
         return events;
     }
 
+    [Fact]
+    public async Task StyleReadByScriptWhileTransitionsAreOff_StartsNoTransitionOnceTheyAreOnAgain()
+    {
+        // what MkDocs Material does to switch its color scheme at once: transitions off by an
+        // attribute, the scheme changed, a computed style read, and the attribute gone a frame later
+        var (document, harness) = await OpenAsync("""
+            <style>
+              code { display: block; height: 20px; background-color: rgb(255, 255, 255); transition: background-color 125ms linear }
+              [data-scheme="dark"] code { background-color: rgb(0, 0, 0) }
+              [data-switching] * { transition-duration: 0ms !important }
+            </style>
+            <header id="header">Title</header><code id="code"></code>
+            """);
+        var code = document.GetElementById("code")!;
+        harness.PrepareFrame();
+
+        document.Body!.SetAttribute("data-switching", "");
+        document.Body.SetAttribute("data-scheme", "dark");
+        _ = document.DefaultView!.GetComputedStyleOfScript(document.GetElementById("header")!).GetPropertyValue("background-color");
+        document.Body.RemoveAttribute("data-switching");
+        harness.PrepareFrame();
+
+        Assert.Null(harness.GetTransitioningValue(code, "background-color"));
+    }
+
+    [Fact]
+    public async Task ChangeMadeWhileTransitionIsOffAndLaidOut_StartsNoTransitionOnceItIsBack()
+    {
+        // the usual way to jump to a value: transition off, the change, a geometry read, and the
+        // transition back
+        var (document, harness) = await OpenAsync(Fade + """<div id="box" class="box"></div>""");
+        var box = (TervForge.HtmlRenderer.HtmlParser.Html.Dom.IHtmlElement)document.GetElementById("box")!;
+        var events = Listen(box);
+        harness.PrepareFrame();
+
+        box.SetAttribute("style", "transition-duration: 0s");
+        box.ClassList.Add("on");
+        _ = box.GetBoundingClientRect();
+        box.RemoveAttribute("style");
+        harness.PrepareFrame();
+
+        Assert.Null(harness.GetTransitioningValue(box, "opacity"));
+        Assert.Empty(events);
+    }
+
     private static async Task<(IDocument Document, IDomHarness Harness)> OpenAsync(string body)
     {
         var configuration = Configuration.Default.WithCss().WithRenderDevice(Device);

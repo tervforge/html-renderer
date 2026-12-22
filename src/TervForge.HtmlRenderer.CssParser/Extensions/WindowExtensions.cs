@@ -204,6 +204,8 @@ namespace TervForge.HtmlRenderer.HtmlParser.Dom
         [DomName("getComputedStyle")]
         public static ICssStyleDeclaration GetComputedStyleOfScript(this IWindow window, IElement element, String? pseudo = null)
         {
+            var provider = element.Owner?.Context.GetUsedValueProvider();
+            provider?.UpdateStyles(element);
             var style = window.GetComputedStyle(element, pseudo);
 
             if (style is not CssStyleDeclaration declaration)
@@ -212,8 +214,7 @@ namespace TervForge.HtmlRenderer.HtmlParser.Dom
             }
 
             //  what is known from layout is what script gets to see (CSSOM 9), which a pseudo element has none of
-            var provider = String.IsNullOrEmpty(pseudo) ? element.Owner?.Context.GetUsedValueProvider() : null;
-            return declaration.WithInitialValues(provider != null ? name => provider.GetUsedValue(element, name) : null);
+            return declaration.WithInitialValues(provider != null && String.IsNullOrEmpty(pseudo) ? name => provider.GetUsedValue(element, name) : null);
         }
 
         /// <summary>

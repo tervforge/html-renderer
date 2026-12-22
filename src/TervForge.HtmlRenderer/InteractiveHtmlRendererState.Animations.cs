@@ -12,6 +12,12 @@ internal sealed partial class InteractiveHtmlRendererState
     internal void InvalidateAnimation() => OnPaintInvalidated();
 
     /// <summary>
+    /// Gets if a change of style may start a transition, which then depends on when the style
+    /// is computed (see <see cref="UsedValueProvider.UpdateStyles"/>).
+    /// </summary>
+    internal bool FollowsTransitions => _transitionTracker.FollowsElements;
+
+    /// <summary>
     /// Follows the CSS animations of an element whose style was computed for painting, to give
     /// it the events of animations starting, repeating, ending or being cancelled.
     /// </summary>
@@ -30,10 +36,21 @@ internal sealed partial class InteractiveHtmlRendererState
     internal void ObserveTransitions(IElement element, ICssStyleDeclaration computedStyle, string? authoredTransform)
     {
         // what is not rendered has no transition, before or after (its values are forgotten)
-        if (element is not IPseudoElement && CssTransitionTracker.HasTransition(computedStyle) && !IsNotRendered(computedStyle))
+        if (element is IPseudoElement || IsNotRendered(computedStyle))
+        {
+            return;
+        }
+
+        if (CssTransitionTracker.HasTransition(computedStyle))
         {
             var previousStyle = _lastFrameLayout?.GetComputedStyle(element);
             _transitionTracker.Observe(element, computedStyle, previousStyle is not null && !IsNotRendered(previousStyle) ? previousStyle : null, authoredTransform);
+        }
+        else
+        {
+            // shortcut: a property with a duration of 0 beside others with one keeps the value it had
+            // before to start from; follow those too if a page turns off only some of them
+            _transitionTracker.ObserveWithoutTransition(element, computedStyle);
         }
 
         static bool IsNotRendered(ICssStyleDeclaration style) => style.GetPropertyValue("display") is "none";

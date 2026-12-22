@@ -17,6 +17,15 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
         /// <param name="propertyName">The name of the property, e.g. width.</param>
         /// <returns>The value, or null if the computed value is the right one.</returns>
         String? GetUsedValue(IElement element, String propertyName);
+
+        /// <summary>
+        /// Brings the styles of the document of an element up to date before script reads one,
+        /// which is when a browser computes them (and starts the transitions of what changed).
+        /// </summary>
+        /// <param name="element">The element whose style script reads.</param>
+        void UpdateStyles(IElement element)
+        {
+        }
     }
 
     /// <summary>
@@ -37,6 +46,14 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
             Providers.Remove(context);
             Providers.Add(context, provider);
         }
+
+        /// <summary>
+        /// Brings the styles of the document of an element up to date before script reads its
+        /// computed style, as a browser does then (see <see cref="ICssUsedValueProvider.UpdateStyles"/>).
+        /// </summary>
+        /// <param name="element">The element whose style script reads.</param>
+        public static void UpdateStylesForScript(this IElement element) =>
+            element.Owner?.Context.GetUsedValueProvider()?.UpdateStyles(element);
 
         internal static ICssUsedValueProvider? GetUsedValueProvider(this IBrowsingContext context) =>
             Providers.TryGetValue(context, out var provider) ? provider : null;

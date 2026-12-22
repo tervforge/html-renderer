@@ -40,6 +40,7 @@ internal sealed class CssTransitionTracker
     private readonly Dictionary<(IElement Element, string Property), CssTransitionRun> _activeRuns = [];
     private readonly Dictionary<(IElement Element, string Property), string> _lastKnownValues = [];
     private readonly HashSet<IElement> _observedElements = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<IElement> _knownElements = new(ReferenceEqualityComparer.Instance);
     private List<CssTransitionEventRecord> _pendingEvents = [];
     private double _clockMs;
 
@@ -83,6 +84,11 @@ internal sealed class CssTransitionTracker
     /// asked for again).
     /// </summary>
     internal bool HasRuns => _activeRuns.Count > 0;
+
+    /// <summary>
+    /// Gets if an element with a transition was seen, whose next change may start one.
+    /// </summary>
+    internal bool FollowsElements => _knownElements.Count > 0 || _activeRuns.Count > 0;
 
     /// <summary>
     /// Adds the elements with a transition that was running when it was last asked for (it may
@@ -187,6 +193,7 @@ internal sealed class CssTransitionTracker
                 if (naturalValue is not null)
                 {
                     _lastKnownValues[key] = naturalValue;
+                    _knownElements.Add(element);
                 }
             }
         }
@@ -243,6 +250,7 @@ internal sealed class CssTransitionTracker
                 }
 
                 _lastKnownValues[key] = naturalValue;
+                _knownElements.Add(element);
             }
         }
     }
@@ -271,6 +279,57 @@ internal sealed class CssTransitionTracker
                 _lastKnownValues.Remove(key);
             }
         }
+
+        _knownElements.Clear();
+
+        foreach (var (element, _) in _lastKnownValues.Keys)
+        {
+            _knownElements.Add(element);
+        }
+    }
+
+    /// <summary>
+    /// Follows an element seen with no transition (e.g. a page turned them off for a moment,
+    /// with transition: none or a duration of 0): what its properties have now is what a later
+    /// transition starts from, and what was running is cancelled.
+    /// </summary>
+    public void ObserveWithoutTransition(IElement element, ICssStyleDeclaration style)
+    {
+        if (!_knownElements.Contains(element))
+        {
+            return;
+        }
+
+        _observedElements.Add(element);
+
+        foreach (var (property, kind) in CssValueInterpolation.InterpolatableProperties)
+        {
+            Settle((element, property), true, kind);
+        }
+
+        foreach (var property in EventOnlyProperties)
+        {
+            Settle((element, property), false, default);
+        }
+
+        void Settle((IElement Element, string Property) key, bool isInterpolated, CssInterpolationValueKind kind)
+        {
+            if (!_lastKnownValues.ContainsKey(key))
+            {
+                return;
+            }
+
+            CancelRun(key);
+
+            if (ReadValue(style, key.Property, isInterpolated, kind, element) is { } value)
+            {
+                _lastKnownValues[key] = value;
+            }
+            else
+            {
+                _lastKnownValues.Remove(key);
+            }
+        }
     }
 
     /// <summary>
@@ -283,6 +342,7 @@ internal sealed class CssTransitionTracker
     public void Observe(IElement element, ICssStyleDeclaration style, ICssStyleDeclaration? previousStyle, string? authoredTransform)
     {
         _observedElements.Add(element);
+        _knownElements.Add(element);
 
         foreach (var (property, spec) in ParseTransitionSpecs(style, withEventOnlyProperties: true))
         {

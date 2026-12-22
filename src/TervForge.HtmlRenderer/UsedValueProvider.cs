@@ -13,6 +13,16 @@ internal sealed class UsedValueProvider : ICssUsedValueProvider
 {
     public static readonly UsedValueProvider Instance = new();
 
+    // like geometry, a style read by script follows the changes made before it (e.g. a scheme
+    // switched while transitions are off, which then starts no transition)
+    public void UpdateStyles(IElement element)
+    {
+        if (element.Owner is { } owner && owner.Context.GetDomHarness() is InteractiveHtmlRendererState { FollowsTransitions: true } state)
+        {
+            state.GetLayoutSnapshot(owner);
+        }
+    }
+
     public string? GetUsedValue(IElement element, string propertyName)
     {
         switch (propertyName)
