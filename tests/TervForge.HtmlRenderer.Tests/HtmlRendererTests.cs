@@ -4019,6 +4019,40 @@ public sealed class HtmlRendererTests
         Assert.True(redIndex > greenIndex);
     }
 
+    [Theory]
+    // an item with a negative z-index under a flex or grid container that is no stacking context
+    [InlineData("display:flex", "position:relative; width:30px; height:10px")]
+    [InlineData("display:grid", "position:relative; width:30px; height:10px")]
+    // an absolutely positioned box held back until the height of its container is known
+    [InlineData("position:relative", "position:absolute; inset:0")]
+    [InlineData("position:relative; display:flex", "position:absolute; inset:0")]
+    [InlineData("position:relative; display:grid", "position:absolute; inset:0")]
+    public async Task BuildDisplayList_PaintsNegativeZIndexBehindTheBackgroundAndTextOfAContainerThatIsNotAStackingContext(string container, string child)
+    {
+        var document = await ParseAsync($"""
+            <html><body>
+                <div style="{container}; width:120px; background-color:#00ff00;">text<span style="{child}; background-color:#ff0000; z-index:-1;"></span></div>
+            </body></html>
+            """);
+
+        var displayList = new HtmlRenderer().BuildDisplayList(document, new DefaultRenderDevice
+        {
+            ViewPortWidth = 220,
+            ViewPortHeight = 120,
+        });
+
+        var commands = displayList.Commands.ToList();
+        var redIndex = commands.FindIndex(c => c is FillRectCommand f && f.Color.Equals(new RenderColor(255, 0, 0)));
+        var greenIndex = commands.FindIndex(c => c is FillRectCommand f && f.Color.Equals(new RenderColor(0, 255, 0)));
+        var textIndex = commands.FindIndex(c => c is DrawTextCommand);
+
+        Assert.True(redIndex >= 0);
+        Assert.True(greenIndex >= 0);
+        Assert.True(textIndex >= 0);
+        Assert.True(redIndex < greenIndex);
+        Assert.True(redIndex < textIndex);
+    }
+
     [Fact]
     public async Task BuildDisplayList_UsesZIndexOverSourceOrderForPositionedSiblings()
     {

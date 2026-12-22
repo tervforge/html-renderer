@@ -838,6 +838,61 @@ public sealed partial class HtmlRenderer
         LayoutHeldBackBoxes(scope.Boxes, scope.PaddingBoxY, paddingBoxHeight, context, displayList);
     }
 
+    /// <summary>
+    /// Lays out the held back boxes with a negative z-index before the box paints itself, and
+    /// moves them to <paramref name="regionStart"/> with its other content painted below the flow
+    /// (see <see cref="NegativeLayer"/>), as they paint under its in-flow content. The rest stay held back.
+    /// </summary>
+    private static void LayoutNegativeHeldBackBoxes(
+        List<DeferredPositionedBox> boxes,
+        float paddingBoxY,
+        float paddingBoxHeight,
+        LayoutContext context,
+        DisplayList displayList,
+        int regionStart,
+        List<(int StartIndex, int Count)> negativeZIndexRanges)
+    {
+        var negative = boxes.Where(box => IsNegativeZIndexChild(box.Node, context)).ToList();
+
+        if (negative.Count == 0)
+        {
+            return;
+        }
+
+        boxes.RemoveAll(negative.Contains);
+        var negativeLayer = new NegativeLayer();
+
+        foreach (var deferred in negative)
+        {
+            var start = displayList.Commands.Count;
+            LayoutHeldBackBoxes([deferred], paddingBoxY, paddingBoxHeight, context, displayList);
+            negativeLayer.Track(deferred.Node, displayList, start, context);
+        }
+
+        // shortcut: they go before the other negative content whatever their z-index; merge by z-index if that shows
+        negativeLayer.Apply(displayList, regionStart, negativeZIndexRanges);
+    }
+
+    /// <summary>The same for a flex or grid container, whose held back boxes are in its scope on top of the stack (see <see cref="PushContainingBlockScope"/>).</summary>
+    private static void LayoutNegativeHeldBackBoxes(
+        ElementRenderNode container,
+        float paddingBoxHeight,
+        LayoutContext context,
+        DisplayList displayList,
+        int regionStart,
+        List<(int StartIndex, int Count)> negativeZIndexRanges)
+    {
+        if (!context.PositionedScopes.TryPeek(out var scope) || !ReferenceEquals(scope.Container, container) || float.IsNaN(scope.PaddingBoxY) || scope.Boxes.Count == 0)
+        {
+            return;
+        }
+
+        // laid out outside their scope, which would hold them back again
+        context.PositionedScopes.Pop();
+        LayoutNegativeHeldBackBoxes(scope.Boxes, scope.PaddingBoxY, paddingBoxHeight, context, displayList, regionStart, negativeZIndexRanges);
+        context.PositionedScopes.Push(scope);
+    }
+
     private static void LayoutHeldBackBoxes(List<DeferredPositionedBox> boxes, float paddingBoxY, float paddingBoxHeight, LayoutContext context, DisplayList displayList)
     {
         foreach (var deferred in boxes)
@@ -2169,6 +2224,7 @@ public sealed partial class HtmlRenderer
         var scrolledCapture = s_layoutCapture.Value;
         var scrolledRecordStart = scrolledCapture?.RecordOrder.Count ?? 0;
         List<DeferredPositionedBox>? deferredPositionedBoxes = null;
+        var deferredRegionStart = 0;
 
         if (string.Equals(display, "list-item", StringComparison.OrdinalIgnoreCase))
         {
@@ -2480,6 +2536,7 @@ public sealed partial class HtmlRenderer
                 childPositionedContainingHeight,
                 negativeZIndexRanges);
             deferredPositionedBoxes = context.PositionedScopes.Pop().Boxes;
+            deferredRegionStart = flowStart;
 
             // A button centers its content vertically in a box taller than the content (e.g. an
             // icon button stretched by `inset`), as browsers lay out a button's contents in an
@@ -2684,29 +2741,17 @@ public sealed partial class HtmlRenderer
             boxPaintBuffer.PushTransform(RenderTransform2D.Translate(-contentScroll.X, -contentScroll.Y));
         }
 
-        var paintInsertionIndex = boxPaintInsertIndex;
-
-        if (!createsStackingContext && negativeZIndexRanges.Count > 0)
+        if (deferredPositionedBoxes is { Count: > 0 })
         {
-            paintInsertionIndex = negativeZIndexRanges.Max(range => range.StartIndex + range.Count);
+            LayoutNegativeHeldBackBoxes(deferredPositionedBoxes, childPositionedContainingY, borderBoxHeight - borderTop - borderBottom, context, displayList, deferredRegionStart, negativeZIndexRanges);
         }
 
-        displayList.InsertRange(paintInsertionIndex, boxPaintBuffer.Commands);
+        var paintInsertionIndex = InsertBoxPaint(displayList, boxPaintBuffer, boxPaintInsertIndex, createsStackingContext, negativeZIndexRanges,
+            clipsOverflow ? new PushClipCommand(overflowClip, box.BorderRadius.ClampToBox(borderBoxWidth, borderBoxHeight)) : null, contentScroll);
 
         if (stretchedBox is not null)
         {
             stretchedBox.InsertIndex = paintInsertionIndex;
-        }
-
-        // the content painted below the box (negative z-index) is still clipped and scrolled by it
-        if (clipsOverflow && paintInsertionIndex != boxPaintInsertIndex)
-        {
-            foreach (var (start, count) in negativeZIndexRanges.OrderByDescending(range => range.StartIndex))
-            {
-                var clip = new PushClipCommand(overflowClip, box.BorderRadius.ClampToBox(borderBoxWidth, borderBoxHeight));
-                displayList.InsertRange(start + count, contentScroll != default ? [new PopTransformCommand(), new PopClipCommand()] : [new PopClipCommand()]);
-                displayList.InsertRange(start, contentScroll != default ? [clip, new PushTransformCommand(RenderTransform2D.Translate(-contentScroll.X, -contentScroll.Y))] : [clip]);
-            }
         }
 
         ResolveStickyBoxes(displayList, context.StickyScopes.Peek(), new RenderRect(contentX, contentY, contentWidth, contentHeight), context);
@@ -3939,7 +3984,9 @@ public sealed partial class HtmlRenderer
         }
 
         LayoutOutOfFlowChildren(contentHeight);
-        negativeLayer.Apply(displayList, itemsStart);
+        var negativeZIndexRanges = new List<(int StartIndex, int Count)>();
+        negativeLayer.Apply(displayList, itemsStart, negativeZIndexRanges);
+        LayoutNegativeHeldBackBoxes(node, paddingTop + contentHeight + paddingBottom, context, displayList, itemsStart, negativeZIndexRanges);
         paintOrder.Apply(displayList);
         // the hidden children, which the flattened ones leave out
         RecordPaintLayer(paintOrder, node.Children, displayList);
@@ -3991,6 +4038,8 @@ public sealed partial class HtmlRenderer
 
         var clipsOverflow = ShouldClipOverflow(styleMap);
 
+        PushClipCommand? overflowClip = null;
+
         if (clipsOverflow)
         {
             var clipRect = ResolveOverflowClip(
@@ -4000,7 +4049,8 @@ public sealed partial class HtmlRenderer
                     borderBoxY + borderTop,
                     Math.Max(0f, borderBoxWidth - borderLeft - borderRight),
                     Math.Max(0f, borderBoxHeight - borderTop - borderBottom)));
-            boxPaintBuffer.PushClip(clipRect, box.BorderRadius.ClampToBox(borderBoxWidth, borderBoxHeight));
+            overflowClip = new PushClipCommand(clipRect, box.BorderRadius.ClampToBox(borderBoxWidth, borderBoxHeight));
+            boxPaintBuffer.PushClip(overflowClip.Rect, overflowClip.Radii);
         }
 
         var contentScroll = clipsOverflow ? GetContentScrollOffset(node.Ref) : default;
@@ -4010,7 +4060,7 @@ public sealed partial class HtmlRenderer
             boxPaintBuffer.PushTransform(RenderTransform2D.Translate(-contentScroll.X, -contentScroll.Y));
         }
 
-        displayList.InsertRange(boxPaintInsertIndex, boxPaintBuffer.Commands);
+        InsertBoxPaint(displayList, boxPaintBuffer, boxPaintInsertIndex, HasExplicitZIndex(styleMap) || effects.CreatesStackingContext, negativeZIndexRanges, overflowClip, contentScroll);
         ResolveStickyBoxes(
             displayList,
             context.StickyScopes.Peek(),
@@ -4832,7 +4882,9 @@ public sealed partial class HtmlRenderer
         }
         var borderBoxHeight = borderTop + paddingTop + resolvedGridContentHeight + paddingBottom + borderBottom;
         LayoutOutOfFlowChildren();
-        negativeLayer.Apply(displayList, itemsStart);
+        var negativeZIndexRanges = new List<(int StartIndex, int Count)>();
+        negativeLayer.Apply(displayList, itemsStart, negativeZIndexRanges);
+        LayoutNegativeHeldBackBoxes(node, paddingTop + resolvedGridContentHeight + paddingBottom, context, displayList, itemsStart, negativeZIndexRanges);
         paintOrder.Apply(displayList);
         // the hidden children, which the flattened ones leave out
         RecordPaintLayer(paintOrder, node.Children, displayList);
@@ -4877,6 +4929,8 @@ public sealed partial class HtmlRenderer
 
         var clipsOverflow = ShouldClipOverflow(styleMap);
 
+        PushClipCommand? overflowClip = null;
+
         if (clipsOverflow)
         {
             var clipRect = ResolveOverflowClip(
@@ -4886,7 +4940,8 @@ public sealed partial class HtmlRenderer
                     borderBoxY + borderTop,
                     Math.Max(0f, borderBoxWidth - borderLeft - borderRight),
                     Math.Max(0f, borderBoxHeight - borderTop - borderBottom)));
-            boxPaintBuffer.PushClip(clipRect, box.BorderRadius.ClampToBox(borderBoxWidth, borderBoxHeight));
+            overflowClip = new PushClipCommand(clipRect, box.BorderRadius.ClampToBox(borderBoxWidth, borderBoxHeight));
+            boxPaintBuffer.PushClip(overflowClip.Rect, overflowClip.Radii);
         }
 
         var contentScroll = clipsOverflow ? GetContentScrollOffset(node.Ref) : default;
@@ -4896,7 +4951,7 @@ public sealed partial class HtmlRenderer
             boxPaintBuffer.PushTransform(RenderTransform2D.Translate(-contentScroll.X, -contentScroll.Y));
         }
 
-        displayList.InsertRange(boxPaintInsertIndex, boxPaintBuffer.Commands);
+        InsertBoxPaint(displayList, boxPaintBuffer, boxPaintInsertIndex, HasExplicitZIndex(styleMap) || effects.CreatesStackingContext, negativeZIndexRanges, overflowClip, contentScroll);
         ResolveStickyBoxes(
             displayList,
             context.StickyScopes.Peek(),
@@ -9630,6 +9685,43 @@ public sealed partial class HtmlRenderer
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Inserts a box's own painting (decorations, then its clip and scroll) at
+    /// <paramref name="boxPaintInsertIndex"/>, or above its children painted below the flow
+    /// (negative z-index) when the box is no stacking context: those belong to an outer stacking
+    /// context, which paints them under the box's background (CSS 2.2 Appendix E), though the box
+    /// still clips and scrolls them. Returns where the box's painting went.
+    /// </summary>
+    private static int InsertBoxPaint(
+        DisplayList displayList,
+        DisplayList boxPaintBuffer,
+        int boxPaintInsertIndex,
+        bool createsStackingContext,
+        List<(int StartIndex, int Count)> negativeZIndexRanges,
+        PushClipCommand? clip,
+        (float X, float Y) contentScroll)
+    {
+        var paintInsertionIndex = boxPaintInsertIndex;
+
+        if (!createsStackingContext && negativeZIndexRanges.Count > 0)
+        {
+            paintInsertionIndex = Math.Max(boxPaintInsertIndex, negativeZIndexRanges.Max(range => range.StartIndex + range.Count));
+        }
+
+        displayList.InsertRange(paintInsertionIndex, boxPaintBuffer.Commands);
+
+        if (clip is not null && paintInsertionIndex != boxPaintInsertIndex)
+        {
+            foreach (var (start, count) in negativeZIndexRanges.OrderByDescending(range => range.StartIndex))
+            {
+                displayList.InsertRange(start + count, contentScroll != default ? [new PopTransformCommand(), new PopClipCommand()] : [new PopClipCommand()]);
+                displayList.InsertRange(start, contentScroll != default ? [clip with { }, new PushTransformCommand(RenderTransform2D.Translate(-contentScroll.X, -contentScroll.Y))] : [clip with { }]);
+            }
+        }
+
+        return paintInsertionIndex;
     }
 
     /// <summary>
