@@ -2238,9 +2238,20 @@ public sealed partial class HtmlRenderer
         // a control painting its own label (or selected option) has no children to lay out as items
         var layoutsItems = !PaintsOwnContent(formControlKind);
 
-        // what is floated takes no room in the flow, whatever it lays out inside
+        // what is floated or positioned takes no room in the flow, whatever it lays out inside
         var cursorBeforeFloat = cursorY;
         var marginBeforeFloat = previousBlockMarginBottom;
+        var suppressBeforeOutOfFlow = suppressNextBlockTopMargin;
+
+        void KeepFlowOfPositionedContainer(ref float cursor, ref float previousMargin, ref bool suppressTopMargin)
+        {
+            if (isAbsolute || isFixed)
+            {
+                cursor = cursorBeforeFloat;
+                previousMargin = marginBeforeFloat;
+                suppressTopMargin = suppressBeforeOutOfFlow;
+            }
+        }
 
         void PlaceFloatedContainer(ref float cursor, ref float previousMargin)
         {
@@ -2294,6 +2305,7 @@ public sealed partial class HtmlRenderer
                 float.IsNaN(resolvedContentHeight) ? null : resolvedContentHeight,
                 containingHeight);
             LayoutHeldBackBoxes(itemsScope, cursorY - flowBorderBoxY - borderTop - borderBottom, context, displayList);
+            KeepFlowOfPositionedContainer(ref cursorY, ref previousBlockMarginBottom, ref suppressNextBlockTopMargin);
 
             if (isFloat)
             {
@@ -2343,6 +2355,7 @@ public sealed partial class HtmlRenderer
                 // the height the box got from its own flex or grid container, or otherwise
                 float.IsNaN(resolvedContentHeight) ? null : resolvedContentHeight);
             LayoutHeldBackBoxes(itemsScope, cursorY - flowBorderBoxY - borderTop - borderBottom, context, displayList);
+            KeepFlowOfPositionedContainer(ref cursorY, ref previousBlockMarginBottom, ref suppressNextBlockTopMargin);
 
             if (isFloat)
             {
