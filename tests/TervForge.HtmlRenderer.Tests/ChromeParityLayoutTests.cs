@@ -161,6 +161,41 @@ public sealed class ChromeParityLayoutTests
         Assert.Equal(50d, document.GetElementById("b")!.GetBoundingClientRect().Top, 3);
     }
 
+    // MkDocs Material's header title: the page title under the site name, both at their static position
+    [Theory]
+    [InlineData("display:flex")]
+    [InlineData("display:flex; z-index:-1")]
+    [InlineData("display:flex; opacity:0")]
+    public async Task AbsolutelyPositionedFlexContainer_LeavesTheStaticPositionOfItsSiblings(string style)
+    {
+        var document = await ParseAsync($"""
+            <html><body style="margin:0">
+              <div style="position:relative; height:48px; line-height:48px"><div id="first" style="position:absolute; left:100px; {style}">Tour</div><div id="second" style="position:absolute">Invoklet</div></div>
+              <p id="after" style="margin:0; height:10px"></p>
+            </body></html>
+            """);
+
+        Assert.Equal(0d, document.GetElementById("first")!.GetBoundingClientRect().Top, 3);
+        Assert.Equal(0d, document.GetElementById("second")!.GetBoundingClientRect().Top, 3);
+        Assert.Equal(48d, document.GetElementById("after")!.GetBoundingClientRect().Top, 3);
+    }
+
+    // MkDocs Material's search field: an input of `height: 100%` in a form of a fixed height
+    [Fact]
+    public async Task InlineBlock_WithPercentageHeight_SitsOnItsLineAtItsUsedHeight()
+    {
+        var document = await ParseAsync("""
+            <!doctype html><html><body style="margin:0; font:10px sans-serif">
+              <form id="form" style="height:36px; border:1px solid; box-sizing:border-box"><input id="input" style="height:100%; font-size:16px; border:0; padding:0 10px; box-sizing:border-box" placeholder="Search"></form>
+            </body></html>
+            """);
+
+        var input = document.GetElementById("input")!.GetBoundingClientRect();
+
+        Assert.Equal(34d, input.Height, 3);
+        Assert.Equal(1d, input.Top, 3);
+    }
+
     [Theory]
     [InlineData("width:150px", 50d, 0d)]
     [InlineData("width:80px", 0d, 200d)]

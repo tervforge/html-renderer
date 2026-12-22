@@ -549,14 +549,16 @@ public sealed partial class HtmlRenderer
     {
         private readonly LayoutContext _context;
         private readonly float _containingWidth;
+        private readonly float _containingHeight;
         private readonly Dictionary<object, int> _styleIds = new(ReferenceEqualityComparer.Instance);
         private bool _previousWasCollapsibleSpace = true;
         private bool _previousEndsWord;
 
-        public InlineContentCollector(LayoutContext context, float containingWidth)
+        public InlineContentCollector(LayoutContext context, float containingWidth, float containingHeight = float.NaN)
         {
             _context = context;
             _containingWidth = containingWidth;
+            _containingHeight = containingHeight;
         }
 
         public List<InlinePiece> Pieces { get; } = [];
@@ -642,7 +644,7 @@ public sealed partial class HtmlRenderer
 
             if (IsAtomicInlineElement(element, styleMap))
             {
-                var measurement = MeasureAtomicInline(element, _containingWidth, parentStyle, _context);
+                var measurement = MeasureAtomicInline(element, _containingWidth, _containingHeight, parentStyle, _context);
                 var canWrap = !IsNoWrapWhiteSpace(parentStyle.WhiteSpace);
 
                 // Atomic inlines are break opportunities on both sides.
@@ -936,7 +938,7 @@ public sealed partial class HtmlRenderer
         List<(int StartIndex, int Count)> negativeZIndexRanges,
         PaintOrder? sharedPaintOrder = null)
     {
-        var collector = new InlineContentCollector(context, contentWidth);
+        var collector = new InlineContentCollector(context, contentWidth, containingHeight);
         var rootStyleId = collector.GetStyleId(nodes);
         var paintOrder = sharedPaintOrder ?? new PaintOrder();
 
@@ -2573,7 +2575,7 @@ public sealed partial class HtmlRenderer
     /// Measures an atomic inline by laying it out once into a scratch display list: its width is
     /// the authored one or, when <c>width</c> is auto, its shrink-to-fit width.
     /// </summary>
-    private static AtomicInlineMeasurement MeasureAtomicInline(ElementRenderNode element, float containingWidth, RenderTextStyle inheritedStyle, LayoutContext context)
+    private static AtomicInlineMeasurement MeasureAtomicInline(ElementRenderNode element, float containingWidth, float containingHeight, RenderTextStyle inheritedStyle, LayoutContext context)
     {
         var styleMap = GetOrCreateStyleMap(context, element.Ref, element.ComputedStyle);
         var borderBoxWidth = ResolveShrinkToFitBorderBoxWidth(element, containingWidth, inheritedStyle, context, out var marginLeft, out var marginRight);
@@ -2581,7 +2583,8 @@ public sealed partial class HtmlRenderer
             ? verticalAlignValue.Trim().ToLowerInvariant()
             : "baseline";
 
-        var trial = TrialLayout(element, containingWidth, inheritedStyle, context, borderBoxWidth, isAtomicInline: true);
+        // measured at the height it is laid out at: a percentage height takes its block's height
+        var trial = TrialLayout(element, containingWidth, inheritedStyle, context, borderBoxWidth, isAtomicInline: true, containingHeight: containingHeight);
 
         if (trial.Metrics is not { } metrics)
         {
@@ -2713,7 +2716,8 @@ public sealed partial class HtmlRenderer
         bool isAtomicInline,
         bool isFlexOrGridItem = false,
         float maxY = float.MaxValue,
-        bool isHeightOnly = false)
+        bool isHeightOnly = false,
+        float containingHeight = float.NaN)
     {
         var pass = s_layoutPass.Value;
         // a trial asking for more (e.g., the baseline of an inline-block) needs all of its boxes
@@ -2772,7 +2776,8 @@ public sealed partial class HtmlRenderer
                 maxY: maxY,
                 forcedBorderBoxWidth: forcedBorderBoxWidth,
                 isAtomicInline: isAtomicInline,
-                isFlexItem: isFlexOrGridItem);
+                isFlexItem: isFlexOrGridItem,
+                containingHeight: containingHeight);
 
             var snapshot = capture.Snapshot();
             return (
