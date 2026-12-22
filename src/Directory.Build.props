@@ -8,6 +8,7 @@
     <RepositoryType>git</RepositoryType>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <PackageReleaseNotes>$(PackageProjectUrl)/blob/main/docs/CHANGELOG.md</PackageReleaseNotes>
+    <RendererLicensePath>$(MSBuildThisFileDirectory)..\LICENSE</RendererLicensePath>
     <PackageLicenseFile>LICENSE</PackageLicenseFile>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <IncludeSymbols>true</IncludeSymbols>
@@ -15,6 +16,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <None Include="$(MSBuildThisFileDirectory)..\LICENSE" Pack="true" PackagePath="\" />
+    <None Include="$(RendererLicensePath)" Pack="true" PackagePath="\" />
   </ItemGroup>
 </Project>

@@ -20,11 +20,11 @@ Console.WriteLine(rule.Style.GetPropertyValue("display"));
 
 ## Build and test
 
-Run from the `src/parsers/css` directory.
+Run from the repository root.
 
 ```sh
-dotnet build src/AngleSharp.Css/AngleSharp.Css.csproj
-dotnet test src/AngleSharp.Css.Tests/AngleSharp.Css.Tests.csproj
+dotnet build src/TervForge.HtmlRenderer.CssParser/TervForge.HtmlRenderer.CssParser.csproj
+dotnet test tests/TervForge.HtmlRenderer.CssParser.Tests/TervForge.HtmlRenderer.CssParser.Tests.csproj
 ```
 
 ## Upstream and license

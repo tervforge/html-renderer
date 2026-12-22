@@ -20,11 +20,11 @@ Console.WriteLine(document.QuerySelector("main > h1")?.TextContent);
 
 ## Build and test
 
-Run from the `src/parsers/html` directory.
+Run from the repository root.
 
 ```sh
-dotnet build src/AngleSharp/AngleSharp.Core.csproj
-dotnet test src/AngleSharp.Core.Tests/AngleSharp.Core.Tests.csproj
+dotnet build src/TervForge.HtmlRenderer.HtmlParser/TervForge.HtmlRenderer.HtmlParser.csproj
+dotnet test tests/TervForge.HtmlRenderer.HtmlParser.Tests/TervForge.HtmlRenderer.HtmlParser.Tests.csproj
 ```
 
 ## Upstream and license

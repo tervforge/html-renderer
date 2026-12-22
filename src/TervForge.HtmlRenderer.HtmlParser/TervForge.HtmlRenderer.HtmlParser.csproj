@@ -5,6 +5,10 @@
     <FileVersion>1.11.3.0</FileVersion>
     <RootNamespace>AngleSharp</RootNamespace>
     <TargetFramework>net10.0</TargetFramework>
+    <Copyright>Copyright 2013-2026, AngleSharp.</Copyright>
+    <Product>AngleSharp</Product>
+    <Description>HTML parsing, DOM and CSS selectors for TervForge HTML Renderer.</Description>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <Nullable>enable</Nullable>
     <NoWarn>$(NoWarn);SYSLIB0014</NoWarn>
@@ -22,17 +26,18 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="ConfigureAwaitChecker.Analyzer" PrivateAssets="all" />
-    <PackageReference Include="Nullable" PrivateAssets="all" />
+    <PackageReference Include="ConfigureAwaitChecker.Analyzer" Version="5.0.0.1" PrivateAssets="all" />
+    <PackageReference Include="Nullable" Version="1.3.1" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="../../LICENSE" Pack="true" PackagePath="\" />
-    <None Include="../../README.md" Pack="true" PackagePath="README.md" />
+    <None Remove="$(RendererLicensePath)" />
+    <None Update="LICENSE" Pack="true" PackagePath="\" />
+    <None Update="README.md" Pack="true" PackagePath="README.md" />
   </ItemGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="AngleSharp.Core.Tests, PublicKey=002400000480000094000000060200000024000052534131000400000100010001adf274fa2b375134e8e4558d606f1a0f96f5cd0c6b99970f7cce9887477209d7c29f814e2508d8bd2526e99e8cd273bd1158a3984f1ea74830ec5329a77c6ff201a15edeb8b36ab046abd1bce211fe8dbb076d7d806f46b15bfda44def04ead0669971e96c5f666c9eda677f28824fff7aa90d32929ed91d529a7a41699893" />
+    <InternalsVisibleTo Include="AngleSharp.Core.Tests" />
     <AssemblyAttribute Include="System.Runtime.InteropServices.ComVisibleAttribute">
       <_Parameter1>false</_Parameter1>
     </AssemblyAttribute>

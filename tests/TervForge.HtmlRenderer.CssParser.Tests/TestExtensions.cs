@@ -9,7 +9,6 @@ namespace AngleSharp.Css.Tests
     using NUnit.Framework;
     using System;
     using System.IO;
-    using System.Reflection;
 
     static class TestExtensions
     {
@@ -48,23 +47,11 @@ namespace AngleSharp.Css.Tests
             return htmlParser.ParseDocument(sourceCode);
         }
 
-        private static String GetResourceDirectory()
-        {
-            var baseDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
-            var path = new DirectoryInfo(baseDir);
-
-            while (!path.Name.Is("AngleSharp.Css.Tests"))
-            {
-                path = path.Parent;
-            }
-
-            return Path.Combine(path.FullName, "Resources");
-        }
+        internal static String ResourceDirectory => Path.Combine(AppContext.BaseDirectory, "Resources");
 
         public static String LoadFromResources(this String fileName)
         {
-            var directory = GetResourceDirectory();
-            var path = Path.Combine(directory, fileName);
+            var path = Path.Combine(ResourceDirectory, fileName);
             return File.ReadAllText(path);
         }
     }

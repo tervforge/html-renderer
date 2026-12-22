@@ -1,6 +1,0 @@
-<Project>
-  <Import Project="../Directory.Build.props" />
-  <ItemGroup>
-    <None Remove="$(MSBuildThisFileDirectory)../../LICENSE" />
-  </ItemGroup>
-</Project>
