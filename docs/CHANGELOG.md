@@ -15,6 +15,7 @@
 - Tell the host where a pointer click was in the viewport (`HtmlDocumentEventArgs.ClientPoint`) and what a user's edit of a text field was (`TextInput`: its `inputType` and `data`), so that a page's scripts get them in `clientX`/`clientY` and in an `InputEvent`.
 - Bring styles up to date when script reads a computed style, and follow an element whose transitions are turned off: a change made while they are off (e.g. MkDocs Material switching its color scheme) starts no transition once they are on again. `UpdateStylesForScript` does this for hosts with their own `getComputedStyle`.
 - Name the parser assemblies `TervForge.HtmlRenderer.HtmlParser` and `TervForge.HtmlRenderer.CssParser`, so an application can also reference the upstream AngleSharp packages.
+- Remove types of the HTML parser that nothing used: `Punycode`, the `DomRegistry` API, touch, message, composition and input event classes, `IApplicationCache`, `IHtmlCommandElement`, `IScriptValueCloner` and `DomRectList`.
 
 # 0.11.7
 
