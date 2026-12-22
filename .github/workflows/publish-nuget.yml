@@ -2,6 +2,11 @@ name: Publish NuGet packages
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: Preview version to publish, for example 0.11.8-preview.2
+        required: true
+        type: string
   push:
     tags:
       - 'v*'
@@ -19,21 +24,29 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
-      - name: Check release tag
-        if: github.event_name == 'push'
-        shell: bash
+      - name: Set package version
+        env:
+          PREVIEW_VERSION: ${{ inputs.version }}
         run: |
-          version=$(dotnet msbuild src/TervForge.HtmlRenderer/TervForge.HtmlRenderer.csproj -nologo -getProperty:PackageVersion -p:Configuration=Release)
-          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match package version $version"
-            exit 1
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            version=$PREVIEW_VERSION
+            if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*$ ]]; then
+              echo "::error::Enter a preview version such as 0.11.8-preview.2. Publish other versions with a tag."
+              exit 1
+            fi
+          else
+            version=$(dotnet msbuild src/TervForge.HtmlRenderer/TervForge.HtmlRenderer.csproj -nologo -getProperty:PackageVersion -p:Configuration=Release)
+            if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match package version $version"
+              exit 1
+            fi
           fi
+          echo "PACKAGE_VERSION=$version" >> "$GITHUB_ENV"
       - name: Run tests
-        run: dotnet test TervForge.HtmlRenderer.slnx -c Release
+        run: dotnet test TervForge.HtmlRenderer.slnx -c Release -p:Version="$PACKAGE_VERSION"
       - name: Pack release
-        run: dotnet pack TervForge.HtmlRenderer.slnx -c Release --no-restore -o artifacts
+        run: dotnet pack TervForge.HtmlRenderer.slnx -c Release --no-restore -p:Version="$PACKAGE_VERSION" -o artifacts
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'push'
         with:
           name: nuget-packages
           path: |
@@ -43,7 +56,6 @@ jobs:
           if-no-files-found: error
 
   publish:
-    if: github.event_name == 'push'
     needs: pack
     runs-on: ubuntu-latest
     permissions:
