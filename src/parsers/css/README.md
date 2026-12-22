@@ -20,7 +20,7 @@ Console.WriteLine(rule.Style.GetPropertyValue("display"));
 
 ## Build and test
 
-Run from the `parsers/css` directory.
+Run from the `src/parsers/css` directory.
 
 ```sh
 dotnet build src/AngleSharp.Css/AngleSharp.Css.csproj

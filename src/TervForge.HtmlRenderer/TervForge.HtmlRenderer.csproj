@@ -24,8 +24,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../../parsers/html/src/AngleSharp/AngleSharp.Core.csproj" />
-    <ProjectReference Include="../../parsers/css/src/AngleSharp.Css/AngleSharp.Css.csproj" />
+    <ProjectReference Include="../parsers/html/src/AngleSharp/AngleSharp.Core.csproj" />
+    <ProjectReference Include="../parsers/css/src/AngleSharp.Css/AngleSharp.Css.csproj" />
   </ItemGroup>
 
   <ItemGroup>

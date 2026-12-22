@@ -20,7 +20,7 @@ Console.WriteLine(document.QuerySelector("main > h1")?.TextContent);
 
 ## Build and test
 
-Run from the `parsers/html` directory.
+Run from the `src/parsers/html` directory.
 
 ```sh
 dotnet build src/AngleSharp/AngleSharp.Core.csproj
