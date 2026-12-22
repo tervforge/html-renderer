@@ -1,4 +1,4 @@
-namespace AngleSharp.Dom
+namespace TervForge.HtmlRenderer.HtmlParser.Dom
 {
     using System;
     using System.Runtime.CompilerServices;

@@ -1,4 +1,4 @@
-namespace AngleSharp.Dom
+namespace TervForge.HtmlRenderer.HtmlParser.Dom
 {
     /// <summary>
     /// An element that fetches its resource or runs only while it is in a document (as an iframe,

@@ -1,7 +1,7 @@
-namespace AngleSharp.Core.Tests.Html
+namespace TervForge.HtmlRenderer.HtmlParser.Tests.Html
 {
-    using AngleSharp.Dom;
-    using AngleSharp.Html.Parser;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Parser;
     using NUnit.Framework;
     using System.Text;
 

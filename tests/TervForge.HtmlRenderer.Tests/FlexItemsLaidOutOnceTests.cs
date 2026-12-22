@@ -1,6 +1,6 @@
-using AngleSharp;
-using AngleSharp.Css;
-using AngleSharp.Dom;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
 using TervForge.HtmlRenderer.Rendering;
 
 namespace TervForge.HtmlRenderer.Tests;
@@ -125,7 +125,7 @@ public sealed class FlexItemsLaidOutOnceTests
     {
         // the viewport ends inside the first line, where content below it is not laid out
         var (document, _) = await ParseAsync(Page(), viewportHeight: 40);
-        var device = document.Context.GetService<AngleSharp.Css.IRenderDevice>()!;
+        var device = document.Context.GetService<TervForge.HtmlRenderer.CssParser.IRenderDevice>()!;
 
         var displayList = new HtmlRenderer().BuildDisplayList(document, device);
 

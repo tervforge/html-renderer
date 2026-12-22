@@ -1,6 +1,6 @@
-﻿namespace AngleSharp.Dom.Events
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Dom.Events
 {
-    using AngleSharp.Attributes;
+    using TervForge.HtmlRenderer.HtmlParser.Attributes;
 
     /// <summary>
     /// Represents a set of event handlers for a Window.

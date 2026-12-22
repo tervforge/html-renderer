@@ -1,6 +1,6 @@
-namespace AngleSharp.Core.Tests.Io
+namespace TervForge.HtmlRenderer.HtmlParser.Tests.Io
 {
-    using AngleSharp.Io;
+    using TervForge.HtmlRenderer.HtmlParser.Io;
     using NUnit.Framework;
 
     [TestFixture]

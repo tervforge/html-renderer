@@ -1,7 +1,7 @@
-namespace AngleSharp.Css.Parser
+namespace TervForge.HtmlRenderer.CssParser.Parser
 {
-    using AngleSharp.Css.Parser.Tokens;
-    using AngleSharp.Text;
+    using TervForge.HtmlRenderer.CssParser.Parser.Tokens;
+    using TervForge.HtmlRenderer.HtmlParser.Text;
     using System;
 
     /// <summary>

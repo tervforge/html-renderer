@@ -1,12 +1,12 @@
 namespace TervForge.HtmlRenderer.Tests;
 
-using AngleSharp;
-using AngleSharp.Browser;
-using AngleSharp.Common;
-using AngleSharp.Css;
-using AngleSharp.Dom;
-using AngleSharp.Html.Dom;
-using AngleSharp.Io;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.HtmlParser.Browser;
+using TervForge.HtmlRenderer.HtmlParser.Common;
+using TervForge.HtmlRenderer.CssParser;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Io;
 using TervForge.HtmlRenderer.Rendering;
 
 /// <summary>

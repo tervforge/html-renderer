@@ -1,10 +1,10 @@
 #nullable disable
-namespace AngleSharp.Css.Converters
+namespace TervForge.HtmlRenderer.CssParser.Converters
 {
-    using AngleSharp.Css.Dom;
-    using AngleSharp.Css.Parser;
-    using AngleSharp.Css.Values;
-    using AngleSharp.Text;
+    using TervForge.HtmlRenderer.CssParser.Dom;
+    using TervForge.HtmlRenderer.CssParser.Parser;
+    using TervForge.HtmlRenderer.CssParser.Values;
+    using TervForge.HtmlRenderer.HtmlParser.Text;
 
     sealed class StandardValueConverter : IValueConverter
     {

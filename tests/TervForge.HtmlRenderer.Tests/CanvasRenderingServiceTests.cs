@@ -1,7 +1,7 @@
 namespace TervForge.HtmlRenderer.Tests;
 
-using AngleSharp;
-using AngleSharp.Html.Dom;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
 using TervForge.HtmlRenderer.Skia;
 
 public sealed class CanvasRenderingServiceTests

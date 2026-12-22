@@ -1,6 +1,6 @@
 using System.Globalization;
-using AngleSharp.Dom;
-using AngleSharp.Html.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
@@ -153,11 +153,11 @@ public sealed partial class AvaloniaHtmlRenderer
         if (request is null || !Uri.TryCreate(request.Target.Href, UriKind.Absolute, out var address))
             return;
 
-        if (request.Method == AngleSharp.Io.HttpMethod.Get)
+        if (request.Method == TervForge.HtmlRenderer.HtmlParser.Io.HttpMethod.Get)
         {
             submitted(this, new HtmlFormSubmittedEventArgs(address));
         }
-        else if (request.Method == AngleSharp.Io.HttpMethod.Post && body is not null &&
+        else if (request.Method == TervForge.HtmlRenderer.HtmlParser.Io.HttpMethod.Post && body is not null &&
             string.Equals(request.MimeType, urlEncoded, StringComparison.OrdinalIgnoreCase))
         {
             using var buffer = new MemoryStream();

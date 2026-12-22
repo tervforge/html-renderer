@@ -1,10 +1,10 @@
 #nullable disable
-namespace AngleSharp.Css.Tests.Values
+namespace TervForge.HtmlRenderer.CssParser.Tests.Values
 {
-    using AngleSharp.Css.Converters;
-    using AngleSharp.Css.Dom;
-    using AngleSharp.Css.Values;
-    using AngleSharp.Text;
+    using TervForge.HtmlRenderer.CssParser.Converters;
+    using TervForge.HtmlRenderer.CssParser.Dom;
+    using TervForge.HtmlRenderer.CssParser.Values;
+    using TervForge.HtmlRenderer.HtmlParser.Text;
     using NUnit.Framework;
     using System;
     using static ValueConverters;

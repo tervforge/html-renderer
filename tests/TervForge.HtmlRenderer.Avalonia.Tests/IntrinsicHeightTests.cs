@@ -1,5 +1,5 @@
-using AngleSharp;
-using AngleSharp.Css;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
 using TervForge.HtmlRenderer.Skia;
 
 namespace TervForge.HtmlRenderer.Avalonia.Tests;

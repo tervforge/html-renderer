@@ -1,8 +1,8 @@
 namespace TervForge.HtmlRenderer.Tests;
 
-using AngleSharp;
-using AngleSharp.Css;
-using AngleSharp.Html.Dom;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
+using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
 using TervForge.HtmlRenderer.Skia;
 
 [Trait("Category", "Visual")]
@@ -3324,7 +3324,7 @@ public sealed class VisualConformanceTests
           maxDifferentPixels: 0);
     }
 
-    private static async Task<AngleSharp.Dom.IDocument> ParseAsync(string html, IConfiguration? configuration = null)
+    private static async Task<TervForge.HtmlRenderer.HtmlParser.Dom.IDocument> ParseAsync(string html, IConfiguration? configuration = null)
     {
         var context = BrowsingContext.New(configuration ?? Configuration.Default.WithCss());
         return await context.OpenAsync(request => request.Content(html));

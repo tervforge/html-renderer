@@ -40,9 +40,25 @@ public sealed partial class AvaloniaHeadlessRendererTests
             try
             {
                 renderer.LoadHtml(
-                    "<body style='margin:0;background:rgb(255,255,255)'><div style='position:sticky;top:0;height:40px;background:rgb(0,0,255)'></div><div style='height:2000px'></div></body>",
+                    """
+                    <body style="margin:0;background:rgb(255,255,255)">
+                      <div style="position:sticky;top:0;height:40px;background:rgb(0,0,255)">
+                        <div style="position:absolute;top:10px;left:50px;width:20px;height:20px;background:red"></div>
+                      </div>
+                      <div style="height:2000px"></div>
+                      <div style="position:absolute;top:150px;left:100px;width:20px;height:20px;background:lime"></div>
+                      <div style="position:fixed;top:45px;left:150px">
+                        <div style="position:absolute;top:5px;left:0;width:20px;height:20px;background:magenta"></div>
+                      </div>
+                    </body>
+                    """,
                     "https://example.test/");
                 await rendered.Task.WaitAsync(timeout.Token);
+                window.UpdateLayout();
+                using (var initial = window.CaptureRenderedFrame()!)
+                {
+                    Assert.Equal((255, 0, 255), PixelAt(initial, 155, 56));
+                }
 
                 viewer.Offset = new Vector(0, offset);
                 window.UpdateLayout();
@@ -55,6 +71,9 @@ public sealed partial class AvaloniaHeadlessRendererTests
                 Assert.Equal((0, 0, 255), PixelAt(frame, 10, 0));
                 Assert.Equal((0, 0, 255), PixelAt(frame, 10, 39));
                 Assert.Equal((255, 255, 255), PixelAt(frame, 10, 40));
+                Assert.Equal((255, 0, 0), PixelAt(frame, 55, 15));
+                Assert.Equal((0, 255, 0), PixelAt(frame, 105, 55));
+                Assert.Equal((255, 0, 255), PixelAt(frame, 155, 56));
             }
             finally
             {

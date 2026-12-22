@@ -1,6 +1,6 @@
-namespace AngleSharp.Io
+namespace TervForge.HtmlRenderer.HtmlParser.Io
 {
-    using AngleSharp.Attributes;
+    using TervForge.HtmlRenderer.HtmlParser.Attributes;
 
     /// <summary>
     /// The interface implemented by elements that may load resources.

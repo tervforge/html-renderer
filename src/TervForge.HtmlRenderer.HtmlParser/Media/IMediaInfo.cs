@@ -1,6 +1,6 @@
-﻿namespace AngleSharp.Media
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Media
 {
-    using AngleSharp.Media.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Media.Dom;
 
     /// <summary>
     /// Contains information about a media resource.

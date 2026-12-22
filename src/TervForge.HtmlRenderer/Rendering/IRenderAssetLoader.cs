@@ -1,6 +1,6 @@
 namespace TervForge.HtmlRenderer.Rendering;
 
-using AngleSharp.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
 
 /// <summary>Decodes raster and SVG resources for a rendering backend.</summary>
 public interface IRenderAssetLoader

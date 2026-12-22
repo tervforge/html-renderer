@@ -3,9 +3,9 @@ namespace TervForge.HtmlRenderer;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
-using AngleSharp.Css.Dom;
-using AngleSharp.Css.Parser;
-using AngleSharp.Dom;
+using TervForge.HtmlRenderer.CssParser.Dom;
+using TervForge.HtmlRenderer.CssParser.Parser;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
 
 public sealed partial class HtmlRenderer
 {

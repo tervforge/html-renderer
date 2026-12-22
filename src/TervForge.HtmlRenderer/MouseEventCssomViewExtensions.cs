@@ -1,6 +1,6 @@
-using AngleSharp.Attributes;
-using AngleSharp.Dom;
-using AngleSharp.Html.Dom.Events;
+using TervForge.HtmlRenderer.HtmlParser.Attributes;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Html.Dom.Events;
 
 namespace TervForge.HtmlRenderer;
 

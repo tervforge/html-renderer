@@ -1,7 +1,7 @@
-using AngleSharp.Dom.Events;
+using TervForge.HtmlRenderer.HtmlParser.Dom.Events;
 using System;
 
-namespace AngleSharp.Browser.Dom.Events
+namespace TervForge.HtmlRenderer.HtmlParser.Browser.Dom.Events
 {
     /// <summary>
     /// The event that is published in case of a tracking

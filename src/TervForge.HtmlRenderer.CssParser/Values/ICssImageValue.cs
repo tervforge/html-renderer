@@ -1,4 +1,4 @@
-namespace AngleSharp.Css.Values
+namespace TervForge.HtmlRenderer.CssParser.Values
 {
     /// <summary>
     /// Basic interface for all image sources

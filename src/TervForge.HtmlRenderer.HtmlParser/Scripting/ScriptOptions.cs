@@ -1,8 +1,8 @@
-namespace AngleSharp.Scripting
+namespace TervForge.HtmlRenderer.HtmlParser.Scripting
 {
-    using AngleSharp.Browser;
-    using AngleSharp.Dom;
-    using AngleSharp.Html.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Browser;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
     using System.Text;
 
     /// <summary>

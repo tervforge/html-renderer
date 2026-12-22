@@ -1,8 +1,8 @@
 #nullable disable
-namespace AngleSharp.Css.Tests.Extensions
+namespace TervForge.HtmlRenderer.CssParser.Tests.Extensions
 {
-    using AngleSharp.Css.RenderTree;
-    using AngleSharp.Dom;
+    using TervForge.HtmlRenderer.CssParser.RenderTree;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
     using NUnit.Framework;
     using System;
 

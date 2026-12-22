@@ -1,6 +1,6 @@
-namespace AngleSharp.Css.TypedOm
+namespace TervForge.HtmlRenderer.CssParser.TypedOm
 {
-    using AngleSharp.Attributes;
+    using TervForge.HtmlRenderer.HtmlParser.Attributes;
     using System;
     using System.Collections.Generic;
     using System.Text;
@@ -19,7 +19,7 @@ namespace AngleSharp.Css.TypedOm
         /// Creates a new sum of the given values.
         /// </summary>
         /// <param name="values">The values to add, at least one.</param>
-        /// <exception cref="AngleSharp.Dom.DomException">No value is given.</exception>
+        /// <exception cref="TervForge.HtmlRenderer.HtmlParser.Dom.DomException">No value is given.</exception>
         /// <exception cref="ArgumentException">The types of the values cannot be added.</exception>
         [DomConstructor]
         public CssMathSum(params CssNumericValue[] values)

@@ -1,6 +1,6 @@
-﻿namespace AngleSharp.Browser.Dom
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Browser.Dom
 {
-    using AngleSharp.Attributes;
+    using TervForge.HtmlRenderer.HtmlParser.Attributes;
 
     /// <summary>
     /// An enumeration over all possible cache states.

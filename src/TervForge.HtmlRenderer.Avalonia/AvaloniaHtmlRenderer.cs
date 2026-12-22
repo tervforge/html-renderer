@@ -1,11 +1,11 @@
 using System.Runtime.CompilerServices;
-using AngleSharp;
-using AngleSharp.Css;
-using AngleSharp.Dom;
-using AngleSharp.Dom.Events;
-using AngleSharp.Html.Dom;
-using AngleSharp.Html.Parser;
-using AngleSharp.Io;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Dom.Events;
+using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Html.Parser;
+using TervForge.HtmlRenderer.HtmlParser.Io;
 using TervForge.HtmlRenderer.Rendering;
 using Avalonia;
 using Avalonia.Controls;
@@ -209,6 +209,8 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         CancelParse();
         _displayList = null;
         _layoutList = null;
+        _checkedViewportAnchors = null;
+        _hasViewportAnchors = false;
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -484,9 +486,23 @@ public sealed partial class AvaloniaHtmlRenderer : Control
     /// </summary>
     private float PageScrollY => _pageViewer is null ? 0f : (float)Math.Max(0d, Margin.Top - Bounds.Y);
 
+    private DisplayList? _checkedViewportAnchors;
+    private bool _hasViewportAnchors;
+
+    private bool HasViewportAnchors(DisplayList? list)
+    {
+        if (!ReferenceEquals(_checkedViewportAnchors, list))
+        {
+            _checkedViewportAnchors = list;
+            _hasViewportAnchors = list?.Commands.Any(static command => command is PushViewportAnchorCommand) == true;
+        }
+
+        return _hasViewportAnchors;
+    }
+
     private void OnPageScroll(object? sender, ScrollChangedEventArgs args)
     {
-        if (args.OffsetDelta.Y != 0 && StickyLayout is { HasStickyBoxes: true })
+        if (args.OffsetDelta.Y != 0 && (StickyLayout is { HasStickyBoxes: true } || HasViewportAnchors(_displayList)))
             InvalidateVisual();
     }
 
@@ -495,8 +511,14 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         base.Render(context);
 
         var list = _displayList;
-        if (list is not null && PageScrollY is > 0f and var scrollY && StickyLayout is { HasStickyBoxes: true } layout)
-            list = layout.WithStickyOffsets(list, scrollY);
+        if (list is not null && PageScrollY is > 0f and var scrollY)
+        {
+            var hasViewportAnchors = HasViewportAnchors(list);
+            if (StickyLayout is { HasStickyBoxes: true } layout)
+                list = layout.WithStickyOffsets(list, scrollY);
+            if (hasViewportAnchors)
+                list = KeepViewportAnchorsInPlace(list, scrollY);
+        }
 
         if (_pageVisual is { } visual)
         {
@@ -514,6 +536,25 @@ public sealed partial class AvaloniaHtmlRenderer : Control
             // control's offset in its parent, which becomes wrong as the ScrollViewer translates it.
             context.Custom(new AvaloniaSkiaDisplayListOperation(new Rect(Bounds.Size), list, AvaloniaRendererComposition.SkiaBackend));
         }
+    }
+
+    private static DisplayList KeepViewportAnchorsInPlace(DisplayList list, float scrollY)
+    {
+        var shifted = new DisplayList { Fonts = list.Fonts };
+        var depth = 0;
+        foreach (var command in list.Commands)
+        {
+            // The native scroll viewer moves the entire visual. Undo that move only once
+            // for each viewport-anchored range, including its absolute descendants.
+            if (command is PushViewportAnchorCommand && depth++ == 0)
+                shifted.PushTransform(RenderTransform2D.Translate(0f, scrollY));
+            else if (command is PopViewportAnchorCommand && --depth == 0)
+                shifted.PopTransform();
+
+            shifted.Add(command);
+        }
+
+        return shifted;
     }
 
     // the visual the page is painted in, once the control is in a window
@@ -625,7 +666,7 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         // what only changed a part of the page in place (e.g. a spinner turning) has that part
         // painted again, not the window: the page is as long as it was, nothing sticks elsewhere
         if (!prepared && shown is not null && _pageVisual is { } visual && Math.Abs(Math.Ceiling(contentHeight) - Bounds.Height) <= 1 &&
-            !(PageScrollY > 0f && StickyLayout is { HasStickyBoxes: true }) &&
+            !(PageScrollY > 0f && (StickyLayout is { HasStickyBoxes: true } || HasViewportAnchors(shown) || HasViewportAnchors(_displayList))) &&
             Skia.Skia.SkiaRenderBackend.GetChangedBounds(shown, _displayList) is { } changed)
         {
             visual.SendHandlerMessage(new AvaloniaDisplayListVisualHandler.Frame(_displayList, new Rect(changed.X, changed.Y, changed.Width, changed.Height)));
@@ -940,7 +981,7 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         if (device.IsScripting)
             configuration = configuration.WithOnly<IHtmlParser>(context =>
             {
-                var parser = new HtmlParser(new HtmlParserOptions { IsScripting = true }, context);
+                var parser = new HtmlParser.Html.Parser.HtmlParser(new HtmlParserOptions { IsScripting = true }, context);
                 if (styled is not null)
                 {
                     // DOMContentLoaded comes before the load event, which waits for every image and media download.
@@ -949,7 +990,7 @@ public sealed partial class AvaloniaHtmlRenderer : Control
                         // Only the page itself: documents scripts parse later reuse this parser.
                         if (Interlocked.Exchange(ref pageParsing, 1) != 0)
                             return;
-                        var parsed = ((AngleSharp.Html.Dom.Events.HtmlParseEvent)parsing).Document;
+                        var parsed = ((TervForge.HtmlRenderer.HtmlParser.Html.Dom.Events.HtmlParseEvent)parsing).Document;
                         var stylesheetsSettled = TrackStylesheets(parsed);
                         parsed.AddEventListener(EventNames.DomContentLoaded, (_, _) =>
                         {

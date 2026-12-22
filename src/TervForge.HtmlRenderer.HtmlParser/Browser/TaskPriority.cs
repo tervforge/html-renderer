@@ -1,4 +1,4 @@
-﻿namespace AngleSharp.Browser
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Browser
 {
     /// <summary>
     /// Describes the various task priorities.

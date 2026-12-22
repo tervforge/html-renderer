@@ -17,12 +17,12 @@ public sealed class RenderedFrame
     // the display list with the selection painted into it, see WithSelection
     private readonly DisplayList? _selection;
     private HtmlRenderer.TextMap? _textMap;
-    private readonly AngleSharp.Dom.IDocument? _document;
+    private readonly TervForge.HtmlRenderer.HtmlParser.Dom.IDocument? _document;
     // where the boxes are hit, or what makes it once it is asked for
     private HitTestMap? _hitTestMap;
     private Func<HitTestMap>? _createHitTestMap;
 
-    internal RenderedFrame(DisplayList displayList, IRasterRenderBackend backend, RenderViewport surface, int viewportHeight, double scrollTop, int overscanTop, double contentHeight, bool isScrollShiftable, bool canReposition, HitTestMap hitTestMap, float shiftY = 0f, AngleSharp.Dom.IDocument? document = null)
+    internal RenderedFrame(DisplayList displayList, IRasterRenderBackend backend, RenderViewport surface, int viewportHeight, double scrollTop, int overscanTop, double contentHeight, bool isScrollShiftable, bool canReposition, HitTestMap hitTestMap, float shiftY = 0f, TervForge.HtmlRenderer.HtmlParser.Dom.IDocument? document = null)
     {
         _document = document;
         CanReposition = canReposition;

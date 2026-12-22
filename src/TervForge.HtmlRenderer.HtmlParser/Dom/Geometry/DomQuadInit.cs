@@ -1,6 +1,6 @@
-namespace AngleSharp.Dom.Geometry;
+namespace TervForge.HtmlRenderer.HtmlParser.Dom.Geometry;
 
-using AngleSharp.Attributes;
+using TervForge.HtmlRenderer.HtmlParser.Attributes;
 
 /// <summary>
 /// Represents the DomQuadInit class.

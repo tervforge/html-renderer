@@ -1,8 +1,8 @@
 #nullable disable
-namespace AngleSharp.Css.Tests.Values
+namespace TervForge.HtmlRenderer.CssParser.Tests.Values
 {
-    using AngleSharp.Css.Tests.Mocks;
-    using AngleSharp.Dom;
+    using TervForge.HtmlRenderer.CssParser.Tests.Mocks;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
     using NUnit.Framework;
 
     /// <summary>

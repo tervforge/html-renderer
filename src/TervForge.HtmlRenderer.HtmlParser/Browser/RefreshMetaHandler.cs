@@ -1,8 +1,8 @@
-namespace AngleSharp.Browser
+namespace TervForge.HtmlRenderer.HtmlParser.Browser
 {
-    using AngleSharp.Dom;
-    using AngleSharp.Html.Dom;
-    using AngleSharp.Text;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Text;
     using System;
     using System.Threading.Tasks;
 

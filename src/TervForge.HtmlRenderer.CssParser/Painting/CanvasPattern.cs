@@ -1,7 +1,7 @@
-namespace AngleSharp.Css.Painting
+namespace TervForge.HtmlRenderer.CssParser.Painting
 {
-    using AngleSharp.Attributes;
-    using AngleSharp.Css.TypedOm;
+    using TervForge.HtmlRenderer.HtmlParser.Attributes;
+    using TervForge.HtmlRenderer.CssParser.TypedOm;
     using System;
 
     /// <summary>

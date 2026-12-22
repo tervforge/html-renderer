@@ -1,5 +1,5 @@
-using AngleSharp;
-using AngleSharp.Css;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
 using TervForge.HtmlRenderer.Rendering;
 using TervForge.HtmlRenderer.Skia;
 using SkiaSharp;

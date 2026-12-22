@@ -1,6 +1,6 @@
-namespace AngleSharp.Scripting
+namespace TervForge.HtmlRenderer.HtmlParser.Scripting
 {
-    using AngleSharp.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
     using System;
 
     /// <summary>

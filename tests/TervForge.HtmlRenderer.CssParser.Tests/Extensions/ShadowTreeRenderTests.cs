@@ -1,13 +1,13 @@
 #nullable disable
-namespace AngleSharp.Css.Tests.Extensions
+namespace TervForge.HtmlRenderer.CssParser.Tests.Extensions
 {
     using System.Collections.Generic;
     using System.Linq;
-    using AngleSharp.Css.Dom;
-    using AngleSharp.Css.Parser;
-    using AngleSharp.Css.RenderTree;
-    using AngleSharp.Css.Tests.Mocks;
-    using AngleSharp.Dom;
+    using TervForge.HtmlRenderer.CssParser.Dom;
+    using TervForge.HtmlRenderer.CssParser.Parser;
+    using TervForge.HtmlRenderer.CssParser.RenderTree;
+    using TervForge.HtmlRenderer.CssParser.Tests.Mocks;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
     using NUnit.Framework;
     using static CssConstructionFunctions;
 

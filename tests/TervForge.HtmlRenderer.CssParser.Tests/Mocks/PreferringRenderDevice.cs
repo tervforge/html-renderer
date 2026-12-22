@@ -1,6 +1,6 @@
-namespace AngleSharp.Css.Tests.Mocks
+namespace TervForge.HtmlRenderer.CssParser.Tests.Mocks
 {
-    using AngleSharp.Css;
+    using TervForge.HtmlRenderer.CssParser;
     using System;
     using System.Collections.Generic;
 

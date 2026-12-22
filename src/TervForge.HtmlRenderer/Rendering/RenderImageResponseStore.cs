@@ -1,7 +1,7 @@
 namespace TervForge.HtmlRenderer.Rendering;
 
 using System.Runtime.CompilerServices;
-using AngleSharp.Io;
+using TervForge.HtmlRenderer.HtmlParser.Io;
 
 /// <summary>Stores response bytes while an AngleSharp resource processor owns the response.</summary>
 public static class RenderImageResponseStore

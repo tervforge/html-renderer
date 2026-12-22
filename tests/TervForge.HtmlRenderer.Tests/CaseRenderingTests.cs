@@ -1,7 +1,7 @@
 namespace TervForge.HtmlRenderer.Tests;
 
-using AngleSharp;
-using AngleSharp.Css;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
 using SkiaSharp;
 
 public sealed class CaseRenderingTests

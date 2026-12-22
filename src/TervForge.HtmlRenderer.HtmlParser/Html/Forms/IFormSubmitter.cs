@@ -1,4 +1,4 @@
-﻿namespace AngleSharp.Html.Forms
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Html.Forms
 {
     using System.IO;
 

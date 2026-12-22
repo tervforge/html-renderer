@@ -1,4 +1,4 @@
-﻿namespace AngleSharp.Html.Construction;
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Html.Construction;
 
 using Common;
 

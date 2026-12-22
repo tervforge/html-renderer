@@ -1,4 +1,4 @@
-﻿namespace AngleSharp.Io
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Io
 {
     /// <summary>
     /// CORS settings attributes (see 2.6.6).

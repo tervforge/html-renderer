@@ -1,8 +1,8 @@
 #nullable disable
-namespace AngleSharp.Css.Converters
+namespace TervForge.HtmlRenderer.CssParser.Converters
 {
-    using AngleSharp.Css.Dom;
-    using AngleSharp.Text;
+    using TervForge.HtmlRenderer.CssParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Text;
     using System;
 
     sealed class StructValueConverter<T> : IValueConverter

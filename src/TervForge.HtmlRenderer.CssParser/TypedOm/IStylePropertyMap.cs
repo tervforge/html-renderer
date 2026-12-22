@@ -1,6 +1,6 @@
-namespace AngleSharp.Css.TypedOm
+namespace TervForge.HtmlRenderer.CssParser.TypedOm
 {
-    using AngleSharp.Attributes;
+    using TervForge.HtmlRenderer.HtmlParser.Attributes;
     using System;
 
     /// <summary>

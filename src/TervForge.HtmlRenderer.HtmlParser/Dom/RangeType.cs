@@ -1,6 +1,6 @@
-﻿namespace AngleSharp.Dom
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Dom
 {
-    using AngleSharp.Attributes;
+    using TervForge.HtmlRenderer.HtmlParser.Attributes;
 
     /// <summary>
     /// An enumeration with possible values on how to compare boundary points.

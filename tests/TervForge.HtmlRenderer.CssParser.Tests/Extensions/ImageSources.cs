@@ -1,10 +1,10 @@
 #nullable disable
-namespace AngleSharp.Css.Tests.Extensions
+namespace TervForge.HtmlRenderer.CssParser.Tests.Extensions
 {
-    using AngleSharp.Css.RenderTree;
-    using AngleSharp.Dom;
-    using AngleSharp.Html.Dom;
-    using AngleSharp.Media;
+    using TervForge.HtmlRenderer.CssParser.RenderTree;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Media;
     using NUnit.Framework;
     using System;
     using System.Linq;
@@ -157,7 +157,7 @@ namespace AngleSharp.Css.Tests.Extensions
         {
             public Boolean SupportsType(String mimeType) => mimeType == "image/webp";
 
-            public System.Threading.Tasks.Task<IImageInfo> CreateAsync(AngleSharp.Io.IResponse response, System.Threading.CancellationToken cancel) =>
+            public System.Threading.Tasks.Task<IImageInfo> CreateAsync(TervForge.HtmlRenderer.HtmlParser.Io.IResponse response, System.Threading.CancellationToken cancel) =>
                 System.Threading.Tasks.Task.FromResult<IImageInfo>(null);
         }
 

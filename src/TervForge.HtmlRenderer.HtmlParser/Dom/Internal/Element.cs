@@ -1,8 +1,8 @@
-namespace AngleSharp.Dom
+namespace TervForge.HtmlRenderer.HtmlParser.Dom
 {
-    using AngleSharp.Css.Parser;
-    using AngleSharp.Dom.Events;
-    using AngleSharp.Text;
+    using TervForge.HtmlRenderer.CssParser.Parser;
+    using TervForge.HtmlRenderer.HtmlParser.Dom.Events;
+    using TervForge.HtmlRenderer.HtmlParser.Text;
     using System;
     using System.Linq;
     using Common;
@@ -637,12 +637,12 @@ namespace AngleSharp.Dom
 
             CustomElementRegistry.NotifyAttributeChanged(this, localName, oldValue, newValue, namespaceUri);
 
-            if (this is AngleSharp.Html.Dom.HtmlElement htmlElement &&
+            if (this is TervForge.HtmlRenderer.HtmlParser.Html.Dom.HtmlElement htmlElement &&
                 namespaceUri is null &&
                 newValue is null &&
                 String.Equals(localName, AttributeNames.Popover, StringComparison.Ordinal))
             {
-                AngleSharp.Html.Dom.HtmlPopoverMemberExtensions.PopoverAttributeChanged(htmlElement);
+                TervForge.HtmlRenderer.HtmlParser.Html.Dom.HtmlPopoverMemberExtensions.PopoverAttributeChanged(htmlElement);
             }
         }
 

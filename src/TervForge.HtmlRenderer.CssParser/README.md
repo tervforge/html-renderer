@@ -1,14 +1,14 @@
 # TervForge CSS Parser
 
-A C#/.NET fork of [AngleSharp.Css](https://github.com/AngleSharp/AngleSharp.Css) maintained in the TervForge HTML Renderer repository. The NuGet package is `TervForge.HtmlRenderer.CssParser` and the public assembly and namespaces use `AngleSharp.Css`. It builds for .NET 10.
+A C#/.NET fork of [AngleSharp.Css](https://github.com/AngleSharp/AngleSharp.Css) maintained in the TervForge HTML Renderer repository. The NuGet package is `TervForge.HtmlRenderer.CssParser` and its public namespaces start with `TervForge.HtmlRenderer.CssParser`. It builds for .NET 10.
 
 ## Parse a stylesheet
 
 ```csharp
 using System;
 using System.Linq;
-using AngleSharp.Css.Dom;
-using AngleSharp.Css.Parser;
+using TervForge.HtmlRenderer.CssParser.Dom;
+using TervForge.HtmlRenderer.CssParser.Parser;
 
 var parser = new CssParser();
 var stylesheet = parser.ParseStyleSheet(".card { display: grid; }");

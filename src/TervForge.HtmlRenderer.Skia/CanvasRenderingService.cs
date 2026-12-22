@@ -1,7 +1,7 @@
 namespace TervForge.HtmlRenderer.Skia;
 
-using AngleSharp.Html.Dom;
-using AngleSharp.Media.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Media.Dom;
 
 /// <summary>
 /// Registers a simple bitmap-backed 2D rendering context for canvas elements.

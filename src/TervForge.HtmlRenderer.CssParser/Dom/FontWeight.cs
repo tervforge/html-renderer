@@ -1,4 +1,4 @@
-﻿namespace AngleSharp.Css.Dom
+﻿namespace TervForge.HtmlRenderer.CssParser.Dom
 {
     /// <summary>
     /// A listing of all possible pre-defined font-weights.

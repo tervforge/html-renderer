@@ -1,6 +1,6 @@
-namespace AngleSharp.Dom
+namespace TervForge.HtmlRenderer.HtmlParser.Dom
 {
-    using AngleSharp.Text;
+    using TervForge.HtmlRenderer.HtmlParser.Text;
     using System;
     using System.Collections.Generic;
     using System.IO;
@@ -1443,7 +1443,7 @@ namespace AngleSharp.Dom
         protected virtual void NodeIsRemoved(Node removedNode, Node? oldPreviousSibling)
         {
             removedNode.OnParentChanged();
-            AngleSharp.Html.Dom.HtmlPopoverMemberExtensions.RemoveDisconnectedPopovers(removedNode);
+            TervForge.HtmlRenderer.HtmlParser.Html.Dom.HtmlPopoverMemberExtensions.RemoveDisconnectedPopovers(removedNode);
         }
 
         /// <inheritdoc />

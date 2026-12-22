@@ -1,8 +1,8 @@
-namespace AngleSharp
+namespace TervForge.HtmlRenderer.HtmlParser
 {
-    using AngleSharp.Browser;
-    using AngleSharp.Browser.Dom;
-    using AngleSharp.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Browser;
+    using TervForge.HtmlRenderer.HtmlParser.Browser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
     using System;
     using System.Collections.Generic;
 
@@ -42,7 +42,7 @@ namespace AngleSharp
         /// </remarks>
         /// <param name="configuration">The optional configuration.</param>
         public BrowsingContext(IConfiguration? configuration = null)
-            : this((configuration ?? AngleSharp.Configuration.Default).Services, Sandboxes.None)
+            : this((configuration ?? TervForge.HtmlRenderer.HtmlParser.Configuration.Default).Services, Sandboxes.None)
         {
         }
 
@@ -317,7 +317,7 @@ namespace AngleSharp
         /// <returns>The browsing context to use.</returns>
         public static IBrowsingContext New(IConfiguration? configuration = null)
         {
-            configuration ??= AngleSharp.Configuration.Default;
+            configuration ??= TervForge.HtmlRenderer.HtmlParser.Configuration.Default;
 
             return new BrowsingContext(configuration.Services, Sandboxes.None);
         }

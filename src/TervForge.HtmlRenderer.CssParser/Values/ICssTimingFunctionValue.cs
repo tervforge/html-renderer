@@ -1,4 +1,4 @@
-namespace AngleSharp.Css.Values
+namespace TervForge.HtmlRenderer.CssParser.Values
 {
     /// <summary>
     /// Represents a general timing function.

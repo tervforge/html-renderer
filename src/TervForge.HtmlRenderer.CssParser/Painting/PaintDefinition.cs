@@ -1,6 +1,6 @@
-namespace AngleSharp.Css.Painting
+namespace TervForge.HtmlRenderer.CssParser.Painting
 {
-    using AngleSharp.Css.TypedOm;
+    using TervForge.HtmlRenderer.CssParser.TypedOm;
     using System;
     using System.Collections.Generic;
 

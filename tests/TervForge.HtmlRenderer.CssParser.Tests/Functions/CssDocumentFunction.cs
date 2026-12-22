@@ -1,8 +1,8 @@
 #nullable disable
-﻿namespace AngleSharp.Css.Tests.Functions
+﻿namespace TervForge.HtmlRenderer.CssParser.Tests.Functions
 {
-    using AngleSharp.Css.Dom;
-    using AngleSharp.Dom;
+    using TervForge.HtmlRenderer.CssParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
     using NUnit.Framework;
     using System.Linq;
     using static CssConstructionFunctions;

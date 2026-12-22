@@ -1,7 +1,7 @@
-namespace AngleSharp.Html.InputTypes
+namespace TervForge.HtmlRenderer.HtmlParser.Html.InputTypes
 {
-    using AngleSharp.Html.Dom;
-    using AngleSharp.Io.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Io.Dom;
     using System;
 
     class FileInputType : BaseInputType

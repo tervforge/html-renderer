@@ -1,9 +1,9 @@
-namespace AngleSharp.Html.Parser
+namespace TervForge.HtmlRenderer.HtmlParser.Html.Parser
 {
-    using AngleSharp.Dom;
-    using AngleSharp.Html.Dom.Events;
-    using AngleSharp.Html.Parser.Tokens;
-    using AngleSharp.Text;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Dom.Events;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Parser.Tokens;
+    using TervForge.HtmlRenderer.HtmlParser.Text;
     using System;
     using System.Collections.Generic;
 

@@ -1,6 +1,6 @@
-﻿namespace AngleSharp.Core.Tests.Mocks
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Tests.Mocks
 {
-    using AngleSharp.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
     using System;
     using Common;
 

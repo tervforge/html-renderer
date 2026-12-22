@@ -1,4 +1,4 @@
-namespace AngleSharp.Io
+namespace TervForge.HtmlRenderer.HtmlParser.Io
 {
     /// <summary>
     /// Represents the arguments to perform a fetch with CORS.

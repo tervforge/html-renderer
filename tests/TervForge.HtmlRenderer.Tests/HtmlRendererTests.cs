@@ -1,7 +1,7 @@
-using AngleSharp;
-using AngleSharp.Css;
-using AngleSharp.Html.Dom;
-using AngleSharp.Io;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
+using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Io;
 using TervForge.HtmlRenderer.Rendering;
 using System.Net;
 using TervForge.HtmlRenderer.Skia.Skia;
@@ -8480,7 +8480,7 @@ public sealed class HtmlRendererTests
         Assert.Null(displayList);
     }
 
-    private static DisplayList BuildDisplayList(AngleSharp.Dom.IDocument document, int width = 400, int height = 300) =>
+    private static DisplayList BuildDisplayList(TervForge.HtmlRenderer.HtmlParser.Dom.IDocument document, int width = 400, int height = 300) =>
         new HtmlRenderer().BuildDisplayList(document, new DefaultRenderDevice
         {
             ViewPortWidth = width,
@@ -10491,7 +10491,7 @@ public sealed class HtmlRendererTests
 
     private static readonly RenderColor FormControlAccentColorForTests = new(26, 115, 232);
 
-    private static async Task<AngleSharp.Dom.IDocument> ParseAsync(string html, IConfiguration? configuration = null, string? address = null)
+    private static async Task<TervForge.HtmlRenderer.HtmlParser.Dom.IDocument> ParseAsync(string html, IConfiguration? configuration = null, string? address = null)
     {
         var context = BrowsingContext.New(configuration ?? Configuration.Default.WithCss());
 

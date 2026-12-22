@@ -1,12 +1,12 @@
 #nullable enable
-namespace AngleSharp.Css.Dom
+namespace TervForge.HtmlRenderer.CssParser.Dom
 {
-    using AngleSharp.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
     using System;
 
     /// <summary>
     /// Wraps a pseudo-class selector so that a caller-forced state (set via
-    /// <see cref="AngleSharp.Dom.ElementExtensions.SetPseudoClass"/>) takes precedence over the
+    /// <see cref="TervForge.HtmlRenderer.HtmlParser.Dom.ElementExtensions.SetPseudoClass"/>) takes precedence over the
     /// wrapped selector's normal matching logic.
     /// </summary>
     sealed class ForcingPseudoClassSelector : ISelector

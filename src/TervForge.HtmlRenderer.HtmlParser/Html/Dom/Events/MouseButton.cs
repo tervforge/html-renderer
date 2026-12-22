@@ -1,4 +1,4 @@
-﻿namespace AngleSharp.Html.Dom.Events
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Html.Dom.Events
 {
     /// <summary>
     /// All possible mouse button values that may appear in UI events.

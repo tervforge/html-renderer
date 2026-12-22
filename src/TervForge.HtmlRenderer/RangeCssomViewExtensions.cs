@@ -1,7 +1,7 @@
 using System.Linq;
-using AngleSharp.Attributes;
-using AngleSharp.Dom;
-using AngleSharp.Dom.Geometry;
+using TervForge.HtmlRenderer.HtmlParser.Attributes;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Dom.Geometry;
 using TervForge.HtmlRenderer.Rendering;
 
 namespace TervForge.HtmlRenderer;

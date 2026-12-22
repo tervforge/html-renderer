@@ -1,11 +1,11 @@
-namespace AngleSharp.Core.Tests.Library
+namespace TervForge.HtmlRenderer.HtmlParser.Tests.Library
 {
-    using AngleSharp.Browser;
-    using AngleSharp.Browser.Dom.Events;
-    using AngleSharp.Dom;
-    using AngleSharp.Dom.Events;
-    using AngleSharp.Html.Dom;
-    using AngleSharp.Io;
+    using TervForge.HtmlRenderer.HtmlParser.Browser;
+    using TervForge.HtmlRenderer.HtmlParser.Browser.Dom.Events;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Dom.Events;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Io;
     using NUnit.Framework;
     using System;
     using System.Collections.Generic;
@@ -144,11 +144,11 @@ namespace AngleSharp.Core.Tests.Library
             var submits = new List<Event>();
             document.GetElementById("f").AddEventListener(EventNames.Submit, (_, ev) => { submits.Add(ev); ev.Cancel(); });
 
-            var proceeds = document.GetElementById("b").Dispatch(new AngleSharp.Html.Dom.Events.MouseEvent(EventNames.Click, bubbles: true, cancelable: true));
+            var proceeds = document.GetElementById("b").Dispatch(new TervForge.HtmlRenderer.HtmlParser.Html.Dom.Events.MouseEvent(EventNames.Click, bubbles: true, cancelable: true));
 
             Assert.IsTrue(proceeds);
             Assert.AreEqual(1, submits.Count);
-            Assert.AreSame(document.GetElementById("b"), ((AngleSharp.Html.Dom.Events.SubmitEvent)submits[0]).Submitter);
+            Assert.AreSame(document.GetElementById("b"), ((TervForge.HtmlRenderer.HtmlParser.Html.Dom.Events.SubmitEvent)submits[0]).Submitter);
         }
 
         [Test]
@@ -158,7 +158,7 @@ namespace AngleSharp.Core.Tests.Library
             var submits = 0;
             document.GetElementById("f").AddEventListener(EventNames.Submit, (_, ev) => { submits++; ev.Cancel(); });
 
-            document.GetElementById("s").Dispatch(new AngleSharp.Html.Dom.Events.MouseEvent(EventNames.Click, bubbles: true, cancelable: true));
+            document.GetElementById("s").Dispatch(new TervForge.HtmlRenderer.HtmlParser.Html.Dom.Events.MouseEvent(EventNames.Click, bubbles: true, cancelable: true));
 
             Assert.AreEqual(1, submits);
         }
@@ -172,7 +172,7 @@ namespace AngleSharp.Core.Tests.Library
             document.GetElementById("f").AddEventListener(EventNames.Submit, (_, ev) => { submits++; ev.Cancel(); });
             button.AddEventListener(EventNames.Click, (_, ev) => ev.Cancel());
 
-            var proceeds = button.Dispatch(new AngleSharp.Html.Dom.Events.MouseEvent(EventNames.Click, bubbles: true, cancelable: true));
+            var proceeds = button.Dispatch(new TervForge.HtmlRenderer.HtmlParser.Html.Dom.Events.MouseEvent(EventNames.Click, bubbles: true, cancelable: true));
 
             Assert.IsFalse(proceeds);
             Assert.AreEqual(0, submits);
@@ -188,7 +188,7 @@ namespace AngleSharp.Core.Tests.Library
             checkbox.AddEventListener(EventNames.Click, (_, _) => seen.Add(checkbox.IsChecked));
             checkbox.AddEventListener(EventNames.Change, (_, _) => changes++);
 
-            checkbox.Dispatch(new AngleSharp.Html.Dom.Events.MouseEvent(EventNames.Click, bubbles: true, cancelable: true));
+            checkbox.Dispatch(new TervForge.HtmlRenderer.HtmlParser.Html.Dom.Events.MouseEvent(EventNames.Click, bubbles: true, cancelable: true));
 
             Assert.IsTrue(checkbox.IsChecked);
             CollectionAssert.AreEqual(new[] { true }, seen);
@@ -202,7 +202,7 @@ namespace AngleSharp.Core.Tests.Library
             var checkbox = (IHtmlInputElement)document.GetElementById("c");
             checkbox.AddEventListener(EventNames.Click, (_, ev) => ev.Cancel());
 
-            checkbox.Dispatch(new AngleSharp.Html.Dom.Events.MouseEvent(EventNames.Click, bubbles: true, cancelable: true));
+            checkbox.Dispatch(new TervForge.HtmlRenderer.HtmlParser.Html.Dom.Events.MouseEvent(EventNames.Click, bubbles: true, cancelable: true));
 
             Assert.IsFalse(checkbox.IsChecked);
         }

@@ -1,6 +1,6 @@
-namespace AngleSharp.Css.Tests.Parsing
+namespace TervForge.HtmlRenderer.CssParser.Tests.Parsing
 {
-    using AngleSharp.Css.Parser;
+    using TervForge.HtmlRenderer.CssParser.Parser;
     using NUnit.Framework;
     using System.Threading.Tasks;
 
@@ -158,7 +158,7 @@ namespace AngleSharp.Css.Tests.Parsing
             var parser = new CssParser();
             var ss = parser.ParseStyleSheet(css);
             Assert.AreEqual(1, ss.Rules.Length);
-            Assert.AreEqual("a", ((AngleSharp.Css.Dom.ICssStyleRule)ss.Rules[0]).SelectorText);
+            Assert.AreEqual("a", ((TervForge.HtmlRenderer.CssParser.Dom.ICssStyleRule)ss.Rules[0]).SelectorText);
         }
 
         [Test]

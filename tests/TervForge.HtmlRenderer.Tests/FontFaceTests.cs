@@ -2,10 +2,10 @@ using TervForge.HtmlRenderer.Skia.Skia;
 
 namespace TervForge.HtmlRenderer.Tests;
 
-using AngleSharp;
-using AngleSharp.Css;
-using AngleSharp.Dom;
-using AngleSharp.Io;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Io;
 using System.Net;
 using System.Text;
 using TervForge.HtmlRenderer.Rendering;
@@ -435,7 +435,7 @@ public sealed class FontFaceTests
     private static async Task<byte[]> RenderAsync(string css, string fontFamily) =>
         new HtmlRenderer().RenderToPng(await ParseAsync(css, fontFamily, 400f), Device()).Data;
 
-    private static async Task<AngleSharp.Dom.IDocument> ParseAsync(string css, string fontFamily, float weight)
+    private static async Task<TervForge.HtmlRenderer.HtmlParser.Dom.IDocument> ParseAsync(string css, string fontFamily, float weight)
     {
         var context = BrowsingContext.New(Configuration.Default.WithCss());
 

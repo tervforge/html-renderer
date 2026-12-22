@@ -1,9 +1,9 @@
 #nullable disable
-namespace AngleSharp.Css.Tests.Painting
+namespace TervForge.HtmlRenderer.CssParser.Tests.Painting
 {
-    using AngleSharp.Css.Painting;
-    using AngleSharp.Css.TypedOm;
-    using AngleSharp.Dom;
+    using TervForge.HtmlRenderer.CssParser.Painting;
+    using TervForge.HtmlRenderer.CssParser.TypedOm;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
     using NUnit.Framework;
     using System;
     using System.Linq;

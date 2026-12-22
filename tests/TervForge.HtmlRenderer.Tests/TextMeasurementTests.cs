@@ -2,8 +2,8 @@ using TervForge.HtmlRenderer.Skia.Skia;
 
 namespace TervForge.HtmlRenderer.Tests;
 
-using AngleSharp;
-using AngleSharp.Css;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
 using TervForge.HtmlRenderer;
 using TervForge.HtmlRenderer.Rendering;
 
@@ -143,7 +143,7 @@ public sealed class TextMeasurementTests
             .ToArray();
     }
 
-    private static async Task<AngleSharp.Dom.IDocument> ParseAsync(
+    private static async Task<TervForge.HtmlRenderer.HtmlParser.Dom.IDocument> ParseAsync(
         string fontFamily,
         float containerWidth,
         float fontSize,

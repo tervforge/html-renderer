@@ -5,11 +5,11 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.RegularExpressions;
-using AngleSharp.Css;
-using AngleSharp.Css.Dom;
-using AngleSharp.Css.RenderTree;
-using AngleSharp.Dom;
-using AngleSharp.Html.Dom;
+using TervForge.HtmlRenderer.CssParser;
+using TervForge.HtmlRenderer.CssParser.Dom;
+using TervForge.HtmlRenderer.CssParser.RenderTree;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
 using TervForge.HtmlRenderer.Rendering;
 
 /// <summary>
@@ -626,7 +626,7 @@ public sealed partial class HtmlRenderer
         {
             // Text controls read their live value and selection when producing draw commands.
             // A style-only patch would otherwise keep the previous value when CSS did not change.
-            if (element is AngleSharp.Html.Dom.IHtmlInputElement or AngleSharp.Html.Dom.IHtmlTextAreaElement)
+            if (element is TervForge.HtmlRenderer.HtmlParser.Html.Dom.IHtmlInputElement or TervForge.HtmlRenderer.HtmlParser.Html.Dom.IHtmlTextAreaElement)
                 return false;
 
             if (!_isFrameLayout || !_context.RecordsPaintAnchors || element.ParentElement is not { } parent ||
@@ -1677,7 +1677,7 @@ public sealed partial class HtmlRenderer
                     // hiding it would have to change (which is restyled itself), only the children of a
                     // box with `display: contents` have boxes; what is not rendered at all has none of
                     // its own either (the content of an SVG is painted from the document)
-                    if (!_metrics.ContainsKey(element) && element is not AngleSharp.Svg.Dom.ISvgElement &&
+                    if (!_metrics.ContainsKey(element) && element is not TervForge.HtmlRenderer.HtmlParser.Svg.Dom.ISvgElement &&
                         (!_pass.ComputedStyles.TryGetValue(element, out var computed) ||
                         !string.Equals(computed.GetDisplay()?.Trim(), "contents", StringComparison.OrdinalIgnoreCase)))
                     {
@@ -2178,7 +2178,7 @@ public sealed partial class HtmlRenderer
                 case "id":
                     return !selectors.Refers("#" + previousValue) && !selectors.Refers("#" + value);
                 // what is typed into a text field only matters to the states of its value
-                case "value" when element is AngleSharp.Html.Dom.IHtmlInputElement:
+                case "value" when element is TervForge.HtmlRenderer.HtmlParser.Html.Dom.IHtmlInputElement:
                     return !s_valueStatePseudoClasses.Any(selectors.Refers) &&
                         (string.IsNullOrEmpty(previousValue) == string.IsNullOrEmpty(value) || !selectors.Refers(":placeholder-shown"));
                 default:
@@ -3382,7 +3382,7 @@ public sealed partial class HtmlRenderer
 
             try
             {
-                return element.Owner?.Context.GetService<AngleSharp.Css.Parser.ICssSelectorParser>()?.ParseSelector(selector);
+                return element.Owner?.Context.GetService<TervForge.HtmlRenderer.CssParser.Parser.ICssSelectorParser>()?.ParseSelector(selector);
             }
             catch (Exception)
             {

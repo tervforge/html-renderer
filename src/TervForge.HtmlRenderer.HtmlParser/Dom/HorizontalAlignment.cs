@@ -1,4 +1,4 @@
-﻿namespace AngleSharp.Dom
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Dom
 {
     /// <summary>
     /// The list of possible horizontal alignments.

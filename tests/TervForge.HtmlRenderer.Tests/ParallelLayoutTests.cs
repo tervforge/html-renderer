@@ -1,8 +1,8 @@
 namespace TervForge.HtmlRenderer.Tests;
 
 using System.Text;
-using AngleSharp;
-using AngleSharp.Css;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
 
 /// <summary>
 /// The style maps of a large document are created on several threads before it is laid out,

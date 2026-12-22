@@ -1,4 +1,4 @@
-namespace AngleSharp.Html.Parser
+namespace TervForge.HtmlRenderer.HtmlParser.Html.Parser
 {
     /// <summary>
     /// An enumation of all possible tokens.

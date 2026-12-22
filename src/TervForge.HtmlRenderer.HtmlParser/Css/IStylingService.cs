@@ -1,7 +1,7 @@
-﻿namespace AngleSharp.Css
+﻿namespace TervForge.HtmlRenderer.CssParser
 {
-    using AngleSharp.Dom;
-    using AngleSharp.Io;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Io;
     using System;
     using System.Threading;
     using System.Threading.Tasks;

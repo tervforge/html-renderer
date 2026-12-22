@@ -1,6 +1,6 @@
 using System.Net;
 using System.Text;
-using AngleSharp.Html.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;

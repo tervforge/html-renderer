@@ -1,15 +1,15 @@
-namespace AngleSharp.Dom
+namespace TervForge.HtmlRenderer.HtmlParser.Dom
 {
-    using AngleSharp.Common;
-    using AngleSharp.Css;
-    using AngleSharp.Css.Dom;
-    using AngleSharp.Html;
-    using AngleSharp.Html.Dom;
-    using AngleSharp.Html.Parser;
-    using AngleSharp.Io;
-    using AngleSharp.Io.Processors;
-    using AngleSharp.Media;
-    using AngleSharp.Text;
+    using TervForge.HtmlRenderer.HtmlParser.Common;
+    using TervForge.HtmlRenderer.CssParser;
+    using TervForge.HtmlRenderer.CssParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Html;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Parser;
+    using TervForge.HtmlRenderer.HtmlParser.Io;
+    using TervForge.HtmlRenderer.HtmlParser.Io.Processors;
+    using TervForge.HtmlRenderer.HtmlParser.Media;
+    using TervForge.HtmlRenderer.HtmlParser.Text;
     using System;
     using System.Collections.Generic;
     using System.Diagnostics.CodeAnalysis;

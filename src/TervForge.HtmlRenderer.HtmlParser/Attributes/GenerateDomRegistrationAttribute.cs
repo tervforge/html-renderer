@@ -1,10 +1,10 @@
-namespace AngleSharp.Attributes
+namespace TervForge.HtmlRenderer.HtmlParser.Attributes
 {
     using System;
 
     /// <summary>
     /// Asks the generator shipped with AngleSharp to turn the DOM attributes of this assembly into
-    /// a <see cref="AngleSharp.Scripting.DomRegistration"/>: a static class of the given name with a
+    /// a <see cref="TervForge.HtmlRenderer.HtmlParser.Scripting.DomRegistration"/>: a static class of the given name with a
     /// <c>Register(DomRegistry registry)</c> method, which declares the DOM types, members and
     /// constants the assembly exposes - and the members it adds to the DOM of others
     /// (<see cref="DomExposedAttribute"/>) - without any reflection at run time.

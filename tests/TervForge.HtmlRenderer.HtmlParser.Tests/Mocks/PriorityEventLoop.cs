@@ -1,7 +1,7 @@
-namespace AngleSharp.Core.Tests.Mocks
+namespace TervForge.HtmlRenderer.HtmlParser.Tests.Mocks
 {
-    using AngleSharp.Browser;
-    using AngleSharp.Common;
+    using TervForge.HtmlRenderer.HtmlParser.Browser;
+    using TervForge.HtmlRenderer.HtmlParser.Common;
     using System;
     using System.Collections.Generic;
     using System.Threading;

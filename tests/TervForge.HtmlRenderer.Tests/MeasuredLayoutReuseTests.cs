@@ -1,8 +1,8 @@
 namespace TervForge.HtmlRenderer.Tests;
 
-using AngleSharp;
-using AngleSharp.Css;
-using AngleSharp.Dom;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
 
 /// <summary>
 /// A host that reads the size of a page and then prepares it to be shown gets the layout that

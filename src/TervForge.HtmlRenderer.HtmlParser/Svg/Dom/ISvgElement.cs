@@ -1,7 +1,7 @@
-﻿namespace AngleSharp.Svg.Dom
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Svg.Dom
 {
-    using AngleSharp.Attributes;
-    using AngleSharp.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Attributes;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
 
     /// <summary>
     /// The SVGElement interface represents any SVG element. Some elements directly

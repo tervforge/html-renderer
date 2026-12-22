@@ -1,7 +1,7 @@
-using AngleSharp.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
 using System;
 
-namespace AngleSharp.Core.Tests.Mocks
+namespace TervForge.HtmlRenderer.HtmlParser.Tests.Mocks
 {
     class EmptyMarkupFormatter : IMarkupFormatter
     {

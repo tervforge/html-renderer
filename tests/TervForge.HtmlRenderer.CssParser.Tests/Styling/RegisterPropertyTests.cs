@@ -1,9 +1,9 @@
 #nullable disable
-namespace AngleSharp.Css.Tests.Styling
+namespace TervForge.HtmlRenderer.CssParser.Tests.Styling
 {
-    using AngleSharp.Css.Dom;
-    using AngleSharp.Css.TypedOm;
-    using AngleSharp.Dom;
+    using TervForge.HtmlRenderer.CssParser.Dom;
+    using TervForge.HtmlRenderer.CssParser.TypedOm;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
     using NUnit.Framework;
     using System;
     using static CssConstructionFunctions;
@@ -172,9 +172,9 @@ namespace AngleSharp.Css.Tests.Styling
             Assert.AreEqual("rgba(192, 255, 238, 1)", node.ComputedStyle.GetPropertyValue("color"));
         }
 
-        private static AngleSharp.Css.RenderTree.ElementRenderNode FindNode(AngleSharp.Css.RenderTree.IRenderNode node, IElement element)
+        private static TervForge.HtmlRenderer.CssParser.RenderTree.ElementRenderNode FindNode(TervForge.HtmlRenderer.CssParser.RenderTree.IRenderNode node, IElement element)
         {
-            if (node is AngleSharp.Css.RenderTree.ElementRenderNode elementNode && elementNode.Ref == element)
+            if (node is TervForge.HtmlRenderer.CssParser.RenderTree.ElementRenderNode elementNode && elementNode.Ref == element)
             {
                 return elementNode;
             }

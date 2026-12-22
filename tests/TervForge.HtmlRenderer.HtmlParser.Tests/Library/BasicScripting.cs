@@ -1,14 +1,14 @@
-﻿namespace AngleSharp.Core.Tests.Library
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Tests.Library
 {
-    using AngleSharp;
-    using AngleSharp.Browser;
-    using AngleSharp.Core.Tests.Mocks;
-    using AngleSharp.Dom;
-    using AngleSharp.Html.Dom;
-    using AngleSharp.Html.Dom.Events;
-    using AngleSharp.Html.Parser;
-    using AngleSharp.Io;
-    using AngleSharp.Text;
+    using TervForge.HtmlRenderer.HtmlParser;
+    using TervForge.HtmlRenderer.HtmlParser.Browser;
+    using TervForge.HtmlRenderer.HtmlParser.Tests.Mocks;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Dom.Events;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Parser;
+    using TervForge.HtmlRenderer.HtmlParser.Io;
+    using TervForge.HtmlRenderer.HtmlParser.Text;
     using NUnit.Framework;
     using System;
     using System.Collections.Generic;
@@ -776,7 +776,7 @@
         {
             var tcs = new TaskCompletionSource<Exception>();
             context.AddEventListener(EventNames.Error, (_, ev) =>
-                tcs.TrySetResult(((AngleSharp.Browser.Dom.Events.TrackEvent)ev).Error));
+                tcs.TrySetResult(((TervForge.HtmlRenderer.HtmlParser.Browser.Dom.Events.TrackEvent)ev).Error));
             return tcs.Task;
         }
 
@@ -795,7 +795,7 @@
         }
     
         // runs classic scripts and, if asked to, module scripts, telling which ones ran
-        private sealed class ModuleScriptEngine : AngleSharp.Scripting.IScriptingService
+        private sealed class ModuleScriptEngine : TervForge.HtmlRenderer.HtmlParser.Scripting.IScriptingService
         {
             private readonly Boolean _runsModules;
 
@@ -806,7 +806,7 @@
             public Boolean SupportsType(String mimeType) =>
                 MimeTypeNames.IsJavaScript(mimeType) || (_runsModules && mimeType.Equals("module", StringComparison.OrdinalIgnoreCase));
 
-            public Task EvaluateScriptAsync(IResponse response, AngleSharp.Scripting.ScriptOptions options, System.Threading.CancellationToken cancel)
+            public Task EvaluateScriptAsync(IResponse response, TervForge.HtmlRenderer.HtmlParser.Scripting.ScriptOptions options, System.Threading.CancellationToken cancel)
             {
                 Ran.Add(options.Element.Id);
                 return Task.CompletedTask;

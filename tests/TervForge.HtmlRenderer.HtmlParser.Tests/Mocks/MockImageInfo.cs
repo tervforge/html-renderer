@@ -1,7 +1,7 @@
-namespace AngleSharp.Core.Tests.Mocks
+namespace TervForge.HtmlRenderer.HtmlParser.Tests.Mocks
 {
-    using AngleSharp.Dom;
-    using AngleSharp.Media;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Media;
     using System;
 
     class MockImageInfo : IImageInfo

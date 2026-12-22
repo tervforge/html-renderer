@@ -1,6 +1,6 @@
-namespace AngleSharp.Css.Tests.Rules
+namespace TervForge.HtmlRenderer.CssParser.Tests.Rules
 {
-    using AngleSharp.Css.Dom;
+    using TervForge.HtmlRenderer.CssParser.Dom;
     using NUnit.Framework;
     using System.Linq;
     using static CssConstructionFunctions;

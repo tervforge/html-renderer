@@ -1,6 +1,6 @@
-namespace AngleSharp.Css.RenderTree
+namespace TervForge.HtmlRenderer.CssParser.RenderTree
 {
-    using AngleSharp.Css.Values;
+    using TervForge.HtmlRenderer.CssParser.Values;
 
     class RenderValues
     {

@@ -1,11 +1,11 @@
-namespace AngleSharp.Core.Tests.Css
+namespace TervForge.HtmlRenderer.HtmlParser.Tests.Css
 {
-    using AngleSharp.Css;
-    using AngleSharp.Css.Dom;
-    using AngleSharp.Dom;
-    using AngleSharp.Html.Parser;
-    using AngleSharp.Io;
-    using AngleSharp.Text;
+    using TervForge.HtmlRenderer.CssParser;
+    using TervForge.HtmlRenderer.CssParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Parser;
+    using TervForge.HtmlRenderer.HtmlParser.Io;
+    using TervForge.HtmlRenderer.HtmlParser.Text;
     using NUnit.Framework;
     using System;
     using System.Collections;

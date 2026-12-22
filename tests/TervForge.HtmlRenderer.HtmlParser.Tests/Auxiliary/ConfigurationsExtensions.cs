@@ -1,9 +1,9 @@
 ﻿using System;
 using System.Linq;
-using AngleSharp.Io;
+using TervForge.HtmlRenderer.HtmlParser.Io;
 using NUnit.Framework;
 
-namespace AngleSharp.Core.Tests.Auxiliary
+namespace TervForge.HtmlRenderer.HtmlParser.Tests.Auxiliary
 {
     [TestFixture]
     public class ConfigurationsExtensionsTests

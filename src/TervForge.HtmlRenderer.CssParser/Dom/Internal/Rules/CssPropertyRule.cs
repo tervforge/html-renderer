@@ -1,9 +1,9 @@
 #nullable disable
-namespace AngleSharp.Css.Dom
+namespace TervForge.HtmlRenderer.CssParser.Dom
 {
-    using AngleSharp.Css.Parser;
-    using AngleSharp.Css.Values;
-    using AngleSharp.Text;
+    using TervForge.HtmlRenderer.CssParser.Parser;
+    using TervForge.HtmlRenderer.CssParser.Values;
+    using TervForge.HtmlRenderer.HtmlParser.Text;
     using System;
     using System.Diagnostics;
 

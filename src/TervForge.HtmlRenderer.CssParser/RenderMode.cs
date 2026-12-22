@@ -1,4 +1,4 @@
-namespace AngleSharp.Css
+namespace TervForge.HtmlRenderer.CssParser
 {
     /// <summary>
     /// Used by To/ToPixel. If known, defines the axis the unit is in.

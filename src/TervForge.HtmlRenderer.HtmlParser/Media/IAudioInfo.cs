@@ -1,4 +1,4 @@
-﻿namespace AngleSharp.Media
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Media
 {
     /// <summary>
     /// Contains information about a sound file.

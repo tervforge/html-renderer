@@ -1,7 +1,7 @@
-using AngleSharp;
-using AngleSharp.Css;
-using AngleSharp.Dom;
-using AngleSharp.Io;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Io;
 using TervForge.HtmlRenderer.Rendering;
 using TervForge.HtmlRenderer.Skia;
 using SkiaSharp;

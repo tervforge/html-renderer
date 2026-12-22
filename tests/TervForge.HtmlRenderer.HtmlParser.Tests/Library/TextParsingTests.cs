@@ -1,7 +1,7 @@
-namespace AngleSharp.Core.Tests.Library
+namespace TervForge.HtmlRenderer.HtmlParser.Tests.Library
 {
-    using AngleSharp.Common;
-    using AngleSharp.Text;
+    using TervForge.HtmlRenderer.HtmlParser.Common;
+    using TervForge.HtmlRenderer.HtmlParser.Text;
     using NUnit.Framework;
     using System;
 

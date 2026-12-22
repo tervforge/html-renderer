@@ -1,7 +1,7 @@
-namespace AngleSharp.Media.Dom
+namespace TervForge.HtmlRenderer.HtmlParser.Media.Dom
 {
-    using AngleSharp.Attributes;
-    using AngleSharp.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Attributes;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
     using System;
 
     /// <summary>
@@ -72,7 +72,7 @@ namespace AngleSharp.Media.Dom
 
         /// <summary>
         /// Plays the underlying media. The play method of scripts, which gives a promise, is
-        /// <see cref="AngleSharp.Html.Dom.HtmlMediaElementExtensions.PlayAsync"/>.
+        /// <see cref="TervForge.HtmlRenderer.HtmlParser.Html.Dom.HtmlMediaElementExtensions.PlayAsync"/>.
         /// </summary>
         void Play();
 

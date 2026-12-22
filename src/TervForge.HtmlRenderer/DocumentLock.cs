@@ -1,6 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Threading;
-using AngleSharp;
+using TervForge.HtmlRenderer.HtmlParser;
 
 namespace TervForge.HtmlRenderer;
 

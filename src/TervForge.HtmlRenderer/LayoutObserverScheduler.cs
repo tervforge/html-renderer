@@ -2,8 +2,8 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
-using AngleSharp.Browser;
-using AngleSharp.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Browser;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
 
 namespace TervForge.HtmlRenderer;
 

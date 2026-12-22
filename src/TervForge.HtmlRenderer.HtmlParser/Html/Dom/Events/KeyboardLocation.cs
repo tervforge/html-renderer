@@ -1,6 +1,6 @@
-﻿namespace AngleSharp.Html.Dom.Events
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Html.Dom.Events
 {
-    using AngleSharp.Attributes;
+    using TervForge.HtmlRenderer.HtmlParser.Attributes;
 
     /// <summary>
     /// An enumeration over all possible keyboard locations.

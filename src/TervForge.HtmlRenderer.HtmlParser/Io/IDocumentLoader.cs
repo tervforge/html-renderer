@@ -1,4 +1,4 @@
-namespace AngleSharp.Io
+namespace TervForge.HtmlRenderer.HtmlParser.Io
 {
     /// <summary>
     /// Interface used to handle top-level document requests. These requests

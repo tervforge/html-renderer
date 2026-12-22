@@ -1,10 +1,10 @@
-namespace AngleSharp.Core.Tests.Library
+namespace TervForge.HtmlRenderer.HtmlParser.Tests.Library
 {
-    using AngleSharp.Common;
-    using AngleSharp.Dom;
-    using AngleSharp.Html.Dom;
-    using AngleSharp.Html.Parser;
-    using AngleSharp.Html.Parser.Tokens.Struct;
+    using TervForge.HtmlRenderer.HtmlParser.Common;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Parser;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Parser.Tokens.Struct;
     using NUnit.Framework;
     using System;
     using System.Collections.Generic;

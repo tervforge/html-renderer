@@ -1,10 +1,10 @@
-namespace AngleSharp.Css.Values
+namespace TervForge.HtmlRenderer.CssParser.Values
 {
-    using AngleSharp.Css.Converters;
-    using AngleSharp.Css.Dom;
-    using AngleSharp.Css.Parser;
-    using AngleSharp.Css.Parser.Tokens;
-    using AngleSharp.Text;
+    using TervForge.HtmlRenderer.CssParser.Converters;
+    using TervForge.HtmlRenderer.CssParser.Dom;
+    using TervForge.HtmlRenderer.CssParser.Parser;
+    using TervForge.HtmlRenderer.CssParser.Parser.Tokens;
+    using TervForge.HtmlRenderer.HtmlParser.Text;
     using System;
     using System.Collections.Generic;
 

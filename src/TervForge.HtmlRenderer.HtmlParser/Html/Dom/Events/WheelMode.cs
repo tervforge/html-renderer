@@ -1,6 +1,6 @@
-﻿namespace AngleSharp.Html.Dom.Events
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Html.Dom.Events
 {
-    using AngleSharp.Attributes;
+    using TervForge.HtmlRenderer.HtmlParser.Attributes;
 
     /// <summary>
     /// Enumeration with the various mouse wheel modes.

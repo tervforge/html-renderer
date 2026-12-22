@@ -1,6 +1,6 @@
-﻿namespace AngleSharp.Css.Parser
+﻿namespace TervForge.HtmlRenderer.CssParser.Parser
 {
-    using AngleSharp.Attributes;
+    using TervForge.HtmlRenderer.HtmlParser.Attributes;
 
     /// <summary>
     /// A collection of CSS parse error codes.

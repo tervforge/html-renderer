@@ -1,8 +1,8 @@
 namespace TervForge.HtmlRenderer.Tests;
 
-using AngleSharp;
-using AngleSharp.Css;
-using AngleSharp.Dom;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
 
 /// <summary>
 /// Regression coverage for layout observer scheduling when a document has no event loop.

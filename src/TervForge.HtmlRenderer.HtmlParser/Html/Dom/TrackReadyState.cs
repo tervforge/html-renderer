@@ -1,6 +1,6 @@
-﻿namespace AngleSharp.Html.Dom
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Html.Dom
 {
-    using AngleSharp.Attributes;
+    using TervForge.HtmlRenderer.HtmlParser.Attributes;
 
     /// <summary>
     /// An enumeration with track ready state values.

@@ -1,8 +1,8 @@
-namespace AngleSharp.Css.TypedOm
+namespace TervForge.HtmlRenderer.CssParser.TypedOm
 {
-    using AngleSharp.Attributes;
-    using AngleSharp.Css.Dom;
-    using AngleSharp.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Attributes;
+    using TervForge.HtmlRenderer.CssParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
 
     /// <summary>
     /// Extends elements with the typed map of their computed style.

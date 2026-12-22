@@ -1,9 +1,9 @@
 using System.Net;
 using System.Text;
-using AngleSharp;
-using AngleSharp.Css;
-using AngleSharp.Dom;
-using AngleSharp.Io;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Io;
 using SkiaSharp;
 using TervForge.HtmlRenderer.Rendering;
 using TervForge.HtmlRenderer.Skia;
@@ -236,8 +236,8 @@ public sealed class ResponsiveImageSelectionTests
             <html><body><img alt="" src="http://localhost/small.png" srcset="http://localhost/large.png 2x"></body></html>
             """));
         await document.WaitForReadyAsync();
-        var element = (AngleSharp.Html.Dom.IHtmlImageElement)document.QuerySelector("img")!;
-        await AngleSharp.Html.Dom.ImageExtensions.LoadAsync(element, new Url("http://localhost/large.png"), 2d);
+        var element = (TervForge.HtmlRenderer.HtmlParser.Html.Dom.IHtmlImageElement)document.QuerySelector("img")!;
+        await TervForge.HtmlRenderer.HtmlParser.Html.Dom.ImageExtensions.LoadAsync(element, new Url("http://localhost/large.png"), 2d);
 
         var image = SingleDrawnImage(document, CreateDevice(400, devicePixelRatio: 2d));
 

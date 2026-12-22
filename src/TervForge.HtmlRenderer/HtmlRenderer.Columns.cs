@@ -1,12 +1,12 @@
 namespace TervForge.HtmlRenderer;
 
-using AngleSharp.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
 
 using System.Globalization;
 using System.Linq;
 using System.Threading;
 
-using AngleSharp.Css.RenderTree;
+using TervForge.HtmlRenderer.CssParser.RenderTree;
 using TervForge.HtmlRenderer.Rendering;
 
 /// <summary>

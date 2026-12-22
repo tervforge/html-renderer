@@ -4,10 +4,10 @@ using System.Globalization;
 using System.Linq;
 using System.Runtime.CompilerServices;
 
-using AngleSharp.Css.Dom;
-using AngleSharp.Css.Parser;
-using AngleSharp.Css.RenderTree;
-using AngleSharp.Dom;
+using TervForge.HtmlRenderer.CssParser.Dom;
+using TervForge.HtmlRenderer.CssParser.Parser;
+using TervForge.HtmlRenderer.CssParser.RenderTree;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
 using TervForge.HtmlRenderer.Rendering;
 
 /// <summary>
@@ -266,7 +266,7 @@ public sealed partial class HtmlRenderer
     {
         var document = parent.Ref.Owner!;
         var element = document.CreateElement("div");
-        var style = new CssParser(new CssParserOptions(), document.Context).ParseDeclaration(string.Empty)!;
+        var style = new CssParser.Parser.CssParser(new CssParserOptions(), document.Context).ParseDeclaration(string.Empty)!;
 
         foreach (var property in parent.ComputedStyle)
         {

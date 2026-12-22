@@ -1,8 +1,8 @@
-namespace AngleSharp.Html.InputTypes
+namespace TervForge.HtmlRenderer.HtmlParser.Html.InputTypes
 {
-    using AngleSharp.Dom;
-    using AngleSharp.Html.Dom;
-    using AngleSharp.Io.Processors;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Io.Processors;
     using System;
 
     class ImageInputType : BaseInputType

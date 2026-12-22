@@ -3,8 +3,8 @@ using TervForge.HtmlRenderer.Skia.Skia;
 namespace TervForge.HtmlRenderer.Skia;
 
 using System.Linq;
-using AngleSharp.Html.Dom;
-using AngleSharp.Media.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Media.Dom;
 using SkiaSharp;
 
 /// <summary>
@@ -1492,7 +1492,7 @@ sealed class Canvas2DRenderingContext : ICanvasRenderingContext2D, IDisposable
 
     private static string? ResolveLanguage(IHtmlCanvasElement host)
     {
-        for (AngleSharp.Dom.IElement? element = host; element is not null; element = element.ParentElement)
+        for (TervForge.HtmlRenderer.HtmlParser.Dom.IElement? element = host; element is not null; element = element.ParentElement)
         {
             if (element.GetAttribute("lang") is { } language && !string.IsNullOrWhiteSpace(language))
             {

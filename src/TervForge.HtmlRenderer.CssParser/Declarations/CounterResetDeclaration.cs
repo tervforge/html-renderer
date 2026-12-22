@@ -1,8 +1,8 @@
-namespace AngleSharp.Css.Declarations
+namespace TervForge.HtmlRenderer.CssParser.Declarations
 {
-    using AngleSharp.Css.Converters;
-    using AngleSharp.Css.Dom;
-    using AngleSharp.Css.Values;
+    using TervForge.HtmlRenderer.CssParser.Converters;
+    using TervForge.HtmlRenderer.CssParser.Dom;
+    using TervForge.HtmlRenderer.CssParser.Values;
     using System;
 
     static class CounterResetDeclaration

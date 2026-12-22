@@ -1,4 +1,4 @@
-namespace AngleSharp.Css.Dom
+namespace TervForge.HtmlRenderer.CssParser.Dom
 {
     /// <summary>
     /// Represents the modes for flex content, i.e.,

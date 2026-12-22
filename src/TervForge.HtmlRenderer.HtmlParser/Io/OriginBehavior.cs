@@ -1,4 +1,4 @@
-﻿namespace AngleSharp.Io
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Io
 {
     /// <summary>
     /// The default origin behavior states.

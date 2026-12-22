@@ -1,8 +1,8 @@
-namespace AngleSharp.Css.Tests.Rules
+namespace TervForge.HtmlRenderer.CssParser.Tests.Rules
 {
-    using AngleSharp.Css;
-    using AngleSharp.Css.Dom;
-    using AngleSharp.Dom;
+    using TervForge.HtmlRenderer.CssParser;
+    using TervForge.HtmlRenderer.CssParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
     using NUnit.Framework;
     using static CssConstructionFunctions;
 
@@ -149,13 +149,13 @@ namespace AngleSharp.Css.Tests.Rules
         {
             var rule = ParseRule("@view-transition { navigation: none; }");
 
-            Assert.Throws<AngleSharp.Dom.DomException>(() => rule.CssText = "@layer x;" );
+            Assert.Throws<TervForge.HtmlRenderer.HtmlParser.Dom.DomException>(() => rule.CssText = "@layer x;" );
         }
 
         [Test]
         public void ViewTransitionRulePreservesCommentsWhenRequested()
         {
-            var sheet = ParseStyleSheet("@view-transition { /*vt*/ navigation: auto; }", new AngleSharp.Css.Parser.CssParserOptions { IsIncludingUnknownDeclarations = true });
+            var sheet = ParseStyleSheet("@view-transition { /*vt*/ navigation: auto; }", new TervForge.HtmlRenderer.CssParser.Parser.CssParserOptions { IsIncludingUnknownDeclarations = true });
 
             var result = sheet.ToCss(new CssSerializationOptions { PreserveComments = true });
 

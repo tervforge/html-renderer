@@ -1,7 +1,7 @@
 namespace TervForge.HtmlRenderer.Tests;
 
-using AngleSharp;
-using AngleSharp.Css;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
 using SkiaSharp;
 using TervForge.HtmlRenderer;
 using TervForge.HtmlRenderer.Rendering;
@@ -95,7 +95,7 @@ public sealed class TextDecorationConformanceTests
     private static bool IsDecorationPixel(SKColor color) =>
         color.Alpha > 0 && color.Red > 160 && color.Green < 120 && color.Blue < 120;
 
-    private static async Task<AngleSharp.Dom.IDocument> ParseAsync(string html)
+    private static async Task<TervForge.HtmlRenderer.HtmlParser.Dom.IDocument> ParseAsync(string html)
     {
         var context = BrowsingContext.New(Configuration.Default.WithCss());
         return await context.OpenAsync(request => request.Content(html));

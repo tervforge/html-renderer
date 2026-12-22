@@ -1,7 +1,7 @@
-﻿namespace AngleSharp.Media.Dom
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Media.Dom
 {
-    using AngleSharp.Attributes;
-    using AngleSharp.Html.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Attributes;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
     using System;
 
     /// <summary>

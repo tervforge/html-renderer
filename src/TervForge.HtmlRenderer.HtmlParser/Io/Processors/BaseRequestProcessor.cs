@@ -1,6 +1,6 @@
-namespace AngleSharp.Io.Processors
+namespace TervForge.HtmlRenderer.HtmlParser.Io.Processors
 {
-    using AngleSharp.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
     using System;
     using System.Diagnostics;
     using System.Threading.Tasks;

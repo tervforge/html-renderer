@@ -1,8 +1,8 @@
-namespace AngleSharp.Html.LinkRels
+namespace TervForge.HtmlRenderer.HtmlParser.Html.LinkRels
 {
-    using AngleSharp.Dom;
-    using AngleSharp.Html.Dom;
-    using AngleSharp.Io.Processors;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Io.Processors;
     using System.Threading.Tasks;
 
     class StyleSheetLinkRelation : BaseLinkRelation

@@ -1,10 +1,10 @@
 #nullable disable
-namespace AngleSharp.Css.Tests.Styling
+namespace TervForge.HtmlRenderer.CssParser.Tests.Styling
 {
-    using AngleSharp.Css.Dom;
-    using AngleSharp.Css.RenderTree;
-    using AngleSharp.Css.Values;
-    using AngleSharp.Dom;
+    using TervForge.HtmlRenderer.CssParser.Dom;
+    using TervForge.HtmlRenderer.CssParser.RenderTree;
+    using TervForge.HtmlRenderer.CssParser.Values;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
     using NUnit.Framework;
     using System;
     using System.Collections;

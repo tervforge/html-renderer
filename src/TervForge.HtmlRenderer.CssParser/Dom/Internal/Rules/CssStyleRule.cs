@@ -1,9 +1,9 @@
 #nullable enable annotations
 #nullable disable warnings
-namespace AngleSharp.Css.Dom
+namespace TervForge.HtmlRenderer.CssParser.Dom
 {
-    using AngleSharp.Css;
-    using AngleSharp.Dom;
+    using TervForge.HtmlRenderer.CssParser;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
     using System;
     using System.Collections.Generic;
     using System.Diagnostics;

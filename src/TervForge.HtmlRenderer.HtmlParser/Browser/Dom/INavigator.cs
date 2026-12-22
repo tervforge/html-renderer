@@ -1,6 +1,6 @@
-﻿namespace AngleSharp.Browser.Dom
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Browser.Dom
 {
-    using AngleSharp.Attributes;
+    using TervForge.HtmlRenderer.HtmlParser.Attributes;
 
     /// <summary>
     /// Represents the navigator information of a browsing context.

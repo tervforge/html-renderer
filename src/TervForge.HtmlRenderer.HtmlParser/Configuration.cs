@@ -1,18 +1,18 @@
-namespace AngleSharp
+namespace TervForge.HtmlRenderer.HtmlParser
 {
-    using AngleSharp.Browser;
-    using AngleSharp.Css;
-    using AngleSharp.Css.Parser;
-    using AngleSharp.Dom;
-    using AngleSharp.Dom.Events;
-    using AngleSharp.Html;
-    using AngleSharp.Html.Dom;
-    using AngleSharp.Html.Forms.Submitters;
-    using AngleSharp.Html.Parser;
-    using AngleSharp.Mathml;
-    using AngleSharp.Mathml.Dom;
-    using AngleSharp.Svg;
-    using AngleSharp.Svg.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Browser;
+    using TervForge.HtmlRenderer.CssParser;
+    using TervForge.HtmlRenderer.CssParser.Parser;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Dom.Events;
+    using TervForge.HtmlRenderer.HtmlParser.Html;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Forms.Submitters;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Parser;
+    using TervForge.HtmlRenderer.HtmlParser.Mathml;
+    using TervForge.HtmlRenderer.HtmlParser.Mathml.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Svg;
+    using TervForge.HtmlRenderer.HtmlParser.Svg.Dom;
     using System;
     using System.Collections.Generic;
     using Html.Construction;

@@ -1,7 +1,7 @@
 namespace TervForge.HtmlRenderer.Tests;
 
-using AngleSharp;
-using AngleSharp.Css;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
 using TervForge.HtmlRenderer.Rendering;
 
 /// <summary>
@@ -275,7 +275,7 @@ public sealed class TableSpanTests
         return cells;
     }
 
-    private static async Task<AngleSharp.Dom.IDocument> ParseAsync(string tableHtml)
+    private static async Task<TervForge.HtmlRenderer.HtmlParser.Dom.IDocument> ParseAsync(string tableHtml)
     {
         var context = BrowsingContext.New(Configuration.Default.WithCss());
 

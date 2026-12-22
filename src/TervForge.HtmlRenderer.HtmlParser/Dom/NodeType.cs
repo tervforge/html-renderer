@@ -1,6 +1,6 @@
-﻿namespace AngleSharp.Dom
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Dom
 {
-    using AngleSharp.Attributes;
+    using TervForge.HtmlRenderer.HtmlParser.Attributes;
 
     /// <summary>
     /// Contains an enumeration of various node types.

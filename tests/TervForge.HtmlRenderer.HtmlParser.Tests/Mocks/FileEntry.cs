@@ -1,7 +1,7 @@
-﻿namespace AngleSharp.Core.Tests.Mocks
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Tests.Mocks
 {
-    using AngleSharp.Io.Dom;
-    using AngleSharp.Io;
+    using TervForge.HtmlRenderer.HtmlParser.Io.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Io;
     using System;
     using System.IO;
 

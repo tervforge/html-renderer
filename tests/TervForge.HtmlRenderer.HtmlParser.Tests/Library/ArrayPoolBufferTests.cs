@@ -1,4 +1,4 @@
-namespace AngleSharp.Core.Tests.Library;
+namespace TervForge.HtmlRenderer.HtmlParser.Tests.Library;
 
 using System;
 using System.Text;
@@ -163,7 +163,7 @@ public class ArrayPoolBufferTests
     {
         var content = Convert.FromBase64String("PHNjcmlwdD58PCEtLTxzY3JpcHQ+AAAAAAAAAAAAAA==");
         var html = Encoding.UTF8.GetString(content);
-        var parser = new AngleSharp.Html.Parser.HtmlParser();
+        var parser = new TervForge.HtmlRenderer.HtmlParser.Html.Parser.HtmlParser();
         parser.ParseDocument(html.ToCharArray(), 0);
     }
 }

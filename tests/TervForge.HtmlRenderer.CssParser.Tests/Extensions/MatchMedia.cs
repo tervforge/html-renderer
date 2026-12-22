@@ -1,9 +1,9 @@
 #nullable disable
-namespace AngleSharp.Css.Tests.Extensions
+namespace TervForge.HtmlRenderer.CssParser.Tests.Extensions
 {
-    using AngleSharp.Css.Dom;
-    using AngleSharp.Dom;
-    using AngleSharp.Html.Parser;
+    using TervForge.HtmlRenderer.CssParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Parser;
     using NUnit.Framework;
     using System.Linq;
 
@@ -96,14 +96,14 @@ namespace AngleSharp.Css.Tests.Extensions
         };
 
         private static System.Collections.Generic.IEnumerable<System.String> AllProperties() =>
-            typeof(ICssStyleDeclaration).Assembly.GetType("AngleSharp.Css.PropertyNames")
+            typeof(ICssStyleDeclaration).Assembly.GetType("TervForge.HtmlRenderer.CssParser.PropertyNames")
                 .GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
                 .Select(m => (System.String)m.GetValue(null));
 
         private static ILookup<System.String, System.Reflection.MethodInfo> ScriptMembers() =>
             typeof(StyleDeclarationExtensions).GetMethods()
-                .SelectMany(m => m.GetCustomAttributes(typeof(AngleSharp.Attributes.DomNameAttribute), false)
-                    .Cast<AngleSharp.Attributes.DomNameAttribute>()
+                .SelectMany(m => m.GetCustomAttributes(typeof(TervForge.HtmlRenderer.HtmlParser.Attributes.DomNameAttribute), false)
+                    .Cast<TervForge.HtmlRenderer.HtmlParser.Attributes.DomNameAttribute>()
                     .Select(n => new { n.OfficialName, Method = m }))
                 .ToLookup(m => m.OfficialName, m => m.Method);
 
@@ -138,7 +138,7 @@ namespace AngleSharp.Css.Tests.Extensions
         public void EveryMemberIsAnAccessor()
         {
             var plain = typeof(StyleDeclarationExtensions).GetMethods()
-                .Where(m => m.IsDefined(typeof(AngleSharp.Attributes.DomNameAttribute), false) && !m.IsDefined(typeof(AngleSharp.Attributes.DomAccessorAttribute), false))
+                .Where(m => m.IsDefined(typeof(TervForge.HtmlRenderer.HtmlParser.Attributes.DomNameAttribute), false) && !m.IsDefined(typeof(TervForge.HtmlRenderer.HtmlParser.Attributes.DomAccessorAttribute), false))
                 .Select(m => m.Name)
                 .ToArray();
 
@@ -183,9 +183,9 @@ namespace AngleSharp.Css.Tests.Extensions
             DomEventHandler listener = (_, _) => calls++;
 
             list.AddListener(listener);
-            list.Dispatch(new AngleSharp.Dom.Events.Event("change"));
+            list.Dispatch(new TervForge.HtmlRenderer.HtmlParser.Dom.Events.Event("change"));
             list.RemoveListener(listener);
-            list.Dispatch(new AngleSharp.Dom.Events.Event("change"));
+            list.Dispatch(new TervForge.HtmlRenderer.HtmlParser.Dom.Events.Event("change"));
 
             Assert.AreEqual(1, calls);
         }

@@ -1,4 +1,4 @@
-namespace AngleSharp.Css.Values
+namespace TervForge.HtmlRenderer.CssParser.Values
 {
     /// <summary>
     /// Functionality for computing transformation.

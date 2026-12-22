@@ -1,4 +1,4 @@
-namespace AngleSharp.Html
+namespace TervForge.HtmlRenderer.HtmlParser.Html
 {
     using System;
 

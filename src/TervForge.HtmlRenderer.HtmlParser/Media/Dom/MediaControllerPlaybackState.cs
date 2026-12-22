@@ -1,6 +1,6 @@
-﻿namespace AngleSharp.Media.Dom
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Media.Dom
 {
-    using AngleSharp.Attributes;
+    using TervForge.HtmlRenderer.HtmlParser.Attributes;
 
     /// <summary>
     /// An enumeration over the various playback states.

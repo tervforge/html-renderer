@@ -2,8 +2,8 @@ using TervForge.HtmlRenderer.Skia.Skia;
 
 namespace TervForge.HtmlRenderer.Tests;
 
-using AngleSharp;
-using AngleSharp.Css;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
 using TervForge.HtmlRenderer.Rendering;
 using TervForge.HtmlRenderer.Skia;
 
@@ -300,7 +300,7 @@ public sealed class TextShapingTests
     {
         var browsingContext = BrowsingContext.New(Configuration.Default.WithCss());
         var document = await browsingContext.OpenAsync(request => request.Content("<canvas width='100' height='60'></canvas>"));
-        var context = new Canvas2DRenderingContext((AngleSharp.Html.Dom.IHtmlCanvasElement)document.QuerySelector("canvas")!);
+        var context = new Canvas2DRenderingContext((TervForge.HtmlRenderer.HtmlParser.Html.Dom.IHtmlCanvasElement)document.QuerySelector("canvas")!);
         context.SetFont("24px sans-serif");
         draw(context);
 

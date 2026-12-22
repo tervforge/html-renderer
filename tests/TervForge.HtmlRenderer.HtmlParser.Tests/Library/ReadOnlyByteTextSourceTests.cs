@@ -1,12 +1,12 @@
-namespace AngleSharp.Core.Tests.Library;
+namespace TervForge.HtmlRenderer.HtmlParser.Tests.Library;
 
 using System;
 using System.Buffers;
 using System.IO;
 using System.Linq;
 using System.Text;
-using AngleSharp.Html.Parser;
-using AngleSharp.Text;
+using TervForge.HtmlRenderer.HtmlParser.Html.Parser;
+using TervForge.HtmlRenderer.HtmlParser.Text;
 using NUnit.Framework;
 
 [TestFixture]

@@ -1,5 +1,5 @@
 #nullable disable
-namespace AngleSharp.Text;
+namespace TervForge.HtmlRenderer.HtmlParser.Text;
 
 using System;
 using System.Diagnostics.CodeAnalysis;

@@ -1,8 +1,8 @@
 using System.Linq;
 using System.Runtime.CompilerServices;
-using AngleSharp;
-using AngleSharp.Css;
-using AngleSharp.Css.Dom;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
+using TervForge.HtmlRenderer.CssParser.Dom;
 
 namespace TervForge.HtmlRenderer;
 

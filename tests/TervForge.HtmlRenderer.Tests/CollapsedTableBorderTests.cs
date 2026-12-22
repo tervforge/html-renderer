@@ -1,7 +1,7 @@
-using AngleSharp;
-using AngleSharp.Css;
-using AngleSharp.Dom.Geometry;
-using AngleSharp.Dom;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
+using TervForge.HtmlRenderer.HtmlParser.Dom.Geometry;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
 
 namespace TervForge.HtmlRenderer.Tests;
 

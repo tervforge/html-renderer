@@ -1,9 +1,9 @@
 namespace TervForge.HtmlRenderer.Tests;
 
-using AngleSharp;
-using AngleSharp.Css;
-using AngleSharp.Dom;
-using AngleSharp.Dom.Events;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Dom.Events;
 
 /// <summary>
 /// The ResizeObserver: what it tells about the sizes of elements.
@@ -257,9 +257,9 @@ public sealed class ResizeObserverTests
     [Fact]
     public async Task ElementInAFrameHasTheSizeTheFrameGivesIt()
     {
-        var context = BrowsingContext.New(Configuration.Default.WithCss().WithRenderDevice(Device).WithDefaultLoader(new AngleSharp.Io.LoaderOptions { IsResourceLoadingEnabled = true }));
+        var context = BrowsingContext.New(Configuration.Default.WithCss().WithRenderDevice(Device).WithDefaultLoader(new TervForge.HtmlRenderer.HtmlParser.Io.LoaderOptions { IsResourceLoadingEnabled = true }));
         var document = await context.OpenAsync(request => request.Address("https://example.com/").Content("""<!doctype html><html><body style="margin: 0"><iframe style="border: 0; display: block; width: 100px; height: 100px"></iframe></body></html>"""));
-        var frame = (AngleSharp.Html.Dom.IHtmlInlineFrameElement)document.QuerySelector("iframe")!;
+        var frame = (TervForge.HtmlRenderer.HtmlParser.Html.Dom.IHtmlInlineFrameElement)document.QuerySelector("iframe")!;
         frame.SetAttribute("srcdoc", """<!doctype html><html><body style="margin: 0"><div id="t" style="height: 50px"></div></body></html>""");
         await Eventually(() => frame.ContentDocument?.GetElementById("t") is not null);
         var probe = new Probe();

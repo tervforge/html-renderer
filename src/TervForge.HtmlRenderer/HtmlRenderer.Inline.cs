@@ -4,10 +4,10 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 
-using AngleSharp.Css.Dom;
-using AngleSharp.Css.RenderTree;
-using AngleSharp.Dom;
-using AngleSharp.Html.Dom;
+using TervForge.HtmlRenderer.CssParser.Dom;
+using TervForge.HtmlRenderer.CssParser.RenderTree;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
 using TervForge.HtmlRenderer.Rendering;
 
 /// <summary>

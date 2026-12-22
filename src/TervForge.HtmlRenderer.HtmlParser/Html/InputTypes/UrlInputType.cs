@@ -1,7 +1,7 @@
-namespace AngleSharp.Html.InputTypes
+namespace TervForge.HtmlRenderer.HtmlParser.Html.InputTypes
 {
-    using AngleSharp.Dom;
-    using AngleSharp.Html.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
     using System;
 
     class UrlInputType : BaseInputType

@@ -1,6 +1,6 @@
-namespace AngleSharp.Dom.Events
+namespace TervForge.HtmlRenderer.HtmlParser.Dom.Events
 {
-    using AngleSharp.Io;
+    using TervForge.HtmlRenderer.HtmlParser.Io;
 
     /// <summary>
     /// The event that is published in case of new request.

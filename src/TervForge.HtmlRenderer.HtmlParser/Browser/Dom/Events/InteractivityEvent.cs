@@ -1,6 +1,6 @@
-namespace AngleSharp.Browser.Dom.Events
+namespace TervForge.HtmlRenderer.HtmlParser.Browser.Dom.Events
 {
-    using AngleSharp.Dom.Events;
+    using TervForge.HtmlRenderer.HtmlParser.Dom.Events;
     using System;
     using System.Diagnostics.CodeAnalysis;
     using System.Threading.Tasks;

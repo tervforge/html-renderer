@@ -1,10 +1,10 @@
-namespace AngleSharp.Core.Tests.Vulnerabilities;
+namespace TervForge.HtmlRenderer.HtmlParser.Tests.Vulnerabilities;
 
 using System;
 using System.Diagnostics;
 using System.Linq;
-using AngleSharp.Dom;
-using AngleSharp.Html.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
 using NUnit.Framework;
 
 /// <summary>

@@ -1,4 +1,4 @@
-namespace AngleSharp;
+namespace TervForge.HtmlRenderer.HtmlParser;
 
 using System;
 using System.Collections.Generic;
@@ -7,9 +7,9 @@ using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using AngleSharp.Dom;
-using AngleSharp.Html;
-using AngleSharp.Html.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Html;
+using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
 
 // Advances the DOM serializer only when the consumer reads. The document and
 // formatter remain caller-owned for the stream's lifetime.

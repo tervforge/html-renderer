@@ -1,7 +1,7 @@
-namespace AngleSharp.Core.Tests.External
+namespace TervForge.HtmlRenderer.HtmlParser.Tests.External
 {
-    using AngleSharp.Dom;
-    using AngleSharp.Io;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Io;
     using System;
     using System.IO;
     using System.Net;

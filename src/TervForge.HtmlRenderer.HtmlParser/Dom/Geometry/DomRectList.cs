@@ -1,7 +1,7 @@
 
-namespace AngleSharp.Dom.Geometry;
+namespace TervForge.HtmlRenderer.HtmlParser.Dom.Geometry;
 
-using AngleSharp.Attributes;
+using TervForge.HtmlRenderer.HtmlParser.Attributes;
 using System;
 using System.Collections;
 using System.Collections.Generic;

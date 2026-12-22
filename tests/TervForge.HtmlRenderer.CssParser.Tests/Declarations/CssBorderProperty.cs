@@ -1,10 +1,10 @@
-using AngleSharp.Css.Dom;
-using AngleSharp.Css.Parser;
+using TervForge.HtmlRenderer.CssParser.Dom;
+using TervForge.HtmlRenderer.CssParser.Parser;
 using System;
 
-namespace AngleSharp.Css.Tests.Declarations
+namespace TervForge.HtmlRenderer.CssParser.Tests.Declarations
 {
-    using AngleSharp.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
     using NUnit.Framework;
     using static CssConstructionFunctions;
 

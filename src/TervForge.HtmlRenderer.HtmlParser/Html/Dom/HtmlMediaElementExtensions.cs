@@ -1,6 +1,6 @@
-namespace AngleSharp.Html.Dom
+namespace TervForge.HtmlRenderer.HtmlParser.Html.Dom
 {
-    using AngleSharp.Attributes;
+    using TervForge.HtmlRenderer.HtmlParser.Attributes;
     using System.Threading.Tasks;
 
     /// <summary>
@@ -10,7 +10,7 @@ namespace AngleSharp.Html.Dom
     public static class HtmlMediaElementExtensions
     {
         /// <summary>
-        /// Plays the media, like <see cref="AngleSharp.Media.Dom.IMediaController.Play"/>, and
+        /// Plays the media, like <see cref="TervForge.HtmlRenderer.HtmlParser.Media.Dom.IMediaController.Play"/>, and
         /// gives a task that completes once it plays. It fails with an AbortError if the media
         /// is paused (or loads another resource) before, with a NotSupportedError if its
         /// resource can't be played, and with what the controller of the resource throws

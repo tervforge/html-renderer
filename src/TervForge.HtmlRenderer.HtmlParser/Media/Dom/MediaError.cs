@@ -1,4 +1,4 @@
-namespace AngleSharp.Media.Dom
+namespace TervForge.HtmlRenderer.HtmlParser.Media.Dom
 {
     /// <summary>
     /// The error of a media element that failed to load its resource.

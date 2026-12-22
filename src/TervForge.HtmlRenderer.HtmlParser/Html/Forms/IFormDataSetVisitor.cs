@@ -1,6 +1,6 @@
-﻿namespace AngleSharp.Html.Forms
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Html.Forms
 {
-    using AngleSharp.Io.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Io.Dom;
     using System;
 
     /// <summary>

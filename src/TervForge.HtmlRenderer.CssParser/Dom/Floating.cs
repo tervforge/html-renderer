@@ -1,4 +1,4 @@
-namespace AngleSharp.Css.Dom
+namespace TervForge.HtmlRenderer.CssParser.Dom
 {
     /// <summary>
     /// All possible values for taking an element out of its normal flow.

@@ -1,8 +1,8 @@
-namespace AngleSharp.Css.Tests.Rules
+namespace TervForge.HtmlRenderer.CssParser.Tests.Rules
 {
-    using AngleSharp.Css;
-    using AngleSharp.Css.Dom;
-    using AngleSharp.Dom;
+    using TervForge.HtmlRenderer.CssParser;
+    using TervForge.HtmlRenderer.CssParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
     using NUnit.Framework;
     using static CssConstructionFunctions;
 
@@ -95,7 +95,7 @@ namespace AngleSharp.Css.Tests.Rules
         {
             var rule = ParseRule("@scope (.panel) { .title { color: red; } }");
 
-            Assert.Throws<AngleSharp.Dom.DomException>(() => rule.CssText = "@layer utilities;");
+            Assert.Throws<TervForge.HtmlRenderer.HtmlParser.Dom.DomException>(() => rule.CssText = "@layer utilities;");
         }
 
         [Test]

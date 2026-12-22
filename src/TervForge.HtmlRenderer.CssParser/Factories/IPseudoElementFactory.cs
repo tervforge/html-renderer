@@ -1,6 +1,6 @@
-﻿namespace AngleSharp.Css
+﻿namespace TervForge.HtmlRenderer.CssParser
 {
-    using AngleSharp.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
     using System;
 
     /// <summary>

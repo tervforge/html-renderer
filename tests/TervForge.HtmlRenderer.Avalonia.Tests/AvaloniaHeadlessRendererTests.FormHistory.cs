@@ -1,5 +1,5 @@
-using AngleSharp.Dom;
-using AngleSharp.Html.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;

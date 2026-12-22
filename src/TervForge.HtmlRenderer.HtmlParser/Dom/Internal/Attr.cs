@@ -1,7 +1,7 @@
-namespace AngleSharp.Dom
+namespace TervForge.HtmlRenderer.HtmlParser.Dom
 {
-    using AngleSharp.Dom.Events;
-    using AngleSharp.Text;
+    using TervForge.HtmlRenderer.HtmlParser.Dom.Events;
+    using TervForge.HtmlRenderer.HtmlParser.Text;
     using System;
     using System.IO;
     using Common;

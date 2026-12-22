@@ -1,6 +1,6 @@
-﻿namespace AngleSharp.Svg.Dom
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Svg.Dom
 {
-    using AngleSharp.Attributes;
+    using TervForge.HtmlRenderer.HtmlParser.Attributes;
 
     /// <summary>
     /// Represents the desc SVG element.

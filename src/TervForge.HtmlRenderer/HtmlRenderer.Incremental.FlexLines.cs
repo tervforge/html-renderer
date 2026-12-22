@@ -1,8 +1,8 @@
 namespace TervForge.HtmlRenderer;
 
 using System.Linq;
-using AngleSharp.Css.RenderTree;
-using AngleSharp.Dom;
+using TervForge.HtmlRenderer.CssParser.RenderTree;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
 
 /// <summary>
 /// Laying out again one line of a flex row whose item only wants another height. Text changing

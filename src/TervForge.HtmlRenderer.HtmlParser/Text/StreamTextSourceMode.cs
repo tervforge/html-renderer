@@ -1,4 +1,4 @@
-﻿namespace AngleSharp.Text;
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Text;
 
 internal enum StreamTextSourceMode : byte
 {

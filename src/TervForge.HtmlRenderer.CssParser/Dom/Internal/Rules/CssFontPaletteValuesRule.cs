@@ -1,5 +1,5 @@
 #nullable disable
-namespace AngleSharp.Css.Dom
+namespace TervForge.HtmlRenderer.CssParser.Dom
 {
     using System;
     using System.Diagnostics;

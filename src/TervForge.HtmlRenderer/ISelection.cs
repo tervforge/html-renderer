@@ -1,5 +1,5 @@
-using AngleSharp.Attributes;
-using AngleSharp.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Attributes;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
 
 namespace TervForge.HtmlRenderer;
 

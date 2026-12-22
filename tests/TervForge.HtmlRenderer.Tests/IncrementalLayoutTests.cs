@@ -1,6 +1,6 @@
-using AngleSharp;
-using AngleSharp.Css;
-using AngleSharp.Dom;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
 
 namespace TervForge.HtmlRenderer.Tests;
 
@@ -703,7 +703,7 @@ public sealed class IncrementalLayoutTests
               <body><div style="display: flex"><input id="field" placeholder="Search"><p id="next">Next</p></div><p id="after">After</p></body>
             </html>
             """);
-        var input = (AngleSharp.Html.Dom.IHtmlInputElement)document.GetElementById("field")!;
+        var input = (TervForge.HtmlRenderer.HtmlParser.Html.Dom.IHtmlInputElement)document.GetElementById("field")!;
         harness.PrepareFrame();
 
         input.SetAttribute("value", "typed");
@@ -731,7 +731,7 @@ public sealed class IncrementalLayoutTests
               <body><div style="display: flex"><input id="field" placeholder="Search" value="a"><p id="next">Next</p></div><p id="after">After</p></body>
             </html>
             """);
-        var input = (AngleSharp.Html.Dom.IHtmlInputElement)document.GetElementById("field")!;
+        var input = (TervForge.HtmlRenderer.HtmlParser.Html.Dom.IHtmlInputElement)document.GetElementById("field")!;
         harness.PrepareFrame();
 
         input.SetAttribute("value", "ab");

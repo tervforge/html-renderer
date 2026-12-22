@@ -1,7 +1,7 @@
-﻿namespace AngleSharp.Browser.Dom
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Browser.Dom
 {
-    using AngleSharp.Attributes;
-    using AngleSharp.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Attributes;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
 
     /// <summary>
     /// Provides a way to cache web resources to improve performance, reduce

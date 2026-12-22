@@ -1,4 +1,4 @@
-using AngleSharp.Attributes;
+using TervForge.HtmlRenderer.HtmlParser.Attributes;
 
 namespace TervForge.HtmlRenderer;
 

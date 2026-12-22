@@ -1,9 +1,9 @@
-namespace AngleSharp.Css.Tests.Extensions
+namespace TervForge.HtmlRenderer.CssParser.Tests.Extensions
 {
-    using AngleSharp.Css.Dom;
-    using AngleSharp.Css.RenderTree;
-    using AngleSharp.Dom;
-    using AngleSharp.Io;
+    using TervForge.HtmlRenderer.CssParser.Dom;
+    using TervForge.HtmlRenderer.CssParser.RenderTree;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Io;
     using NUnit.Framework;
     using System.Collections.Generic;
     using System.Linq;

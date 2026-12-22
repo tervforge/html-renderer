@@ -1,4 +1,4 @@
-﻿namespace AngleSharp.Dom
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Dom
 {
     /// <summary>
     /// Defines the callback signature for a mutation event.

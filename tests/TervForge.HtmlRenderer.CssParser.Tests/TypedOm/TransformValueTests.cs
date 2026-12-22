@@ -1,9 +1,9 @@
 #nullable disable
-namespace AngleSharp.Css.Tests.TypedOm
+namespace TervForge.HtmlRenderer.CssParser.Tests.TypedOm
 {
-    using AngleSharp.Css.Dom;
-    using AngleSharp.Css.TypedOm;
-    using AngleSharp.Css.Values;
+    using TervForge.HtmlRenderer.CssParser.Dom;
+    using TervForge.HtmlRenderer.CssParser.TypedOm;
+    using TervForge.HtmlRenderer.CssParser.Values;
     using NUnit.Framework;
     using System;
     using static CssConstructionFunctions;

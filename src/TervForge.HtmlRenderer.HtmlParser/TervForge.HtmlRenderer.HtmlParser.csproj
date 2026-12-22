@@ -3,7 +3,7 @@
     <AssemblyName>AngleSharp</AssemblyName>
     <AssemblyVersion>1.11.3.0</AssemblyVersion>
     <FileVersion>1.11.3.0</FileVersion>
-    <RootNamespace>AngleSharp</RootNamespace>
+    <RootNamespace>TervForge.HtmlRenderer.HtmlParser</RootNamespace>
     <TargetFramework>net10.0</TargetFramework>
     <Copyright>Copyright 2013-2026, AngleSharp.</Copyright>
     <Product>AngleSharp</Product>

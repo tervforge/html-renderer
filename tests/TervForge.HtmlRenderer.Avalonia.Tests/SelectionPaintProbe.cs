@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Text;
-using AngleSharp;
-using AngleSharp.Css;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
 using SkiaSharp;
 using TervForge.HtmlRenderer.Skia.Skia;
 using Xunit.Abstractions;

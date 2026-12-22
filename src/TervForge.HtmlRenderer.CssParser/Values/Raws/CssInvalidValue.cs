@@ -1,6 +1,6 @@
-namespace AngleSharp.Css.Values
+namespace TervForge.HtmlRenderer.CssParser.Values
 {
-    using AngleSharp.Css.Dom;
+    using TervForge.HtmlRenderer.CssParser.Dom;
     using System;
 
     // Unlike a missing declaration, guaranteed-invalid is inherited as-is and

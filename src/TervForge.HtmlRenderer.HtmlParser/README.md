@@ -1,12 +1,12 @@
 # TervForge HTML Parser
 
-A C#/.NET fork of [AngleSharp](https://github.com/AngleSharp/AngleSharp) maintained in the TervForge HTML Renderer repository. The NuGet package is `TervForge.HtmlRenderer.HtmlParser` and the public assembly and namespaces use `AngleSharp`. It builds for .NET 10.
+A C#/.NET fork of [AngleSharp](https://github.com/AngleSharp/AngleSharp) maintained in the TervForge HTML Renderer repository. The NuGet package is `TervForge.HtmlRenderer.HtmlParser` and its public namespaces start with `TervForge.HtmlRenderer.HtmlParser`. It builds for .NET 10.
 
 ## Parse an HTML document
 
 ```csharp
 using System;
-using AngleSharp.Html.Parser;
+using TervForge.HtmlRenderer.HtmlParser.Html.Parser;
 
 var parser = new HtmlParser();
 using var document = parser.ParseDocument("""

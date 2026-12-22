@@ -1,9 +1,9 @@
 namespace TervForge.HtmlRenderer.Tests;
 
 using System.Text;
-using AngleSharp;
-using AngleSharp.Css;
-using AngleSharp.Html.Dom;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
+using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
 
 /// <summary>
 /// Elements styled alike share the creation of their style maps, which must give the same frame

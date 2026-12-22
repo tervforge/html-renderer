@@ -1,6 +1,6 @@
-namespace AngleSharp.Html.Parser.Tokens
+namespace TervForge.HtmlRenderer.HtmlParser.Html.Parser.Tokens
 {
-    using AngleSharp.Text;
+    using TervForge.HtmlRenderer.HtmlParser.Text;
     using System;
 
     /// <summary>

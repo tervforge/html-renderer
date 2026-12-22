@@ -1,7 +1,7 @@
 namespace TervForge.HtmlRenderer.Rendering;
 
 using System.Linq;
-using AngleSharp.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
 
 /// <summary>
 /// The result of hit testing a <see cref="HitTestMap"/>.

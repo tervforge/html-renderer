@@ -1,4 +1,4 @@
-namespace AngleSharp.Css.Tests.Parsing
+namespace TervForge.HtmlRenderer.CssParser.Tests.Parsing
 {
     using NUnit.Framework;
     using static CssConstructionFunctions;

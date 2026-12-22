@@ -1,9 +1,9 @@
 namespace TervForge.HtmlRenderer.Tests;
 
-using AngleSharp;
-using AngleSharp.Css;
-using AngleSharp.Css.Dom;
-using AngleSharp.Dom;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
+using TervForge.HtmlRenderer.CssParser.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
 
 /// <summary>
 /// The faces of an <c>@font-face</c> rule are created once and kept while the rule says the same:

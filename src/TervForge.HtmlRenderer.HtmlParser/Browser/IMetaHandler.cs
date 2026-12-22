@@ -1,6 +1,6 @@
-namespace AngleSharp.Browser
+namespace TervForge.HtmlRenderer.HtmlParser.Browser
 {
-    using AngleSharp.Html.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
 
     /// <summary>
     /// Defines the interface to be used for handling meta data.

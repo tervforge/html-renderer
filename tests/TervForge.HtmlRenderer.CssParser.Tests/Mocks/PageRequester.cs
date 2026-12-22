@@ -1,9 +1,9 @@
 #nullable disable
-namespace AngleSharp.Css.Tests.Mocks
+namespace TervForge.HtmlRenderer.CssParser.Tests.Mocks
 {
-    using AngleSharp.Dom;
-    using AngleSharp.Io;
-    using AngleSharp.Text;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Io;
+    using TervForge.HtmlRenderer.HtmlParser.Text;
     using System;
     using System.IO;
     using System.Net;

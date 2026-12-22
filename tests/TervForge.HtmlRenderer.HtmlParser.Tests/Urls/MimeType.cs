@@ -1,6 +1,6 @@
-namespace AngleSharp.Core.Tests.Urls
+namespace TervForge.HtmlRenderer.HtmlParser.Tests.Urls
 {
-    using AngleSharp.Io;
+    using TervForge.HtmlRenderer.HtmlParser.Io;
     using NUnit.Framework;
     using System.Linq;
 

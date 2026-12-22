@@ -1,8 +1,8 @@
-using AngleSharp;
-using AngleSharp.Css;
-using AngleSharp.Dom;
-using AngleSharp.Html.Dom;
-using AngleSharp.Io;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Io;
 using SkiaSharp;
 
 using System.Diagnostics;
@@ -234,7 +234,7 @@ public sealed class BrowserIntegrationTests
     {
         var document = await LoadAsync("<style>body { margin: 0 }</style><div id=d style='position: absolute; left: 10px; top: 20px; width: 100px; height: 100px; border: 1px solid red'></div>");
         var target = document.GetElementById("d")!;
-        var ev = new AngleSharp.Html.Dom.Events.MouseEvent("click", true, true, document.DefaultView, 0, 0, 0, 40, 50);
+        var ev = new TervForge.HtmlRenderer.HtmlParser.Html.Dom.Events.MouseEvent("click", true, true, document.DefaultView, 0, 0, 0, 40, 50);
         target.Dispatch(ev);
 
         Assert.Equal(29d, ev.GetOffsetX());

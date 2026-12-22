@@ -9,8 +9,8 @@ dotnet add package TervForge.HtmlRenderer.Skia --version 0.11.7
 Use a NuGet feed containing the packages or build them locally with `dotnet pack TervForge.HtmlRenderer.slnx`.
 
 ```csharp
-using AngleSharp;
-using AngleSharp.Css;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
 using TervForge.HtmlRenderer;
 using TervForge.HtmlRenderer.Skia;
 using TervForge.HtmlRenderer.Skia.Skia;

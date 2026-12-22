@@ -2,7 +2,7 @@ namespace TervForge.HtmlRenderer;
 
 using System.Globalization;
 using System.Linq;
-using AngleSharp.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
 
 /// <summary>
 /// Selects the URL an <c>&lt;img&gt;</c> should display from its `srcset`/`sizes` attributes and,

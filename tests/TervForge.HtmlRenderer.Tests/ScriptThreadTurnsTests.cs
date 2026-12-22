@@ -1,8 +1,8 @@
 namespace TervForge.HtmlRenderer.Tests;
 
-using AngleSharp;
-using AngleSharp.Css;
-using AngleSharp.Dom;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
 
 /// <summary>
 /// A host may run the scripts of a page on a thread of their own (see <see cref="DocumentLock"/>):

@@ -1,7 +1,7 @@
-namespace AngleSharp.Io.Processors
+namespace TervForge.HtmlRenderer.HtmlParser.Io.Processors
 {
-    using AngleSharp.Media;
-    using AngleSharp.Media.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Media;
+    using TervForge.HtmlRenderer.HtmlParser.Media.Dom;
     using System;
     using System.Threading;
     using System.Threading.Tasks;

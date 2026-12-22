@@ -1,6 +1,6 @@
-﻿namespace AngleSharp.Io
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Io
 {
-    using AngleSharp.Common;
+    using TervForge.HtmlRenderer.HtmlParser.Common;
     using System;
 
     /// <summary>

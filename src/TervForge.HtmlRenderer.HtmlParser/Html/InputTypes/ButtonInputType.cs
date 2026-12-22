@@ -1,7 +1,7 @@
-﻿namespace AngleSharp.Html.InputTypes
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Html.InputTypes
 {
-    using AngleSharp.Html.Dom;
-    using AngleSharp.Text;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Text;
     using System;
 
     class ButtonInputType : BaseInputType

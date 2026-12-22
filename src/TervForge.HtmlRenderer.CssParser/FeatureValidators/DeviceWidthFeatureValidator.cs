@@ -1,7 +1,7 @@
-namespace AngleSharp.Css.FeatureValidators
+namespace TervForge.HtmlRenderer.CssParser.FeatureValidators
 {
-    using AngleSharp.Css.Converters;
-    using AngleSharp.Css.Dom;
+    using TervForge.HtmlRenderer.CssParser.Converters;
+    using TervForge.HtmlRenderer.CssParser.Dom;
     using System;
     using static ValueConverters;
 

@@ -8,10 +8,10 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
-using AngleSharp.Css.Dom;
-using AngleSharp.Css.Values;
-using AngleSharp.Dom;
-using AngleSharp.Io;
+using TervForge.HtmlRenderer.CssParser.Dom;
+using TervForge.HtmlRenderer.CssParser.Values;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Io;
 using TervForge.HtmlRenderer.Rendering;
 
 /// <summary>

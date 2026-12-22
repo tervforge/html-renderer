@@ -11,9 +11,9 @@ Start with the [standalone Skia guide](../skia.md) or [Avalonia integration guid
 The renderer can also be configured to expose a basic 2D drawing context for `<canvas>` elements. Register the rendering service once on the browsing context with `Configuration.Default.WithCss().WithRendering()` and then resolve the context through `canvas.GetContext("2d")`.
 
 ```cs
-using AngleSharp;
-using AngleSharp.Css;
-using AngleSharp.Html.Dom;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
+using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
 using TervForge.HtmlRenderer.Skia;
 
 var context = BrowsingContext.New(Configuration.Default.WithCss().WithRendering());

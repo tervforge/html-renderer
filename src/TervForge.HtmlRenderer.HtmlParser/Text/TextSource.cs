@@ -1,8 +1,8 @@
 #nullable disable
 
-namespace AngleSharp.Text
+namespace TervForge.HtmlRenderer.HtmlParser.Text
 {
-    using AngleSharp.Common;
+    using TervForge.HtmlRenderer.HtmlParser.Common;
     using System;
     using System.IO;
     using System.Text;

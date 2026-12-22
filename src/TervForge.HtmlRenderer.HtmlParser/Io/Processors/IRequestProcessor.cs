@@ -1,4 +1,4 @@
-namespace AngleSharp.Io.Processors
+namespace TervForge.HtmlRenderer.HtmlParser.Io.Processors
 {
     using System.Threading.Tasks;
 

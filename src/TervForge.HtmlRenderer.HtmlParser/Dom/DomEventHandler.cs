@@ -1,6 +1,6 @@
-﻿namespace AngleSharp.Dom
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Dom
 {
-    using AngleSharp.Dom.Events;
+    using TervForge.HtmlRenderer.HtmlParser.Dom.Events;
     using System;
 
     /// <summary>

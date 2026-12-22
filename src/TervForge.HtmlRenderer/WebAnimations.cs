@@ -3,9 +3,9 @@ using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
-using AngleSharp.Attributes;
-using AngleSharp.Dom;
-using AngleSharp.Dom.Events;
+using TervForge.HtmlRenderer.HtmlParser.Attributes;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Dom.Events;
 
 namespace TervForge.HtmlRenderer;
 
@@ -348,7 +348,7 @@ public sealed class Animation : EventTarget
 
     internal IEnumerable<string> AnimatedProperties => Effect.Frames.SelectMany(frame => frame.Properties.Keys).Distinct(StringComparer.OrdinalIgnoreCase);
 
-    internal string? GetAnimatedValue(string property, double timelineNow, AngleSharp.Css.Dom.ICssStyleDeclaration? style)
+    internal string? GetAnimatedValue(string property, double timelineNow, TervForge.HtmlRenderer.CssParser.Dom.ICssStyleDeclaration? style)
     {
         if (!IsContributing || !Effect.Frames.Any(frame => frame.Properties.ContainsKey(property)))
         {
@@ -453,7 +453,7 @@ public sealed class Animation : EventTarget
     private static TaskCompletionSource<Animation> NewPromise() =>
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private static string? SampleProperty(string property, double progress, AngleSharp.Css.Dom.ICssStyleDeclaration? style, IReadOnlyList<AnimationKeyframe> frames)
+    private static string? SampleProperty(string property, double progress, TervForge.HtmlRenderer.CssParser.Dom.ICssStyleDeclaration? style, IReadOnlyList<AnimationKeyframe> frames)
     {
         var stops = new List<(double Offset, string Value, string Easing)>();
         foreach (var frame in frames)

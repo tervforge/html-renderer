@@ -4,7 +4,7 @@
     <IsPackable>false</IsPackable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AssemblyName>AngleSharp.Core.Tests</AssemblyName>
-    <RootNamespace>AngleSharp.Core.Tests</RootNamespace>
+    <RootNamespace>TervForge.HtmlRenderer.HtmlParser.Tests</RootNamespace>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies> <!-- https://github.com/Tyrrrz/GitHubActionsTestLogger/issues/5 -->
   </PropertyGroup>
 

@@ -1,9 +1,9 @@
-namespace AngleSharp.Core.Tests.Examples
+namespace TervForge.HtmlRenderer.HtmlParser.Tests.Examples
 {
-    using AngleSharp.Dom;
-    using AngleSharp.Html.Parser;
-    using AngleSharp.Html.Parser.Tokens;
-    using AngleSharp.Text;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Parser;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Parser.Tokens;
+    using TervForge.HtmlRenderer.HtmlParser.Text;
     using NUnit.Framework;
 
     [TestFixture]

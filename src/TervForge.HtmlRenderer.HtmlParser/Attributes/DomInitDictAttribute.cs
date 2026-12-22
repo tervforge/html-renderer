@@ -1,4 +1,4 @@
-namespace AngleSharp.Attributes
+namespace TervForge.HtmlRenderer.HtmlParser.Attributes
 {
     using System;
 

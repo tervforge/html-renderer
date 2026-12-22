@@ -1,5 +1,5 @@
 using System.Runtime.CompilerServices;
-using AngleSharp.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
 using SkiaSharp;
 using TervForge.HtmlRenderer.Rendering;
 

@@ -1,7 +1,7 @@
-namespace AngleSharp.Css.Tests.Styling
+namespace TervForge.HtmlRenderer.CssParser.Tests.Styling
 {
-    using AngleSharp.Css.Dom;
-    using AngleSharp.Io;
+    using TervForge.HtmlRenderer.CssParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Io;
     using NUnit.Framework;
     using System.Linq;
 

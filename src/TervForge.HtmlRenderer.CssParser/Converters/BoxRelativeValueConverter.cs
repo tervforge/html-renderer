@@ -1,8 +1,8 @@
 #nullable disable
-namespace AngleSharp.Css.Converters
+namespace TervForge.HtmlRenderer.CssParser.Converters
 {
-    using AngleSharp.Css.Dom;
-    using AngleSharp.Text;
+    using TervForge.HtmlRenderer.CssParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Text;
 
     /// <summary>
     /// Marks the values of a property as relative to the element's own box,

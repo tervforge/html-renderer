@@ -1,5 +1,5 @@
 #nullable disable
-namespace AngleSharp.Css.Tests.Mocks
+namespace TervForge.HtmlRenderer.CssParser.Tests.Mocks
 {
     using System;
     using System.IO;

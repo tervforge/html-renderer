@@ -1,4 +1,4 @@
-﻿namespace AngleSharp.Css.Dom
+﻿namespace TervForge.HtmlRenderer.CssParser.Dom
 {
     /// <summary>
     /// The enumeration with all possible clear modes.

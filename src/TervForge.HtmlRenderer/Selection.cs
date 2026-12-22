@@ -1,8 +1,8 @@
 using System.Runtime.CompilerServices;
 using System.Text;
-using AngleSharp.Attributes;
-using AngleSharp.Dom;
-using AngleSharp.Dom.Events;
+using TervForge.HtmlRenderer.HtmlParser.Attributes;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Dom.Events;
 
 namespace TervForge.HtmlRenderer;
 

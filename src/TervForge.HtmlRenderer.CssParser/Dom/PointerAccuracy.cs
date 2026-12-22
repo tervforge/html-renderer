@@ -1,4 +1,4 @@
-﻿namespace AngleSharp.Css.Dom
+﻿namespace TervForge.HtmlRenderer.CssParser.Dom
 {
     /// <summary>
     /// Values for the accuracy of a pointer device.

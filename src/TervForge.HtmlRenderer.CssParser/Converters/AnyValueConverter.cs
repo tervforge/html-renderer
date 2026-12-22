@@ -1,8 +1,8 @@
-namespace AngleSharp.Css.Converters
+namespace TervForge.HtmlRenderer.CssParser.Converters
 {
-    using AngleSharp.Css.Dom;
-    using AngleSharp.Css.Values;
-    using AngleSharp.Text;
+    using TervForge.HtmlRenderer.CssParser.Dom;
+    using TervForge.HtmlRenderer.CssParser.Values;
+    using TervForge.HtmlRenderer.HtmlParser.Text;
 
     sealed class AnyValueConverter : IValueConverter
     {

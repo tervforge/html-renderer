@@ -1,7 +1,7 @@
-namespace AngleSharp.Html;
+namespace TervForge.HtmlRenderer.HtmlParser.Html;
 
-using AngleSharp.Dom;
-using AngleSharp.Html.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
 using System;
 using System.Collections.Generic;
 #if NET8_0_OR_GREATER

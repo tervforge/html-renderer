@@ -1,7 +1,7 @@
-namespace AngleSharp.Mathml
+namespace TervForge.HtmlRenderer.HtmlParser.Mathml
 {
-    using AngleSharp.Dom;
-    using AngleSharp.Mathml.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Mathml.Dom;
     using System;
     using System.Collections.Generic;
 

@@ -3,9 +3,9 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
-using AngleSharp.Attributes;
-using AngleSharp.Dom;
-using AngleSharp.Dom.Events;
+using TervForge.HtmlRenderer.HtmlParser.Attributes;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Dom.Events;
 using TervForge.HtmlRenderer.Rendering;
 
 namespace TervForge.HtmlRenderer;

@@ -1,6 +1,6 @@
-﻿namespace AngleSharp.Browser
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Browser
 {
-    using AngleSharp.Common;
+    using TervForge.HtmlRenderer.HtmlParser.Common;
     using System;
     using System.Threading;
 

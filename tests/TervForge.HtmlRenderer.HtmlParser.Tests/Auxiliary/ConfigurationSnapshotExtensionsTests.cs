@@ -1,6 +1,6 @@
-namespace AngleSharp.Core.Tests.Auxiliary
+namespace TervForge.HtmlRenderer.HtmlParser.Tests.Auxiliary
 {
-    using AngleSharp.Io;
+    using TervForge.HtmlRenderer.HtmlParser.Io;
     using NUnit.Framework;
     using System;
     using System.Collections.Generic;

@@ -2,8 +2,8 @@ using TervForge.HtmlRenderer.Skia.Skia;
 
 namespace TervForge.HtmlRenderer.Tests;
 
-using AngleSharp;
-using AngleSharp.Css;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
 using SkiaSharp;
 using SkiaSharp.HarfBuzz;
 using TervForge.HtmlRenderer.Rendering;

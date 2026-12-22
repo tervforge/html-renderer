@@ -1,4 +1,4 @@
-namespace AngleSharp.Html.Parser
+namespace TervForge.HtmlRenderer.HtmlParser.Html.Parser
 {
     /// <summary>
     /// Selects how a byte stream is decoded and retained while parsing HTML.

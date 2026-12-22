@@ -1,6 +1,6 @@
-using AngleSharp;
-using AngleSharp.Css;
-using AngleSharp.Io;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
+using TervForge.HtmlRenderer.HtmlParser.Io;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -107,7 +107,7 @@ public sealed partial class AvaloniaHeadlessRendererTests
                     <div>Text</div><img src='https://cdn.test/held.svg'>
                     """, "https://example.test/", (_, _, _) => ValueTask.CompletedTask,
                     (document, _) => styled.TrySetResult([.. document.QuerySelectorAll("link")
-                        .Select(link => ((AngleSharp.Html.Dom.IHtmlLinkElement)link).Sheet is not null)]));
+                        .Select(link => ((TervForge.HtmlRenderer.HtmlParser.Html.Dom.IHtmlLinkElement)link).Sheet is not null)]));
                 return await styled.Task.WaitAsync(timeout.Token);
             }
             finally

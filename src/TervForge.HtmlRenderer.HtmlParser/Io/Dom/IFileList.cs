@@ -1,6 +1,6 @@
-﻿namespace AngleSharp.Io.Dom
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Io.Dom
 {
-    using AngleSharp.Attributes;
+    using TervForge.HtmlRenderer.HtmlParser.Attributes;
     using System;
     using System.Collections.Generic;
 

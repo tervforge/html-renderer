@@ -1,7 +1,7 @@
-namespace AngleSharp.Html.Forms
+namespace TervForge.HtmlRenderer.HtmlParser.Html.Forms
 {
-    using AngleSharp.Io;
-    using AngleSharp.Io.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Io;
+    using TervForge.HtmlRenderer.HtmlParser.Io.Dom;
     using System;
     using System.IO;
     using System.Text;

@@ -8,16 +8,16 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using AngleSharp.Css;
-using AngleSharp.Css.Dom;
-using AngleSharp.Css.Parser;
-using AngleSharp.Css.RenderTree;
-using AngleSharp.Css.Values;
-using AngleSharp.Dom;
-using AngleSharp.Html.Dom;
-using AngleSharp.Io;
+using TervForge.HtmlRenderer.CssParser;
+using TervForge.HtmlRenderer.CssParser.Dom;
+using TervForge.HtmlRenderer.CssParser.Parser;
+using TervForge.HtmlRenderer.CssParser.RenderTree;
+using TervForge.HtmlRenderer.CssParser.Values;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Io;
 using TervForge.HtmlRenderer.Rendering;
-using AngleSharp.Text;
+using TervForge.HtmlRenderer.HtmlParser.Text;
 
 /// <summary>
 /// Renders HTML documents into image output.

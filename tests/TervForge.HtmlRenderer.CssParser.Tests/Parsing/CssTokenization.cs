@@ -1,8 +1,8 @@
-namespace AngleSharp.Css.Tests.Parsing
+namespace TervForge.HtmlRenderer.CssParser.Tests.Parsing
 {
-    using AngleSharp.Css.Parser;
-    using AngleSharp.Dom;
-    using AngleSharp.Text;
+    using TervForge.HtmlRenderer.CssParser.Parser;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Text;
     using NUnit.Framework;
 
     [TestFixture]

@@ -3,9 +3,9 @@ namespace TervForge.HtmlRenderer.Skia;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
-using AngleSharp.Dom;
-using AngleSharp.Io;
-using AngleSharp.Media;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Io;
+using TervForge.HtmlRenderer.HtmlParser.Media;
 using TervForge.HtmlRenderer.Rendering;
 
 /// <summary>

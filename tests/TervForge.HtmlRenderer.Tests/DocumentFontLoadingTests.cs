@@ -2,9 +2,9 @@ using TervForge.HtmlRenderer.Skia.Skia;
 
 namespace TervForge.HtmlRenderer.Tests;
 
-using AngleSharp;
-using AngleSharp.Css;
-using AngleSharp.Dom;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
 using TervForge.HtmlRenderer.Rendering;
 using System.Linq;
 
@@ -130,7 +130,7 @@ public sealed class DocumentFontLoadingTests
         Assert.Equal(new[] { "loading", "loadingerror" }, events);
     }
 
-    private static float BuildTextWidth(AngleSharp.Dom.IDocument document)
+    private static float BuildTextWidth(TervForge.HtmlRenderer.HtmlParser.Dom.IDocument document)
     {
         var displayList = new HtmlRenderer().BuildDisplayList(document, new DefaultRenderDevice
         {

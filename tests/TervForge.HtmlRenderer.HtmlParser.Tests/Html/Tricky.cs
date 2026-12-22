@@ -1,7 +1,7 @@
-namespace AngleSharp.Core.Tests.Html
+namespace TervForge.HtmlRenderer.HtmlParser.Tests.Html
 {
-    using AngleSharp.Dom;
-    using AngleSharp.Html.Parser;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Parser;
     using NUnit.Framework;
     using System;
     using System.IO;
@@ -1014,7 +1014,7 @@ nobr should have closed the div inside it implicitly. </b><pre>A pre tag outside
         public void StackEmptyShouldNotAppearWithTemplate_Issue1176()
         {
             var html = "<svg><template><title><v></temPlate>";
-            var parser = new AngleSharp.Html.Parser.HtmlParser();
+            var parser = new TervForge.HtmlRenderer.HtmlParser.Html.Parser.HtmlParser();
             var document = parser.ParseDocument(html.ToCharArray(), 0);
             Assert.AreEqual("<svg><template><title><v></v></title></template></svg>", document.Body.InnerHtml);
         }
@@ -1023,7 +1023,7 @@ nobr should have closed the div inside it implicitly. </b><pre>A pre tag outside
         public void TableMenuShouldApplyHeisenbergCorrectly_Issue1179()
         {
             var html = "<table><a><menu>";
-            var parser = new AngleSharp.Html.Parser.HtmlParser();
+            var parser = new TervForge.HtmlRenderer.HtmlParser.Html.Parser.HtmlParser();
             var document = parser.ParseDocument(html.ToCharArray(), 0);
             Assert.AreEqual("<a><menu></menu></a><table></table>", document.Body.InnerHtml);
         }
@@ -1032,7 +1032,7 @@ nobr should have closed the div inside it implicitly. </b><pre>A pre tag outside
         public void TableMenuClosedAnchorShouldApplyHeisenbergCorrectly_Issue1179()
         {
             var html = "<table><a><menu></a><nobr>";
-            var parser = new AngleSharp.Html.Parser.HtmlParser();
+            var parser = new TervForge.HtmlRenderer.HtmlParser.Html.Parser.HtmlParser();
             var document = parser.ParseDocument(html.ToCharArray(), 0);
             Assert.AreEqual("<a></a><menu><a></a><nobr></nobr></menu><table></table>", document.Body.InnerHtml);
         }
@@ -1041,7 +1041,7 @@ nobr should have closed the div inside it implicitly. </b><pre>A pre tag outside
         public void TableMenuTemplateShouldApplyHeisenbergCorrectly_Issue1179()
         {
             var html = "<table><a><menu><svg><template></a><nobr>";
-            var parser = new AngleSharp.Html.Parser.HtmlParser();
+            var parser = new TervForge.HtmlRenderer.HtmlParser.Html.Parser.HtmlParser();
             var document = parser.ParseDocument(html.ToCharArray(), 0);
             Assert.AreEqual("<a></a><menu><a><svg><template></template></svg></a><nobr></nobr></menu><table></table>", document.Body.InnerHtml);
         }
@@ -1050,7 +1050,7 @@ nobr should have closed the div inside it implicitly. </b><pre>A pre tag outside
         public void TableMenuTemplateShouldNotHang_Issue1179()
         {
             var html = "<table><a><menu><svg><template></a><nobr><p><nobr>";
-            var parser = new AngleSharp.Html.Parser.HtmlParser();
+            var parser = new TervForge.HtmlRenderer.HtmlParser.Html.Parser.HtmlParser();
             var document = parser.ParseDocument(html.ToCharArray(), 0);
             Assert.AreEqual("<a></a><menu><a><svg><template></template></svg></a><nobr></nobr><p><nobr></nobr><nobr></nobr></p></menu><table></table>", document.Body.InnerHtml);
         }
@@ -1059,7 +1059,7 @@ nobr should have closed the div inside it implicitly. </b><pre>A pre tag outside
         public void TableMainTemplateShouldNotHang_Issue1179()
         {
             var html = "<table><a><main><svg><template></a><a><main><a>";
-            var parser = new AngleSharp.Html.Parser.HtmlParser();
+            var parser = new TervForge.HtmlRenderer.HtmlParser.Html.Parser.HtmlParser();
             var document = parser.ParseDocument(html.ToCharArray(), 0);
             Assert.AreEqual("<a></a><main><a><svg><template></template></svg></a><a></a><main><a></a><a></a></main></main><table></table>", document.Body.InnerHtml);
         }
@@ -1068,7 +1068,7 @@ nobr should have closed the div inside it implicitly. </b><pre>A pre tag outside
         public void TableAnchorDivShouldNotHang_Issue1180()
         {
             var html = "<table><A><div><tr><A><s><object><svg><div></object></object><A>";
-            var parser = new AngleSharp.Html.Parser.HtmlParser();
+            var parser = new TervForge.HtmlRenderer.HtmlParser.Html.Parser.HtmlParser();
             var document = parser.ParseDocument(html.ToCharArray(), 0);
             Assert.AreEqual("<a><div></div></a><a><s><object><svg></svg><div></div></object></s></a><s><a></a></s><table><tbody><tr></tr></tbody></table>", document.Body.InnerHtml);
         }
@@ -1077,7 +1077,7 @@ nobr should have closed the div inside it implicitly. </b><pre>A pre tag outside
         public void TableAnchorTemplateUntilAnchorShouldNotHang_Issue1180()
         {
             var html = "<table><A><template><tr><A>";
-            var parser = new AngleSharp.Html.Parser.HtmlParser();
+            var parser = new TervForge.HtmlRenderer.HtmlParser.Html.Parser.HtmlParser();
             var document = parser.ParseDocument(html.ToCharArray(), 0);
             Assert.AreEqual("<a><template><tr></tr><a></a></template></a><table></table>", document.Body.InnerHtml);
         }
@@ -1086,7 +1086,7 @@ nobr should have closed the div inside it implicitly. </b><pre>A pre tag outside
         public void TableAnchorTemplateUntilStrikeShouldNotHang_Issue1180()
         {
             var html = "<table><A><template><tr><A><s>";
-            var parser = new AngleSharp.Html.Parser.HtmlParser();
+            var parser = new TervForge.HtmlRenderer.HtmlParser.Html.Parser.HtmlParser();
             var document = parser.ParseDocument(html.ToCharArray(), 0);
             Assert.AreEqual("<a><template><tr></tr><a><s></s></a></template></a><table></table>", document.Body.InnerHtml);
         }
@@ -1095,7 +1095,7 @@ nobr should have closed the div inside it implicitly. </b><pre>A pre tag outside
         public void TableAnchorTemplateUntilObjectShouldNotHang_Issue1180()
         {
             var html = "<table><A><template><tr><A><s><object>";
-            var parser = new AngleSharp.Html.Parser.HtmlParser();
+            var parser = new TervForge.HtmlRenderer.HtmlParser.Html.Parser.HtmlParser();
             var document = parser.ParseDocument(html.ToCharArray(), 0);
             Assert.AreEqual("<a><template><tr></tr><a><s><object></object></s></a></template></a><table></table>", document.Body.InnerHtml);
         }
@@ -1104,7 +1104,7 @@ nobr should have closed the div inside it implicitly. </b><pre>A pre tag outside
         public void TableAnchorTemplateUntilSvgShouldNotHang_Issue1180()
         {
             var html = "<table><A><template><tr><A><s><object><svg>";
-            var parser = new AngleSharp.Html.Parser.HtmlParser();
+            var parser = new TervForge.HtmlRenderer.HtmlParser.Html.Parser.HtmlParser();
             var document = parser.ParseDocument(html.ToCharArray(), 0);
             Assert.AreEqual("<a><template><tr></tr><a><s><object><svg></svg></object></s></a></template></a><table></table>", document.Body.InnerHtml);
         }
@@ -1113,7 +1113,7 @@ nobr should have closed the div inside it implicitly. </b><pre>A pre tag outside
         public void TableAnchorTemplateUntilSecondTemplateShouldNotHang_Issue1180()
         {
             var html = "<table><A><template><tr><A><s><object><svg><template>";
-            var parser = new AngleSharp.Html.Parser.HtmlParser();
+            var parser = new TervForge.HtmlRenderer.HtmlParser.Html.Parser.HtmlParser();
             var document = parser.ParseDocument(html.ToCharArray(), 0);
             Assert.AreEqual("<a><template><tr></tr><a><s><object><svg><template></template></svg></object></s></a></template></a><table></table>", document.Body.InnerHtml);
         }
@@ -1122,7 +1122,7 @@ nobr should have closed the div inside it implicitly. </b><pre>A pre tag outside
         public void TableAnchorTemplateUntilClosingObjectShouldNotHang_Issue1180()
         {
             var html = "<table><A><template><tr><A><s><object><svg><template></object><A>";
-            var parser = new AngleSharp.Html.Parser.HtmlParser();
+            var parser = new TervForge.HtmlRenderer.HtmlParser.Html.Parser.HtmlParser();
             var document = parser.ParseDocument(html.ToCharArray(), 0);
             Assert.AreEqual("<a><template><tr></tr><a><s><object><svg><template></template></svg></object></s></a><s><a></a></s></template></a><table></table>", document.Body.InnerHtml);
         }
@@ -1131,7 +1131,7 @@ nobr should have closed the div inside it implicitly. </b><pre>A pre tag outside
         public void TableAnchorTemplateShouldNotHang_Issue1180()
         {
             var html = "<table><A><template><tr><A><s><object><svg><template></object></object><A>";
-            var parser = new AngleSharp.Html.Parser.HtmlParser();
+            var parser = new TervForge.HtmlRenderer.HtmlParser.Html.Parser.HtmlParser();
             var document = parser.ParseDocument(html.ToCharArray(), 0);
             Assert.AreEqual("<a><template><tr></tr><a><s><object><svg><template></template></svg></object></s></a><s><a></a></s></template></a><table></table>", document.Body.InnerHtml);
         }
@@ -1140,7 +1140,7 @@ nobr should have closed the div inside it implicitly. </b><pre>A pre tag outside
         public void TemplateTableRowTemplateShouldNotHang_Issue1180()
         {
             var html = "<template><tr><A><template><tr><A><object><svg><template></object></object><e><A>";
-            var parser = new AngleSharp.Html.Parser.HtmlParser();
+            var parser = new TervForge.HtmlRenderer.HtmlParser.Html.Parser.HtmlParser();
             var document = parser.ParseDocument(html.ToCharArray(), 0);
             // Note: Mozilla Firefox has this one wrong ("<br>"); a bug should be filed
             Assert.AreEqual("", document.Body.InnerHtml);
@@ -1150,7 +1150,7 @@ nobr should have closed the div inside it implicitly. </b><pre>A pre tag outside
         public void TableCaptionSvgShouldNotHang_Issue1180()
         {
             var html = "<nobr><table><caption><table><caption><svg><html><html></table><nobr><g><svg><html><html></table><nobr>";
-            var parser = new AngleSharp.Html.Parser.HtmlParser();
+            var parser = new TervForge.HtmlRenderer.HtmlParser.Html.Parser.HtmlParser();
             var document = parser.ParseDocument(html.ToCharArray(), 0);
             // Note: Seems to deviate also in Mozilla Firefox - maybe investigate for potential bug report
             Assert.AreEqual("<nobr><table><caption><table><caption><svg><html><html></html></html></svg></caption></table><nobr><g><svg><html><html></html></html></svg></g></nobr></caption></table></nobr><nobr></nobr>", document.Body.InnerHtml);
@@ -1160,7 +1160,7 @@ nobr should have closed the div inside it implicitly. </b><pre>A pre tag outside
         public void TableCaptionMathShouldNotHang_Issue1180()
         {
             var html = "<nobr><table><caption><table><caption><svg><html><html></table><nobr><F><math><html><html></table><nobr>";
-            var parser = new AngleSharp.Html.Parser.HtmlParser();
+            var parser = new TervForge.HtmlRenderer.HtmlParser.Html.Parser.HtmlParser();
             var document = parser.ParseDocument(html.ToCharArray(), 0);
             // Note: Seems to deviate also in Mozilla Firefox - maybe investigate for potential bug report
             Assert.AreEqual("<nobr><table><caption><table><caption><svg><html><html></html></html></svg></caption></table><nobr><f><math><html><html></html></html></math></f></nobr></caption></table></nobr><nobr></nobr>", document.Body.InnerHtml);

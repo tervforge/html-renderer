@@ -1,8 +1,8 @@
-namespace AngleSharp.Core.Tests.Mocks
+namespace TervForge.HtmlRenderer.HtmlParser.Tests.Mocks
 {
-    using AngleSharp.Dom;
-    using AngleSharp.Html;
-    using AngleSharp.Text;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Html;
+    using TervForge.HtmlRenderer.HtmlParser.Text;
     using System;
 
     sealed class MarkdownDocument : Document

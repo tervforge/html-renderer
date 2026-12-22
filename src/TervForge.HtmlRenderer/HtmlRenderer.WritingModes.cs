@@ -3,8 +3,8 @@ namespace TervForge.HtmlRenderer;
 using System.Linq;
 using System.Text;
 
-using AngleSharp.Css.RenderTree;
-using AngleSharp.Dom;
+using TervForge.HtmlRenderer.CssParser.RenderTree;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
 using TervForge.HtmlRenderer.Rendering;
 
 /// <summary>

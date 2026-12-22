@@ -1,6 +1,6 @@
-namespace AngleSharp.Css
+namespace TervForge.HtmlRenderer.CssParser
 {
-    using AngleSharp.Css.Dom;
+    using TervForge.HtmlRenderer.CssParser.Dom;
     using System;
 
     internal enum AttributeSelectorCaseSensitivity : Byte

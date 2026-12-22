@@ -1,6 +1,6 @@
-﻿namespace AngleSharp.Media
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Media
 {
-    using AngleSharp.Io;
+    using TervForge.HtmlRenderer.HtmlParser.Io;
     using System;
     using System.Threading;
     using System.Threading.Tasks;

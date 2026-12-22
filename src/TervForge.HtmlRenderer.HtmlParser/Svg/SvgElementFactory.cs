@@ -1,7 +1,7 @@
-namespace AngleSharp.Svg
+namespace TervForge.HtmlRenderer.HtmlParser.Svg
 {
-    using AngleSharp.Dom;
-    using AngleSharp.Svg.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Svg.Dom;
     using System;
     using System.Collections.Generic;
 

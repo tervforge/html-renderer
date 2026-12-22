@@ -1,6 +1,6 @@
-namespace AngleSharp.Core.Tests
+namespace TervForge.HtmlRenderer.HtmlParser.Tests
 {
-    using AngleSharp.Io;
+    using TervForge.HtmlRenderer.HtmlParser.Io;
     using System;
     using System.Collections.Generic;
     using System.Reflection;
@@ -15,7 +15,7 @@ namespace AngleSharp.Core.Tests
         public IResponse Request(Request request)
         {
             var name = request.Address.Path;
-            var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream($"AngleSharp.Core.Tests.Resources.{name}") ?? throw new ArgumentException($"The DTD {name} could not be found! Check the name and the availability of this DTD.");
+            var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream($"TervForge.HtmlRenderer.HtmlParser.Tests.Resources.{name}") ?? throw new ArgumentException($"The DTD {name} could not be found! Check the name and the availability of this DTD.");
             return new DefaultResponse { Content = stream };
         }
 

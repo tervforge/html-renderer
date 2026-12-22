@@ -1,5 +1,5 @@
 
-namespace AngleSharp.Dom.Geometry;
+namespace TervForge.HtmlRenderer.HtmlParser.Dom.Geometry;
 
 /// <summary>
 /// Represents the IDomQuad interface.

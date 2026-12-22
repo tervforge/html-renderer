@@ -37,7 +37,7 @@ internal static class SvgUrlReference
     /// Resolves the `href`/`xlink:href` attribute an element may carry (SVG2 dropped the
     /// namespace prefix, but SVG1.1 content still uses it).
     /// </summary>
-    public static string? GetHref(AngleSharp.Dom.IElement element) =>
+    public static string? GetHref(TervForge.HtmlRenderer.HtmlParser.Dom.IElement element) =>
         element.GetAttribute("href") is { Length: > 0 } href
             ? href
             : element.GetAttribute("xlink:href") is { Length: > 0 } legacyHref

@@ -1,4 +1,4 @@
-using AngleSharp.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
 using TervForge.HtmlRenderer.Rendering;
 
 namespace TervForge.HtmlRenderer.Avalonia;

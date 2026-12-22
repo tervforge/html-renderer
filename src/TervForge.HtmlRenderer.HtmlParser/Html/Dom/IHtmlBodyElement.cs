@@ -1,7 +1,7 @@
-﻿namespace AngleSharp.Html.Dom
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Html.Dom
 {
-    using AngleSharp.Attributes;
-    using AngleSharp.Dom.Events;
+    using TervForge.HtmlRenderer.HtmlParser.Attributes;
+    using TervForge.HtmlRenderer.HtmlParser.Dom.Events;
 
     /// <summary>
     /// Represents the body HTML element.

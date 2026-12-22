@@ -1,6 +1,6 @@
-namespace AngleSharp.Css.FeatureValidators
+namespace TervForge.HtmlRenderer.CssParser.FeatureValidators
 {
-    using AngleSharp.Css.Dom;
+    using TervForge.HtmlRenderer.CssParser.Dom;
     using System;
 
     sealed class UnknownFeatureValidator : IFeatureValidator

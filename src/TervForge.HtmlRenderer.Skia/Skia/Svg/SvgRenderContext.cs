@@ -1,4 +1,4 @@
-using AngleSharp.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
 
 namespace TervForge.HtmlRenderer.Skia.Skia.Svg;
 

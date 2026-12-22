@@ -1,11 +1,11 @@
-namespace AngleSharp.Core.Tests
+namespace TervForge.HtmlRenderer.HtmlParser.Tests
 {
-    using AngleSharp.Core.Tests.External;
-    using AngleSharp.Core.Tests.Mocks;
-    using AngleSharp.Dom;
-    using AngleSharp.Html.Parser;
-    using AngleSharp.Io;
-    using AngleSharp.Scripting;
+    using TervForge.HtmlRenderer.HtmlParser.Tests.External;
+    using TervForge.HtmlRenderer.HtmlParser.Tests.Mocks;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Parser;
+    using TervForge.HtmlRenderer.HtmlParser.Io;
+    using TervForge.HtmlRenderer.HtmlParser.Scripting;
     using NUnit.Framework;
     using System;
     using System.IO;

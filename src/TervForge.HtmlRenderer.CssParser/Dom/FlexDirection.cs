@@ -1,4 +1,4 @@
-namespace AngleSharp.Css.Dom
+namespace TervForge.HtmlRenderer.CssParser.Dom
 {
     /// <summary>
     /// Potential flex directions.

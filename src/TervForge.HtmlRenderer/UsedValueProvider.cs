@@ -1,7 +1,7 @@
 namespace TervForge.HtmlRenderer;
 
-using AngleSharp.Css.Dom;
-using AngleSharp.Dom;
+using TervForge.HtmlRenderer.CssParser.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
 using System;
 using System.Globalization;
 
@@ -147,7 +147,7 @@ internal sealed class UsedValueProvider : ICssUsedValueProvider
         return ToShorthand(metrics.MarginTop, metrics.MarginRight, metrics.MarginBottom, metrics.MarginLeft);
     }
 
-    private static string GetComputedMargin(AngleSharp.Css.Dom.ICssStyleDeclaration style, string propertyName)
+    private static string GetComputedMargin(TervForge.HtmlRenderer.CssParser.Dom.ICssStyleDeclaration style, string propertyName)
     {
         var value = style.GetPropertyValue(propertyName);
         return string.IsNullOrEmpty(value) ? "0px" : value;

@@ -1,4 +1,4 @@
-namespace AngleSharp.Io.Dom
+namespace TervForge.HtmlRenderer.HtmlParser.Io.Dom
 {
     using System;
     using System.Collections;

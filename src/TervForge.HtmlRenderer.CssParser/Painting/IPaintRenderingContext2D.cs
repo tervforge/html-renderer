@@ -1,7 +1,7 @@
-namespace AngleSharp.Css.Painting
+namespace TervForge.HtmlRenderer.CssParser.Painting
 {
-    using AngleSharp.Attributes;
-    using AngleSharp.Css.TypedOm;
+    using TervForge.HtmlRenderer.HtmlParser.Attributes;
+    using TervForge.HtmlRenderer.CssParser.TypedOm;
     using System;
     using System.Collections.Generic;
 
@@ -134,7 +134,7 @@ namespace AngleSharp.Css.Painting
         /// <summary>
         /// Creates a radial gradient between both circles.
         /// </summary>
-        /// <exception cref="AngleSharp.Dom.DomException">An IndexSizeError for a negative radius.</exception>
+        /// <exception cref="TervForge.HtmlRenderer.HtmlParser.Dom.DomException">An IndexSizeError for a negative radius.</exception>
         [DomName("createRadialGradient")]
         CanvasGradient CreateRadialGradient(Double x0, Double y0, Double r0, Double x1, Double y1, Double r1);
 
@@ -148,7 +148,7 @@ namespace AngleSharp.Css.Painting
         /// Creates a pattern of the image, which is repeated as given by the repetition
         /// (repeat, repeat-x, repeat-y, no-repeat, or empty for repeat).
         /// </summary>
-        /// <exception cref="AngleSharp.Dom.DomException">A SyntaxError for an unknown repetition.</exception>
+        /// <exception cref="TervForge.HtmlRenderer.HtmlParser.Dom.DomException">A SyntaxError for an unknown repetition.</exception>
         [DomName("createPattern")]
         CanvasPattern? CreatePattern(CssImageValue image, String? repetition);
 

@@ -1,12 +1,12 @@
 #nullable enable
-namespace AngleSharp.Css
+namespace TervForge.HtmlRenderer.CssParser
 {
-    using AngleSharp.Css.Dom;
-    using AngleSharp.Css.RenderTree;
-    using AngleSharp.Css.Values;
-    using AngleSharp.Dom;
-    using AngleSharp.Html.Dom;
-    using AngleSharp.Svg.Dom;
+    using TervForge.HtmlRenderer.CssParser.Dom;
+    using TervForge.HtmlRenderer.CssParser.RenderTree;
+    using TervForge.HtmlRenderer.CssParser.Values;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Svg.Dom;
     using System;
     using System.Collections.Generic;
     using System.Linq;
@@ -219,7 +219,7 @@ namespace AngleSharp.Css
         /// parent style for inheritance, avoiding the O(depth) ancestor walk of
         /// <see cref="ComputeDeclarations"/>, e.g., with the computed style of a
         /// node of a render tree. For a pseudo-element (see
-        /// <see cref="AngleSharp.Dom.ElementExtensions.Pseudo"/>) the parent is the element
+        /// <see cref="TervForge.HtmlRenderer.HtmlParser.Dom.ElementExtensions.Pseudo"/>) the parent is the element
         /// it belongs to.
         /// </summary>
         /// <param name="styles">The styles to use.</param>

@@ -1,6 +1,6 @@
-﻿namespace AngleSharp.Scripting
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Scripting
 {
-    using AngleSharp.Io;
+    using TervForge.HtmlRenderer.HtmlParser.Io;
     using System;
     using System.Threading;
     using System.Threading.Tasks;

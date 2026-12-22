@@ -3,7 +3,7 @@
     <AssemblyName>AngleSharp.Css</AssemblyName>
     <AssemblyVersion>1.6.1.0</AssemblyVersion>
     <FileVersion>1.6.1.0</FileVersion>
-    <RootNamespace>AngleSharp.Css</RootNamespace>
+    <RootNamespace>TervForge.HtmlRenderer.CssParser</RootNamespace>
     <TargetFramework>net10.0</TargetFramework>
     <Product>AngleSharp.Css</Product>
     <Description>CSS parsing, CSSOM and cascade for TervForge HTML Renderer.</Description>

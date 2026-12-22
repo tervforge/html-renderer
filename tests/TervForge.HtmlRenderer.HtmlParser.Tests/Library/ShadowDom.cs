@@ -1,7 +1,7 @@
-﻿namespace AngleSharp.Core.Tests.Library
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Tests.Library
 {
-    using AngleSharp.Dom;
-    using AngleSharp.Html.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
     using NUnit.Framework;
     using System.Threading.Tasks;
     using System.Linq;
@@ -181,7 +181,7 @@
             var document = await ParseAsync("<div id=host class=a><template shadowrootmode=\"open\"><i><b>In</b></i></template></div>");
             var host = document.QuerySelector("#host");
             var element = target == "#host" ? host : host.ShadowRoot.QuerySelector(target);
-            var parser = document.Context.GetService<AngleSharp.Css.Parser.ICssSelectorParser>();
+            var parser = document.Context.GetService<TervForge.HtmlRenderer.CssParser.Parser.ICssSelectorParser>();
 
             Assert.AreEqual(expected, parser.ParseSelector(selector).Match(element, host));
         }

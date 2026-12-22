@@ -1,8 +1,8 @@
 namespace TervForge.HtmlRenderer.Tests;
 
-using AngleSharp;
-using AngleSharp.Css;
-using AngleSharp.Dom;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
 
 /// <summary>
 /// Blocks appended to the end of the body are laid out on their own, which must give the page
@@ -187,7 +187,7 @@ public sealed class AppendedLayoutTests
         var template = document.CreateElement("template");
         template.InnerHtml = html;
 
-        foreach (var node in ((AngleSharp.Html.Dom.IHtmlTemplateElement)template).Content.ChildNodes.ToArray())
+        foreach (var node in ((TervForge.HtmlRenderer.HtmlParser.Html.Dom.IHtmlTemplateElement)template).Content.ChildNodes.ToArray())
         {
             document.Body!.AppendChild(node);
         }

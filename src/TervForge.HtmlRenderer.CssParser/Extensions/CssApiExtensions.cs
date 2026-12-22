@@ -1,10 +1,10 @@
 #nullable enable
-namespace AngleSharp.Dom
+namespace TervForge.HtmlRenderer.HtmlParser.Dom
 {
-    using AngleSharp.Common;
-    using AngleSharp.Css;
-    using AngleSharp.Css.Dom;
-    using AngleSharp.Html.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Common;
+    using TervForge.HtmlRenderer.CssParser;
+    using TervForge.HtmlRenderer.CssParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
     using System;
     using System.Collections.Generic;
     using System.Diagnostics.CodeAnalysis;

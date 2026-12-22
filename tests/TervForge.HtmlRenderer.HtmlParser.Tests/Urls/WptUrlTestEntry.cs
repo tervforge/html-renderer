@@ -1,4 +1,4 @@
-namespace AngleSharp.Core.Tests.Urls
+namespace TervForge.HtmlRenderer.HtmlParser.Tests.Urls
 {
     using Newtonsoft.Json;
     using System;

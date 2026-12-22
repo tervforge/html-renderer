@@ -1,4 +1,4 @@
-namespace AngleSharp.Core.Tests.Html
+namespace TervForge.HtmlRenderer.HtmlParser.Tests.Html
 {
     using NUnit.Framework;
 

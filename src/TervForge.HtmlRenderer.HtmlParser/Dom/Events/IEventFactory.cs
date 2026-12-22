@@ -1,4 +1,4 @@
-namespace AngleSharp.Dom.Events
+namespace TervForge.HtmlRenderer.HtmlParser.Dom.Events
 {
     using System;
 

@@ -14,7 +14,7 @@ internal sealed record PushTextFragmentCommand(HtmlRenderer.TextFragment Fragmen
 internal sealed record PopTextFragmentCommand : RenderCommand;
 
 /// <summary>Marks the start of interactive box decorations.</summary>
-internal sealed record PaintAnchorCommand(AngleSharp.Dom.IElement Element, object Key, RenderRect BorderBox, RenderRect Border, RenderRect Padding, bool FillsTransparentBackground) : RenderCommand;
+internal sealed record PaintAnchorCommand(TervForge.HtmlRenderer.HtmlParser.Dom.IElement Element, object Key, RenderRect BorderBox, RenderRect Border, RenderRect Padding, bool FillsTransparentBackground) : RenderCommand;
 
 /// <summary>Marks the end of interactive box decorations.</summary>
 internal sealed record PaintAnchorEndCommand : RenderCommand;

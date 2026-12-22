@@ -1,8 +1,8 @@
 #nullable disable
-﻿namespace AngleSharp.Css.Dom.Events
+﻿namespace TervForge.HtmlRenderer.CssParser.Dom.Events
 {
-    using AngleSharp.Attributes;
-    using AngleSharp.Dom.Events;
+    using TervForge.HtmlRenderer.HtmlParser.Attributes;
+    using TervForge.HtmlRenderer.HtmlParser.Dom.Events;
     using System;
 
     /// <summary>

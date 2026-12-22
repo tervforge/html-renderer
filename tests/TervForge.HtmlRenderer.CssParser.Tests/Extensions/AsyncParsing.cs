@@ -1,8 +1,8 @@
 #nullable disable
-﻿namespace AngleSharp.Css.Tests.Extensions
+﻿namespace TervForge.HtmlRenderer.CssParser.Tests.Extensions
 {
-    using AngleSharp.Css.Parser;
-    using AngleSharp.Css.Tests.Mocks;
+    using TervForge.HtmlRenderer.CssParser.Parser;
+    using TervForge.HtmlRenderer.CssParser.Tests.Mocks;
     using NUnit.Framework;
     using System.Text;
     using System.Threading.Tasks;

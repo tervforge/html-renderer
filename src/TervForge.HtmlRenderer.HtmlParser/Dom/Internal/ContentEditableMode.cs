@@ -1,4 +1,4 @@
-﻿namespace AngleSharp.Dom
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Dom
 {
     /// <summary>
     /// An enumeration with all contenteditable modes.

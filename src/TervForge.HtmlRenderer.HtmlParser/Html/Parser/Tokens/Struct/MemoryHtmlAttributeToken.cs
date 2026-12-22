@@ -1,4 +1,4 @@
-namespace AngleSharp.Html.Parser.Tokens.Struct;
+namespace TervForge.HtmlRenderer.HtmlParser.Html.Parser.Tokens.Struct;
 
 using Common;
 using Text;

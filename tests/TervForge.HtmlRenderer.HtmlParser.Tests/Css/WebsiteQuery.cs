@@ -1,6 +1,6 @@
-﻿namespace AngleSharp.Core.Tests.Css
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Tests.Css
 {
-    using AngleSharp.Html.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
     using NUnit.Framework;
 
     [TestFixture]

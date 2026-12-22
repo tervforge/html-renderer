@@ -1,4 +1,4 @@
-namespace AngleSharp.Css
+namespace TervForge.HtmlRenderer.CssParser
 {
     static class Factory
     {

@@ -1,4 +1,4 @@
-namespace AngleSharp.Html.Forms.Submitters
+namespace TervForge.HtmlRenderer.HtmlParser.Html.Forms.Submitters
 {
     using System;
     using System.Text;

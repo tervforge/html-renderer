@@ -1,7 +1,7 @@
-namespace AngleSharp.Html
+namespace TervForge.HtmlRenderer.HtmlParser.Html
 {
-    using AngleSharp.Html.Dom;
-    using AngleSharp.Html.LinkRels;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Html.LinkRels;
     using System;
     using System.Collections.Generic;
 

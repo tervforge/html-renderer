@@ -1,4 +1,4 @@
-﻿namespace AngleSharp.Browser
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Browser
 {
     using System;
     using System.Text;

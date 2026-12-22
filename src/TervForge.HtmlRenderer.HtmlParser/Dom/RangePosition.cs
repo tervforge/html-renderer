@@ -1,4 +1,4 @@
-﻿namespace AngleSharp.Dom
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Dom
 {
     /// <summary>
     /// An enumeration of possible values for position comparisons in a range object.

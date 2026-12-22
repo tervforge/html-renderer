@@ -1,8 +1,8 @@
 #nullable enable
-namespace AngleSharp.Css
+namespace TervForge.HtmlRenderer.CssParser
 {
-    using AngleSharp.Css.Dom;
-    using AngleSharp.Css.Parser;
+    using TervForge.HtmlRenderer.CssParser.Dom;
+    using TervForge.HtmlRenderer.CssParser.Parser;
     using System;
 
     sealed class CssDefaultStyleSheetProvider : ICssDefaultStyleSheetProvider

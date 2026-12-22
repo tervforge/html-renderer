@@ -1,13 +1,13 @@
-﻿namespace AngleSharp.Html.Construction;
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Html.Construction;
 
 using System;
-using AngleSharp.Common;
-using AngleSharp.Dom;
-using AngleSharp.Html.Dom;
-using AngleSharp.Mathml;
-using AngleSharp.Mathml.Dom;
-using AngleSharp.Svg;
-using AngleSharp.Svg.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Common;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Mathml;
+using TervForge.HtmlRenderer.HtmlParser.Mathml.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Svg;
+using TervForge.HtmlRenderer.HtmlParser.Svg.Dom;
 using Text;
 
 /// <summary>

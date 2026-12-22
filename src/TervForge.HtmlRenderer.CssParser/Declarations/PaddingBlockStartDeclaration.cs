@@ -1,4 +1,4 @@
-namespace AngleSharp.Css.Declarations
+namespace TervForge.HtmlRenderer.CssParser.Declarations
 {
     using System;
     using Dom;

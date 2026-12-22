@@ -11,10 +11,10 @@ Use the complete example in the [standalone Skia guide](../skia.md).
 ## Draw To A Canvas
 
 ```cs
-using AngleSharp;
-using AngleSharp.Css;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
 using TervForge.HtmlRenderer.Skia;
-using AngleSharp.Html.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
 
 var context = BrowsingContext.New(Configuration.Default.WithCss().WithRendering());
 var document = await context.OpenAsync(request => request.Content("""

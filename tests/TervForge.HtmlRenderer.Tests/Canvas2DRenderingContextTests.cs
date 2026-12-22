@@ -1,7 +1,7 @@
 namespace TervForge.HtmlRenderer.Tests;
 
-using AngleSharp;
-using AngleSharp.Html.Dom;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
 using TervForge.HtmlRenderer.Skia;
 using SkiaSharp;
 
@@ -73,7 +73,7 @@ public sealed class Canvas2DRenderingContextTests
     public async Task CanvasContext2D_InterfaceSupportsStateAndDimensions()
     {
         var context = await CreateContextAsync();
-        var canvasContext = Assert.IsAssignableFrom<AngleSharp.Media.Dom.ICanvasRenderingContext2D>(context);
+        var canvasContext = Assert.IsAssignableFrom<TervForge.HtmlRenderer.HtmlParser.Media.Dom.ICanvasRenderingContext2D>(context);
 
         Assert.Same(context.Host, canvasContext.Canvas);
         Assert.Equal(context.Host.Width, canvasContext.Width);
@@ -139,7 +139,7 @@ public sealed class Canvas2DRenderingContextTests
         return new Canvas2DRenderingContext(canvas!);
     }
 
-    private static async Task<AngleSharp.Dom.IDocument> ParseAsync(string html)
+    private static async Task<TervForge.HtmlRenderer.HtmlParser.Dom.IDocument> ParseAsync(string html)
     {
         var context = BrowsingContext.New(Configuration.Default.WithCss().WithRendering());
         return await context.OpenAsync(request => request.Content(html));

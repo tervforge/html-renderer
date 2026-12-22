@@ -1,10 +1,10 @@
-namespace AngleSharp.Text
+namespace TervForge.HtmlRenderer.HtmlParser.Text
 {
-    using AngleSharp.Attributes;
-    using AngleSharp.Browser;
-    using AngleSharp.Dom;
-    using AngleSharp.Html;
-    using AngleSharp.Io;
+    using TervForge.HtmlRenderer.HtmlParser.Attributes;
+    using TervForge.HtmlRenderer.HtmlParser.Browser;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Html;
+    using TervForge.HtmlRenderer.HtmlParser.Io;
     using System;
     using System.Buffers;
     using System.Collections.Generic;

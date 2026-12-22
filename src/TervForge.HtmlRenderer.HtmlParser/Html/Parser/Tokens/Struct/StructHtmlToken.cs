@@ -1,9 +1,9 @@
-namespace AngleSharp.Html.Parser.Tokens.Struct;
+namespace TervForge.HtmlRenderer.HtmlParser.Html.Parser.Tokens.Struct;
 
 using System;
-using AngleSharp.Common;
-using AngleSharp.Dom;
-using AngleSharp.Text;
+using TervForge.HtmlRenderer.HtmlParser.Common;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Text;
 
 /// <summary>
 /// Struct representation of an HTML token.

@@ -1,9 +1,9 @@
 #nullable enable
-namespace AngleSharp.Css.Converters
+namespace TervForge.HtmlRenderer.CssParser.Converters
 {
-    using AngleSharp.Css.Dom;
-    using AngleSharp.Css.Parser;
-    using AngleSharp.Text;
+    using TervForge.HtmlRenderer.CssParser.Dom;
+    using TervForge.HtmlRenderer.CssParser.Parser;
+    using TervForge.HtmlRenderer.HtmlParser.Text;
     using System;
     using System.Collections.Generic;
     using System.Text;

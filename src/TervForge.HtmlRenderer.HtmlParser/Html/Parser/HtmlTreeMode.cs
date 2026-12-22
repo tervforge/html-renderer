@@ -1,4 +1,4 @@
-namespace AngleSharp.Html.Parser
+namespace TervForge.HtmlRenderer.HtmlParser.Html.Parser
 {
     /// <summary>
     /// Possible insertation mode values.

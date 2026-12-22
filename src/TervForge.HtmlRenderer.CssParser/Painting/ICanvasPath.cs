@@ -1,6 +1,6 @@
-namespace AngleSharp.Css.Painting
+namespace TervForge.HtmlRenderer.CssParser.Painting
 {
-    using AngleSharp.Attributes;
+    using TervForge.HtmlRenderer.HtmlParser.Attributes;
     using System;
 
     /// <summary>
@@ -43,7 +43,7 @@ namespace AngleSharp.Css.Painting
         /// <summary>
         /// Adds an arc with the given radius touching the lines to both points.
         /// </summary>
-        /// <exception cref="AngleSharp.Dom.DomException">An IndexSizeError for a negative radius.</exception>
+        /// <exception cref="TervForge.HtmlRenderer.HtmlParser.Dom.DomException">An IndexSizeError for a negative radius.</exception>
         [DomName("arcTo")]
         void ArcTo(Double x1, Double y1, Double x2, Double y2, Double radius);
 
@@ -67,14 +67,14 @@ namespace AngleSharp.Css.Painting
         /// <summary>
         /// Adds an arc of the circle.
         /// </summary>
-        /// <exception cref="AngleSharp.Dom.DomException">An IndexSizeError for a negative radius.</exception>
+        /// <exception cref="TervForge.HtmlRenderer.HtmlParser.Dom.DomException">An IndexSizeError for a negative radius.</exception>
         [DomName("arc")]
         void Arc(Double x, Double y, Double radius, Double startAngle, Double endAngle, Boolean counterclockwise = false);
 
         /// <summary>
         /// Adds an arc of the ellipse.
         /// </summary>
-        /// <exception cref="AngleSharp.Dom.DomException">An IndexSizeError for a negative radius.</exception>
+        /// <exception cref="TervForge.HtmlRenderer.HtmlParser.Dom.DomException">An IndexSizeError for a negative radius.</exception>
         [DomName("ellipse")]
         void Ellipse(Double x, Double y, Double radiusX, Double radiusY, Double rotation, Double startAngle, Double endAngle, Boolean counterclockwise = false);
     }

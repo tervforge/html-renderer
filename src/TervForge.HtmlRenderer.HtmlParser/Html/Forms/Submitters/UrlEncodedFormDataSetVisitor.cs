@@ -1,8 +1,8 @@
-﻿namespace AngleSharp.Html.Forms.Submitters
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Html.Forms.Submitters
 {
-    using AngleSharp.Dom;
-    using AngleSharp.Io.Dom;
-    using AngleSharp.Text;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Io.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Text;
     using System;
     using System.Collections.Generic;
     using System.IO;

@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text;
-using AngleSharp;
-using AngleSharp.Dom;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
 using SkiaSharp;
 using TervForge.HtmlRenderer.Skia.Skia.Svg;
 

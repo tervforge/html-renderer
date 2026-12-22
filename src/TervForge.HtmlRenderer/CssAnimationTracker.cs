@@ -1,12 +1,12 @@
-using AngleSharp.Css.Dom;
-using AngleSharp.Dom;
+using TervForge.HtmlRenderer.CssParser.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
 using System.Globalization;
 using System.Linq;
 
 namespace TervForge.HtmlRenderer;
 
 /// <summary>
-/// `animation-direction`, mirroring <see cref="AngleSharp.Css.Dom.AnimationDirection"/>'s keyword
+/// `animation-direction`, mirroring <see cref="TervForge.HtmlRenderer.CssParser.Dom.AnimationDirection"/>'s keyword
 /// set - not reused directly because that enum lives on the (internal-heavy) declaration types this
 /// renderer otherwise avoids depending on; a small local copy keeps this tracker self-contained.
 /// </summary>

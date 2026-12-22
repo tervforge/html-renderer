@@ -1,8 +1,8 @@
 #nullable disable
 
-namespace AngleSharp.Html.Forms.Submitters.Json
+namespace TervForge.HtmlRenderer.HtmlParser.Html.Forms.Submitters.Json
 {
-    using AngleSharp.Text;
+    using TervForge.HtmlRenderer.HtmlParser.Text;
     using System;
     using System.Collections.Generic;
 

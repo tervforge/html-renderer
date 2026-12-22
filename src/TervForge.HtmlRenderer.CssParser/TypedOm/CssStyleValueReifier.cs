@@ -1,12 +1,12 @@
-namespace AngleSharp.Css.TypedOm
+namespace TervForge.HtmlRenderer.CssParser.TypedOm
 {
-    using AngleSharp.Css.Dom;
-    using AngleSharp.Css.Values;
-    using AngleSharp.Text;
+    using TervForge.HtmlRenderer.CssParser.Dom;
+    using TervForge.HtmlRenderer.CssParser.Values;
+    using TervForge.HtmlRenderer.HtmlParser.Text;
     using System;
     using System.Collections.Generic;
     using System.Linq;
-    using MathFunction = AngleSharp.Css.Values.CssMathValue;
+    using MathFunction = TervForge.HtmlRenderer.CssParser.Values.CssMathValue;
 
     /// <summary>
     /// Turns the values of the CSSOM into values of the Typed OM.

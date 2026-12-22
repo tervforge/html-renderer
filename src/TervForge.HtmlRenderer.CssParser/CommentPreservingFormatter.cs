@@ -1,4 +1,4 @@
-namespace AngleSharp.Css
+namespace TervForge.HtmlRenderer.CssParser
 {
     using System;
     using System.Collections.Generic;

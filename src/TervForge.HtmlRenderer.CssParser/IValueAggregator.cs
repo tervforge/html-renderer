@@ -1,7 +1,7 @@
 #nullable enable
-namespace AngleSharp.Css
+namespace TervForge.HtmlRenderer.CssParser
 {
-    using AngleSharp.Css.Dom;
+    using TervForge.HtmlRenderer.CssParser.Dom;
 
     /// <summary>
     /// Represents an aggregator for CSS values (shorthand).

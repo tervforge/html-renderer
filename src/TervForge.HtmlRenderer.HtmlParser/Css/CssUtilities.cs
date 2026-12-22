@@ -1,7 +1,7 @@
-using AngleSharp.Text;
+using TervForge.HtmlRenderer.HtmlParser.Text;
 using System;
 
-namespace AngleSharp.Css
+namespace TervForge.HtmlRenderer.CssParser
 {
     /// <summary>
     /// A set of useful CSS utilities.

@@ -1,10 +1,10 @@
-namespace AngleSharp.Core.Tests.Html
+namespace TervForge.HtmlRenderer.HtmlParser.Tests.Html
 {
-    using AngleSharp.Core.Tests.Mocks;
-    using AngleSharp.Dom;
-    using AngleSharp.Html.Dom;
-    using AngleSharp.Html.Dom.Events;
-    using AngleSharp.Html.Parser;
+    using TervForge.HtmlRenderer.HtmlParser.Tests.Mocks;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Dom.Events;
+    using TervForge.HtmlRenderer.HtmlParser.Html.Parser;
     using NUnit.Framework;
     using System;
     using System.Linq;
@@ -666,7 +666,7 @@ namespace AngleSharp.Core.Tests.Html
         [Test]
         public void HtmlWithLangAttributeFromStream()
         {
-            var fs = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("AngleSharp.Core.Tests.Pages.encoding.html");
+            var fs = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("TervForge.HtmlRenderer.HtmlParser.Tests.Pages.encoding.html");
             var doc = fs.ToHtmlDocument();
 
             var body = doc.Body;

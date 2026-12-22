@@ -1,9 +1,9 @@
-﻿namespace AngleSharp.Html.Construction;
+﻿namespace TervForge.HtmlRenderer.HtmlParser.Html.Construction;
 
 using System;
 using System.Threading;
 using System.Threading.Tasks;
-using AngleSharp.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
 using Parser.Tokens.Struct;
 using Text;
 

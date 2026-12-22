@@ -16,8 +16,8 @@ A harness needs an `IRenderDevice` registered on the browsing context, then is c
 retrieved, if one already exists) via `GetDomHarness()`:
 
 ```cs
-using AngleSharp;
-using AngleSharp.Css;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.CssParser;
 using TervForge.HtmlRenderer;
 
 var renderDevice = new DefaultRenderDevice { ViewPortWidth = 320, ViewPortHeight = 200 };

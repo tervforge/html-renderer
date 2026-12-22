@@ -1,5 +1,5 @@
 #nullable disable
-namespace AngleSharp.Css.Values
+namespace TervForge.HtmlRenderer.CssParser.Values
 {
     using System;
 

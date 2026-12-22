@@ -1,8 +1,8 @@
-namespace AngleSharp.Core.Tests.Css
+namespace TervForge.HtmlRenderer.HtmlParser.Tests.Css
 {
     using System;
     using System.Linq;
-    using AngleSharp.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
     using NUnit.Framework;
 
     /// <summary>

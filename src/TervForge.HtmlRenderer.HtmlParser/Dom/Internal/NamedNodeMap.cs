@@ -1,6 +1,6 @@
-namespace AngleSharp.Dom
+namespace TervForge.HtmlRenderer.HtmlParser.Dom
 {
-    using AngleSharp.Text;
+    using TervForge.HtmlRenderer.HtmlParser.Text;
     using System;
     using System.Collections;
     using System.Collections.Generic;
@@ -403,7 +403,7 @@ namespace AngleSharp.Dom
             {
                 var count = _count;
                 var items = Items;
-                index = new Dictionary<StringOrMemory, Attr>(count, AngleSharp.Html.OrdinalStringOrMemoryComparer.Instance);
+                index = new Dictionary<StringOrMemory, Attr>(count, TervForge.HtmlRenderer.HtmlParser.Html.OrdinalStringOrMemoryComparer.Instance);
 
                 for (var i = 0; i < count; i++)
                 {
