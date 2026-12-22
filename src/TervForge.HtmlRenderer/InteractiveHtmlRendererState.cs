@@ -5,6 +5,7 @@ using AngleSharp.Dom;
 using TervForge.HtmlRenderer.Rendering;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Threading;
 
 namespace TervForge.HtmlRenderer;
 
@@ -59,7 +60,12 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
         Context = context;
         RenderDevice = renderDevice;
         _renderer = new HtmlRenderer();
+        _pageLock = context.GetDocumentLock();
     }
+
+    // the scripts of the page may run on a thread of their own, and change the DOM and read its
+    // layout there: the layout is made, kept and read under this lock (see DocumentLock)
+    private readonly Lock _pageLock;
 
     private readonly HashSet<InteractiveHtmlRendererState> _subframes = [];
     private readonly HashSet<IElement> _watchedFrames = new(ReferenceEqualityComparer.Instance);
@@ -100,7 +106,12 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
             }
 
             _mousePosition = value;
-            var hoverChanged = UpdateHoveredElementFromMousePosition();
+            bool hoverChanged;
+
+            lock (_pageLock)
+            {
+                hoverChanged = UpdateHoveredElementFromMousePosition();
+            }
 
             // the hover state is what styles (and so the layout) depend on
             if (!hoverChanged)
@@ -441,18 +452,22 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
 
     public void AdvanceTime(TimeSpan delta)
     {
-        _clockMs += delta.TotalMilliseconds;
-        _transitionTracker.AdvanceTime(delta);
-        AdvanceScriptAnimations();
-
-        foreach (var subframe in _subframes)
+        lock (_pageLock)
         {
-            subframe.AdvanceTime(delta);
+            _clockMs += delta.TotalMilliseconds;
+            _transitionTracker.AdvanceTime(delta);
+            AdvanceScriptAnimations();
+
+            foreach (var subframe in _subframes)
+            {
+                subframe.AdvanceTime(delta);
+            }
+
+            // the layout stays: the animated elements are styled anew for the next frame or read of
+            // geometry, which often only paints their boxes again (e.g. a spinner turning)
+            _hasTimeAdvanced = true;
         }
 
-        // the layout stays: the animated elements are styled anew for the next frame or read of
-        // geometry, which often only paints their boxes again (e.g. a spinner turning)
-        _hasTimeAdvanced = true;
         OnPaintInvalidated(keepsMetrics: true);
     }
 
@@ -463,6 +478,24 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
     /// is not known (e.g. the animations of a script, or of an iframe).
     /// </summary>
     internal RenderRect? GetAnimatedBounds()
+    {
+        // not known while a turn of the page's scripts changes the layout (see DocumentLock)
+        if (!_pageLock.TryEnter())
+        {
+            return null;
+        }
+
+        try
+        {
+            return GetAnimatedBoundsCore();
+        }
+        finally
+        {
+            _pageLock.Exit();
+        }
+    }
+
+    private RenderRect? GetAnimatedBoundsCore()
     {
         if (_lastFrameLayout is not { } layout || _scriptAnimations.Count > 0 || _subframes.Count > 0)
         {
@@ -648,6 +681,7 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
 
         try
         {
+            using (_pageLock.EnterScope())
             using (_animationTracker.BeginFrame(targetDocument))
             {
                 _transitionTracker.BeginFrame();
@@ -685,6 +719,7 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
 
     private (RenderedFrame Frame, double Height) GetFullPageFrame()
     {
+        using var scope = _pageLock.EnterScope();
         var layout = _lastFrameLayout!;
         var height = _fullPageHeight ??= HtmlRenderer.GetIntrinsicContentHeight(Context.Active!, layout.LayoutMetrics, layout.StyleMaps);
         return (_lastFrame!, height);
@@ -722,6 +757,7 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
 
         try
         {
+        using (_pageLock.EnterScope())
         using (_animationTracker.BeginFrame(targetDocument))
         {
             _transitionTracker.BeginFrame();
@@ -792,6 +828,14 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
     {
         ArgumentNullException.ThrowIfNull(document);
 
+        lock (_pageLock)
+        {
+            return GetLayoutSnapshotCore(document);
+        }
+    }
+
+    private HtmlRenderer.LayoutSnapshot GetLayoutSnapshotCore(IDocument document)
+    {
         var viewport = (RenderDevice.ViewPortWidth, RenderDevice.ViewPortHeight);
 
         WatchMutations(document);
@@ -838,8 +882,13 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
     /// geometry reads (see <see cref="GetLayoutSnapshot"/>), if that is a layout of the page
     /// as a whole: a host that read the size of the page gets it without laying it out again.
     /// </summary>
-    internal (DisplayList DisplayList, double ContentHeight)? TakeFullPageLayout(IDocument document) =>
-        GetLayoutSnapshot(document).TakeFullPage();
+    internal (DisplayList DisplayList, double ContentHeight)? TakeFullPageLayout(IDocument document)
+    {
+        lock (_pageLock)
+        {
+            return GetLayoutSnapshot(document).TakeFullPage();
+        }
+    }
 
     /// <summary>
     /// Gets the display list of the whole page and its height from the layout that answers the
@@ -848,6 +897,14 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
     /// the next read lays the page out anew.
     /// </summary>
     internal (DisplayList DisplayList, double ContentHeight)? TryUpdateFullPageLayout(IDocument document)
+    {
+        lock (_pageLock)
+        {
+            return TryUpdateFullPageLayoutCore(document);
+        }
+    }
+
+    private (DisplayList DisplayList, double ContentHeight)? TryUpdateFullPageLayoutCore(IDocument document)
     {
         if (_metrics is not { } metrics || !ReferenceEquals(_metricsDocument, document) || _metricsObserver is null ||
             _metricsViewport != (RenderDevice.ViewPortWidth, RenderDevice.ViewPortHeight))
@@ -886,6 +943,14 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
     }
 
     private RenderedFrame? UpdateLastFrame()
+    {
+        lock (_pageLock)
+        {
+            return UpdateLastFrameCore();
+        }
+    }
+
+    private RenderedFrame? UpdateLastFrameCore()
     {
         var document = Context.Active;
 

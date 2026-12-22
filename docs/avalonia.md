@@ -23,6 +23,8 @@ Use a NuGet feed containing the packages or build them locally with `dotnet pack
 
 For streaming output, set `HtmlPanel.Document` to a parsed `HtmlDocument` and call `RefreshDocument()` after each batch of DOM mutations on the UI thread. Configure the AngleSharp document with CSS and a `DefaultRenderDevice` for selection and link hit testing. Call `ScrollToEnd()` after layout updates the scroll extent. The panel currently builds layout for the full document and Skia skips eligible offscreen paint commands.
 
+A host that runs the page's scripts on a thread of its own holds `document.Context.GetDocumentLock()` for each script turn, and lets go of it while the turn waits for the UI thread (e.g. for a dialog). The renderer lays the page out and reads its layout under the same lock, and the control makes its next frame once the turn has ended.
+
 `HtmlPanel` supports pointer selection, Ctrl/Cmd+A and Ctrl/Cmd+C. Use `SelectedText` or `CopyAsync()` in host commands. Handle `LinkClicked` to route the link through the application. Its `Event.Link` contains the href from the document.
 
 When migrating from Invoklet, update the assembly and namespace in XAML and C#. Verify the APIs your application uses. The full legacy `HtmlContainer` and `HtmlRender` APIs are still pending.

@@ -78,20 +78,44 @@ public sealed partial class AvaloniaHtmlRenderer : Control
     private void RefreshQueuedDocument()
     {
         var document = _queuedRefreshDocument;
-        _queuedRefreshDocument = null;
-        if (document is null || !ReferenceEquals(Document?.Dom ?? _parsedDocument, document))
+        if (document is null)
             return;
 
-        if (!HasPreparedLayout && _interaction is InteractiveHtmlRendererState state &&
-            state.TryUpdateFullPageFrame() is { } updated)
+        // a turn of the page's scripts on their own thread changes the page (see DocumentLock):
+        // the frame is made once it ended, and the window answers meanwhile
+        var pageLock = document.Context.GetDocumentLock();
+        if (!pageLock.TryEnter())
         {
-            ApplyPageLayout(document, new PageLayout(state, updated.Frame.DisplayList, updated.Height, updated.Frame));
+            DispatcherTimer.RunOnce(RefreshQueuedDocument, BusyPageInterval);
+            return;
+        }
+
+        (RenderedFrame Frame, double Height)? updated;
+        try
+        {
+            _queuedRefreshDocument = null;
+            if (!ReferenceEquals(Document?.Dom ?? _parsedDocument, document))
+                return;
+
+            updated = !HasPreparedLayout && _interaction is InteractiveHtmlRendererState state ? state.TryUpdateFullPageFrame() : null;
+        }
+        finally
+        {
+            pageLock.Exit();
+        }
+
+        if (updated is { } frame && _interaction is InteractiveHtmlRendererState updatedState)
+        {
+            ApplyPageLayout(document, new PageLayout(updatedState, frame.Frame.DisplayList, frame.Height, frame.Frame));
         }
         else
         {
             RefreshDocument();
         }
     }
+
+    // how soon a frame is tried again while a turn of the page's scripts runs
+    private static readonly TimeSpan BusyPageInterval = TimeSpan.FromMilliseconds(4);
 
     private sealed record PreparedLayout(DisplayList List, double Height, DefaultRenderDevice? SelectionDevice);
     // the frame says where its boxes are hit (made when first asked, e.g. not for every frame of an animation)
@@ -682,8 +706,24 @@ public sealed partial class AvaloniaHtmlRenderer : Control
             return;
         }
 
+        // the clock moves on once a turn of the page's scripts ended, by all the time since (see DocumentLock)
+        var pageLock = document.Context.GetDocumentLock();
+        if (!pageLock.TryEnter())
+        {
+            QueueAnimationFrame(document);
+            return;
+        }
+
         var now = System.Diagnostics.Stopwatch.GetTimestamp();
-        state.AdvanceTime(System.Diagnostics.Stopwatch.GetElapsedTime(_animationClockTime, now));
+        try
+        {
+            state.AdvanceTime(System.Diagnostics.Stopwatch.GetElapsedTime(_animationClockTime, now));
+        }
+        finally
+        {
+            pageLock.Exit();
+        }
+
         _animationClockTime = now;
         QueueDocumentRefresh();
     }

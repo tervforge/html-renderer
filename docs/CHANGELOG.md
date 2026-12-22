@@ -11,6 +11,7 @@
 - Reuse loaded font faces across layouts and resolve `@font-face` sources from parsed values.
 - Run CSS animations and transitions in the Avalonia control: frames that only change a `transform`, `opacity`, `filter`, colors or backgrounds are painted without a layout, the compositor paints only the changed part of the page, and the clock pauses while the control is hidden.
 - Start keyframes without a `from` or `to` from the element's own value, so a spinner with only `to { transform: rotate(360deg) }` turns.
+- Add `DocumentLock` for hosts that run a page's scripts on a thread of their own: the renderer lays the page out and reads its layout under it, and the Avalonia control makes its next frame once a script turn holding it has ended. Before, such a turn moving boxes while the control updated a frame could misplace them or crash the window.
 
 # 0.11.7
 

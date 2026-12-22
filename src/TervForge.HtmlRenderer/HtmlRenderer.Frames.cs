@@ -172,7 +172,14 @@ public sealed partial class HtmlRenderer
             metrics.Layout += RenderMetricsRecorder.Since(start);
             var (layoutMetrics, styleMaps, overscan) = (snapshot.LayoutMetrics, snapshot.StyleMaps, frame.OverscanTop);
             return new RenderedFrame(displayList, frame, metrics.Complete(isIncremental: true, frame.Metrics.Boxes, displayList.Commands.Count, frame.Metrics.HitTestEntries),
-                () => HitTestMap.Create(document, layoutMetrics, styleMaps, -overscan));
+                () =>
+                {
+                    // the layout is the page's, which a turn of its scripts may be changing (see DocumentLock)
+                    lock (document.Context.GetDocumentLock())
+                    {
+                        return HitTestMap.Create(document, layoutMetrics, styleMaps, -overscan);
+                    }
+                });
         }
 
         snapshot.ResolveSubframes();
