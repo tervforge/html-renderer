@@ -1,13 +1,14 @@
 <Project>
   <PropertyGroup>
     <!-- Keep the package version aligned with docs/CHANGELOG.md. -->
-    <Version>0.11.8-preview.1</Version>
+    <Version>0.11.8-preview.2</Version>
     <Authors>TervForge</Authors>
     <PackageProjectUrl>https://github.com/tervforge/html-renderer</PackageProjectUrl>
     <RepositoryUrl>$(PackageProjectUrl)</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <PackageReleaseNotes>$(PackageProjectUrl)/blob/main/docs/CHANGELOG.md</PackageReleaseNotes>
+    <PackageReleaseNotes Condition="'$(GITHUB_REF_TYPE)' == 'tag'">$(PackageProjectUrl)/blob/$(GITHUB_REF_NAME)/docs/CHANGELOG.md</PackageReleaseNotes>
     <RendererLicensePath>$(MSBuildThisFileDirectory)..\LICENSE</RendererLicensePath>
     <PackageLicenseFile>LICENSE</PackageLicenseFile>
     <PackageReadmeFile>README.md</PackageReadmeFile>

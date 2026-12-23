@@ -1,3 +1,18 @@
+# 0.11.8-preview.2
+
+- Ship the HTML and CSS parsers as TervForge packages. Renderer packages restore both parsers transitively.
+- Rename public parser namespaces to `TervForge.HtmlRenderer.HtmlParser` and `TervForge.HtmlRenderer.CssParser`. Update imports when migrating renderer integrations.
+- Keep sticky and fixed content aligned with the viewport during scrolling, including absolute descendants and DOM geometry reads.
+- Improve layout reuse and reduce allocations in flex, tables, hit testing, and collapsed borders. Break text using Unicode line breaking.
+- Dispatch `focusin` and `focusout` when focus moves, and handle `none` in transition shorthands.
+- Run CSS animations and transitions in the Avalonia control: frames that only change a `transform`, `opacity`, `filter`, colors or backgrounds are painted without a layout, the compositor paints only the changed part of the page, and the clock pauses while the control is hidden.
+- Start keyframes without a `from` or `to` from the element's own value, so a spinner with only `to { transform: rotate(360deg) }` turns.
+- Add `DocumentLock` for hosts that run a page's scripts on a thread of their own: the renderer lays the page out and reads its layout under it, and the Avalonia control makes its next frame once a script turn holding it has ended. Before, such a turn moving boxes while the control updated a frame could misplace them or crash the window.
+- Tell the host where a pointer click was in the viewport (`HtmlDocumentEventArgs.ClientPoint`) and what a user's edit of a text field was (`TextInput`: its `inputType` and `data`), so that a page's scripts get them in `clientX`/`clientY` and in an `InputEvent`.
+- Bring styles up to date when script reads a computed style, and follow an element whose transitions are turned off: a change made while they are off (e.g. MkDocs Material switching its color scheme) starts no transition once they are on again. `UpdateStylesForScript` does this for hosts with their own `getComputedStyle`.
+- Name the parser assemblies `TervForge.HtmlRenderer.HtmlParser` and `TervForge.HtmlRenderer.CssParser`, so an application can also reference the upstream AngleSharp packages.
+- Remove types of the HTML parser that nothing used: `Punycode`, the `DomRegistry` API, touch, message, composition and input event classes, `IApplicationCache`, `IHtmlCommandElement`, `IScriptValueCloner` and `DomRectList`.
+
 # 0.11.8-preview.1
 
 - Reuse styles of unaffected elements and repaint paint-only updates without running layout.
@@ -9,13 +24,6 @@
 - Support transferring a live parsed document to and from session history in the Avalonia control.
 - Update AngleSharp.Css to 1.5.0 to handle omitted values in layered CSS backgrounds.
 - Reuse loaded font faces across layouts and resolve `@font-face` sources from parsed values.
-- Run CSS animations and transitions in the Avalonia control: frames that only change a `transform`, `opacity`, `filter`, colors or backgrounds are painted without a layout, the compositor paints only the changed part of the page, and the clock pauses while the control is hidden.
-- Start keyframes without a `from` or `to` from the element's own value, so a spinner with only `to { transform: rotate(360deg) }` turns.
-- Add `DocumentLock` for hosts that run a page's scripts on a thread of their own: the renderer lays the page out and reads its layout under it, and the Avalonia control makes its next frame once a script turn holding it has ended. Before, such a turn moving boxes while the control updated a frame could misplace them or crash the window.
-- Tell the host where a pointer click was in the viewport (`HtmlDocumentEventArgs.ClientPoint`) and what a user's edit of a text field was (`TextInput`: its `inputType` and `data`), so that a page's scripts get them in `clientX`/`clientY` and in an `InputEvent`.
-- Bring styles up to date when script reads a computed style, and follow an element whose transitions are turned off: a change made while they are off (e.g. MkDocs Material switching its color scheme) starts no transition once they are on again. `UpdateStylesForScript` does this for hosts with their own `getComputedStyle`.
-- Name the parser assemblies `TervForge.HtmlRenderer.HtmlParser` and `TervForge.HtmlRenderer.CssParser`, so an application can also reference the upstream AngleSharp packages.
-- Remove types of the HTML parser that nothing used: `Punycode`, the `DomRegistry` API, touch, message, composition and input event classes, `IApplicationCache`, `IHtmlCommandElement`, `IScriptValueCloner` and `DomRectList`.
 
 # 0.11.7
 

@@ -18,6 +18,8 @@ When updating an application that added direct NuGet references to `AngleSharp` 
 
 Choose the [standalone Skia guide](docs/skia.md) for the original AngleSharp.Renderer workflow or the [Avalonia integration guide](docs/avalonia.md) for an application UI. See the [documentation index](docs/README.md) for renderer reference material.
 
+See the [changelog](docs/CHANGELOG.md) for release notes, parser API changes and migration details.
+
 ## Build
 
 ```powershell
