@@ -8571,6 +8571,22 @@ public sealed partial class HtmlRenderer
             }
         }
 
+        /// <summary>Empties the map to be filled again, keeping the room it has.</summary>
+        public void Reset()
+        {
+            Clear();
+
+            if (_rawLengths is not null)
+            {
+                Array.Clear(_rawLengths, 0, _rawLengthCount);
+            }
+
+            _rawLengthCount = 0;
+            TransformOverriddenByMotion = false;
+            OpacityOverriddenByMotion = false;
+            TextStyleMemo = null;
+        }
+
         public StyleMap Copy()
         {
             var copy = new StyleMap();
@@ -8674,9 +8690,31 @@ public sealed partial class HtmlRenderer
     /// The style map of the computed style, without the transitions and animations running (see
     /// CreateStyleMap), which only reads the style and the DOM.
     /// </summary>
+    // A map grows through several sizes as the properties come in, and is kept for the element
+    // at the size it grew to. It is filled here, and copied at its final size.
+    [ThreadStatic]
+    private static StyleMap? t_computedStyleMap;
+
     private static Dictionary<string, string> CreateComputedStyleMap(ICssStyleDeclaration style, IElement? element, LayoutContext? context)
     {
-        var map = new StyleMap();
+        // taken out, as a style read on the way may create another map
+        var map = t_computedStyleMap ?? new StyleMap();
+        t_computedStyleMap = null;
+
+        try
+        {
+            FillComputedStyleMap(map, style, element, context);
+            return map.Copy();
+        }
+        finally
+        {
+            map.Reset();
+            t_computedStyleMap = map;
+        }
+    }
+
+    private static void FillComputedStyleMap(StyleMap map, ICssStyleDeclaration style, IElement? element, LayoutContext? context)
+    {
         var explicitDeclarations = context is not null ? GetExplicitDeclarations(context, element) : null;
         var inlineStyle = element?.GetAttribute("style");
 
@@ -9027,7 +9065,6 @@ public sealed partial class HtmlRenderer
             : style.GetPropertyValue("word-wrap"));
 
         ResolveCurrentColor(map);
-        return map;
     }
 
     // below, creating the style maps on several threads costs more than it saves
