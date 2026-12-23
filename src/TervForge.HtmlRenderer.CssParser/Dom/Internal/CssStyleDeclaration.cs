@@ -1280,8 +1280,9 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
             return null;
         }
 
-        // below, a scan of the declarations is about as fast as an index, which is a lot larger
-        private const Int32 MaxUnindexed = 32;
+        // below, a scan of the declarations is about as fast as an index, which is a lot larger;
+        // an element's explicit style often has a few dozen, and is built again on every layout
+        private const Int32 MaxUnindexed = 64;
 
         private void RebuildIndex()
         {
