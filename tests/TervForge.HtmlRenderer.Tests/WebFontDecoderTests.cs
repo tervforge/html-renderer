@@ -56,4 +56,45 @@ public sealed class WebFontDecoderTests
         Assert.Empty(sfnt);
         Assert.InRange(allocated, 0, 1024 * 1024);
     }
+
+    [Fact]
+    public void Woff_DecodesToTheTablesAndChecksumsOfTheOriginalFont()
+    {
+        var fonts = Path.Combine(AppContext.BaseDirectory, "fonts");
+        var original = ReadTables(File.ReadAllBytes(Path.Combine(fonts, "DejaVuSerif-Latin1.ttf")));
+
+        Assert.True(WebFontDecoder.TryDecode(File.ReadAllBytes(Path.Combine(fonts, "DejaVuSerif-Latin1.woff")), out var sfnt));
+        var decoded = ReadTables(sfnt);
+
+        Assert.Equal(original.Keys.Order(), decoded.Keys);
+        foreach (var (tag, (checksum, data)) in original)
+        {
+            Assert.Equal(data, decoded[tag].Data);
+
+            // the font's own head checksum is taken with checkSumAdjustment zeroed; the decoder sums
+            // the table as it is, which font readers do not check
+            if (tag != 0x68656164)
+            {
+                Assert.Equal(checksum, decoded[tag].Checksum);
+            }
+        }
+    }
+
+    // The tables of an sfnt by tag, in directory order, checking that each starts on a 4-byte boundary.
+    private static Dictionary<uint, (uint Checksum, byte[] Data)> ReadTables(byte[] sfnt)
+    {
+        var tables = new Dictionary<uint, (uint, byte[])>();
+        var numTables = BinaryPrimitives.ReadUInt16BigEndian(sfnt.AsSpan(4));
+
+        for (var index = 0; index < numTables; index++)
+        {
+            var entry = sfnt.AsSpan(12 + (16 * index), 16);
+            var offset = (int)BinaryPrimitives.ReadUInt32BigEndian(entry[8..]);
+            Assert.Equal(0, offset % 4);
+            tables.Add(BinaryPrimitives.ReadUInt32BigEndian(entry), (BinaryPrimitives.ReadUInt32BigEndian(entry[4..]),
+                sfnt.AsSpan(offset, (int)BinaryPrimitives.ReadUInt32BigEndian(entry[12..])).ToArray()));
+        }
+
+        return tables;
+    }
 }

@@ -64,40 +64,54 @@ internal static class WebFontDecoder
     {
         var flavor = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(4));
         var numTables = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(12));
-        var tables = new List<(uint Tag, byte[] Data)>(numTables);
+        var entries = new (uint Tag, int Offset, int StoredLength, int Length)[numTables];
         var totalLength = 0L;
 
         for (var index = 0; index < numTables; index++)
         {
             var entry = data.AsSpan(44 + (index * 20), 20);
-            var tag = BinaryPrimitives.ReadUInt32BigEndian(entry);
             var offset = (int)BinaryPrimitives.ReadUInt32BigEndian(entry[4..]);
-            var compressedLength = (int)BinaryPrimitives.ReadUInt32BigEndian(entry[8..]);
-            var originalLength = (int)BinaryPrimitives.ReadUInt32BigEndian(entry[12..]);
-            totalLength += CheckedTableLength(originalLength);
+            var storedLength = (int)BinaryPrimitives.ReadUInt32BigEndian(entry[8..]);
+            var originalLength = CheckedTableLength((int)BinaryPrimitives.ReadUInt32BigEndian(entry[12..]));
+
+            // a table stored at its full length (or longer) is not compressed and is taken as stored
+            var length = storedLength < originalLength ? originalLength : CheckedTableLength(storedLength);
+            totalLength += (length + 3L) & ~3L;
 
             if (totalLength > MaxSfntBytes)
             {
                 throw new InvalidDataException("The font is larger than a web font is allowed to be.");
             }
 
-            var stored = data.AsSpan(offset, compressedLength);
+            entries[index] = (BinaryPrimitives.ReadUInt32BigEndian(entry), offset, storedLength, length);
+        }
 
-            if (compressedLength < originalLength)
+        // each table goes straight to its place in the sfnt instead of through a copy of its own
+        var sorted = entries.OrderBy(static entry => entry.Tag).ToArray();
+        var sfnt = new byte[SfntHeaderLength(numTables) + totalLength];
+        var tableOffset = WriteSfntHeader(sfnt, flavor, numTables);
+
+        for (var index = 0; index < sorted.Length; index++)
+        {
+            var (tag, offset, storedLength, length) = sorted[index];
+            var table = sfnt.AsSpan(tableOffset, length);
+
+            if (storedLength < length)
             {
-                using var input = new MemoryStream(stored.ToArray());
+                using var input = new MemoryStream(data, offset, storedLength, writable: false);
                 using var zlib = new ZLibStream(input, CompressionMode.Decompress);
-                var table = new byte[originalLength];
                 zlib.ReadExactly(table);
-                tables.Add((tag, table));
             }
             else
             {
-                tables.Add((tag, stored.ToArray()));
+                data.AsSpan(offset, storedLength).CopyTo(table);
             }
+
+            WriteSfntEntry(sfnt, index, tag, table, tableOffset);
+            tableOffset += (length + 3) & ~3;
         }
 
-        return BuildSfnt(flavor, tables);
+        return sfnt;
     }
 
     /// <summary>A table length read from a directory; lengths of 2 GiB and more wrap to negative.</summary>
@@ -571,54 +585,59 @@ internal static class WebFontDecoder
     {
         var sorted = tables.OrderBy(static table => table.Tag).ToList();
         var numTables = (ushort)sorted.Count;
-        var entrySelector = (ushort)Math.Floor(Math.Log2(Math.Max(1, (int)numTables)));
-        var searchRange = (ushort)((1 << entrySelector) * 16);
-        var output = new BigEndianWriter();
+        var sfnt = new byte[SfntHeaderLength(numTables) + sorted.Sum(static table => (table.Data.Length + 3L) & ~3L)];
+        var offset = WriteSfntHeader(sfnt, flavor, numTables);
 
-        output.WriteUInt32(flavor);
-        output.WriteUInt16(numTables);
-        output.WriteUInt16(searchRange);
-        output.WriteUInt16(entrySelector);
-        output.WriteUInt16((ushort)((numTables * 16) - searchRange));
-
-        var offset = 12 + (16 * numTables);
-
-        foreach (var (tag, data) in sorted)
+        for (var index = 0; index < sorted.Count; index++)
         {
-            output.WriteUInt32(tag);
-            output.WriteUInt32(Checksum(data));
-            output.WriteUInt32((uint)offset);
-            output.WriteUInt32((uint)data.Length);
+            var (tag, data) = sorted[index];
+            data.CopyTo(sfnt, offset);
+            WriteSfntEntry(sfnt, index, tag, data, offset);
             offset += (data.Length + 3) & ~3;
         }
 
-        foreach (var (_, data) in sorted)
-        {
-            output.WriteBytes(data);
-
-            for (var padding = data.Length; (padding & 3) != 0; padding++)
-            {
-                output.WriteByte(0);
-            }
-        }
-
-        return output.ToArray();
+        return sfnt;
     }
 
-    private static uint Checksum(byte[] data)
+    private static int SfntHeaderLength(int numTables) => 12 + (16 * numTables);
+
+    /// <summary>Writes the sfnt offset table and returns where the first table goes.</summary>
+    private static int WriteSfntHeader(Span<byte> sfnt, uint flavor, ushort numTables)
+    {
+        var entrySelector = (ushort)Math.Floor(Math.Log2(Math.Max(1, (int)numTables)));
+        var searchRange = (ushort)((1 << entrySelector) * 16);
+        BinaryPrimitives.WriteUInt32BigEndian(sfnt, flavor);
+        BinaryPrimitives.WriteUInt16BigEndian(sfnt[4..], numTables);
+        BinaryPrimitives.WriteUInt16BigEndian(sfnt[6..], searchRange);
+        BinaryPrimitives.WriteUInt16BigEndian(sfnt[8..], entrySelector);
+        BinaryPrimitives.WriteUInt16BigEndian(sfnt[10..], (ushort)((numTables * 16) - searchRange));
+        return SfntHeaderLength(numTables);
+    }
+
+    /// <summary>Writes the table directory entry of the table at the given index.</summary>
+    private static void WriteSfntEntry(Span<byte> sfnt, int index, uint tag, ReadOnlySpan<byte> table, int offset)
+    {
+        var entry = sfnt.Slice(12 + (16 * index), 16);
+        BinaryPrimitives.WriteUInt32BigEndian(entry, tag);
+        BinaryPrimitives.WriteUInt32BigEndian(entry[4..], Checksum(table));
+        BinaryPrimitives.WriteUInt32BigEndian(entry[8..], (uint)offset);
+        BinaryPrimitives.WriteUInt32BigEndian(entry[12..], (uint)table.Length);
+    }
+
+    private static uint Checksum(ReadOnlySpan<byte> data)
     {
         uint sum = 0;
+        var whole = data.Length & ~3;
 
-        for (var index = 0; index < data.Length; index += 4)
+        for (var index = 0; index < whole; index += 4)
         {
-            uint word = 0;
+            sum = unchecked(sum + BinaryPrimitives.ReadUInt32BigEndian(data[index..]));
+        }
 
-            for (var part = 0; part < 4; part++)
-            {
-                word = (word << 8) | (index + part < data.Length ? data[index + part] : (byte)0);
-            }
-
-            sum = unchecked(sum + word);
+        // the last word is padded with zeros
+        for (var part = whole; part < data.Length; part++)
+        {
+            sum = unchecked(sum + ((uint)data[part] << (24 - (8 * (part - whole)))));
         }
 
         return sum;
