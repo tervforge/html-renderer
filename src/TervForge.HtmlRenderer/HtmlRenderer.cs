@@ -9169,6 +9169,10 @@ public sealed partial class HtmlRenderer
     /// Replaces <c>currentcolor</c>, which AngleSharp.Css keeps as a keyword in computed values
     /// (e.g. MDN's icons: <c>background-color: currentcolor</c> with a mask), by the element's color.
     /// </summary>
+    // the entries that name currentcolor, found while going over a map and replaced after
+    [ThreadStatic]
+    private static List<KeyValuePair<string, string>>? t_currentColorEntries;
+
     private static void ResolveCurrentColor(Dictionary<string, string> map)
     {
         if (!map.TryGetValue("color", out var color) || string.IsNullOrWhiteSpace(color) || IndexOfCurrentColor(color, 0) >= 0)
@@ -9176,13 +9180,22 @@ public sealed partial class HtmlRenderer
             return;
         }
 
-        foreach (var key in map.Keys.ToList())
+        var replaced = t_currentColorEntries ??= [];
+        replaced.Clear();
+
+        foreach (var (key, value) in map)
         {
-            var value = map[key];
             var index = IndexOfCurrentColor(value, 0);
 
             if (index < 0 || string.Equals(key, "color", StringComparison.OrdinalIgnoreCase))
             {
+                continue;
+            }
+
+            // most of them are the keyword alone, e.g. the border colors
+            if (index == 0 && value.Length == CurrentColorKeyword.Length)
+            {
+                replaced.Add(new(key, color));
                 continue;
             }
 
@@ -9196,7 +9209,12 @@ public sealed partial class HtmlRenderer
                 index = IndexOfCurrentColor(value, start);
             }
 
-            map[key] = resolved.Append(value, start, value.Length - start).ToString();
+            replaced.Add(new(key, resolved.Append(value, start, value.Length - start).ToString()));
+        }
+
+        foreach (var (key, value) in replaced)
+        {
+            map[key] = value;
         }
     }
 

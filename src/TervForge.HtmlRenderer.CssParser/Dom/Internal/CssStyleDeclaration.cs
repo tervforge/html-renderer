@@ -651,12 +651,14 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
         /// </summary>
         internal IEnumerable<ICssProperty> GetLocalDeclarations()
         {
-            if (_inherited is null || _forced is null)
+            if (_inherited is null || _forced is null || _forced.Count == 0)
             {
                 return _declarations;
             }
 
-            var local = new List<ICssProperty>(_declarations);
+            // sized for both, as adding the forced ones to a copy of the list grows it once more
+            var local = new List<ICssProperty>(_declarations.Count + _forced.Count);
+            local.AddRange(_declarations);
 
             foreach (var name in _forced)
             {
