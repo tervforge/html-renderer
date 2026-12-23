@@ -269,6 +269,9 @@ public sealed partial class HtmlRenderer
         /// <summary>The width of the space between two characters in a text style, for this layout (see <see cref="HtmlRenderer.MeasureSpaceBetween"/>).</summary>
         public Dictionary<SpaceWidthKey, float> SpaceWidths { get; } = new();
 
+        /// <summary>The atomic inlines measured in this layout (see <see cref="HtmlRenderer.MeasureAtomicInline"/>), by element, containing size and inherited text style.</summary>
+        public Dictionary<(IElement Element, float ContainingWidth, float ContainingHeight, RenderTextStyle InheritedStyle), AtomicInlineMeasurement> AtomicInlines { get; } = new();
+
         /// <summary>The text styles resolved from each style map, kept as long as the map (see <see cref="HtmlRenderer.ResolveTextStyle"/>).</summary>
         public System.Runtime.CompilerServices.ConditionalWeakTable<Dictionary<string, string>, TextStyleMemo> TextStyles { get; } = new();
 
@@ -6028,6 +6031,8 @@ public sealed partial class HtmlRenderer
         var textIndentConsumed = false;
         var wasHeightOnly = s_measuringHeightOnly;
         s_measuringHeightOnly = true;
+        // the lines of the measure are no lines of the grid's, which align it by its items as laid out
+        using var baselines = BaselineScope.Begin();
 
         try
         {

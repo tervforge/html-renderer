@@ -2836,6 +2836,7 @@ public sealed partial class HtmlRenderer
 
             RemoveKeys(_context.MeasuredHeights, key => elements.Contains(key.Element));
             RemoveKeys(_context.GridItemHeights, key => elements.Contains(key.Element));
+            RemoveKeys(_context.AtomicInlines, key => elements.Contains(key.Element));
 
             static void Collect(IRenderNode node, HashSet<IElement> elements)
             {

@@ -2589,6 +2589,27 @@ public sealed partial class HtmlRenderer
     /// </summary>
     private static AtomicInlineMeasurement MeasureAtomicInline(ElementRenderNode element, float containingWidth, float containingHeight, RenderTextStyle inheritedStyle, LayoutContext context)
     {
+        // Measured once per layout: the trial of an inline-block lays out the inline-blocks in it,
+        // which measure theirs again, so nested ones doubled the work with every level. Not inside
+        // a clamped box, whose lines left change what a trial lays out.
+        if (context.LineClampScopes.Count > 0)
+        {
+            return MeasureAtomicInlineCore(element, containingWidth, containingHeight, inheritedStyle, context);
+        }
+
+        var key = (element.Ref, containingWidth, containingHeight, inheritedStyle);
+
+        if (!context.AtomicInlines.TryGetValue(key, out var measurement))
+        {
+            measurement = MeasureAtomicInlineCore(element, containingWidth, containingHeight, inheritedStyle, context);
+            context.AtomicInlines[key] = measurement;
+        }
+
+        return measurement;
+    }
+
+    private static AtomicInlineMeasurement MeasureAtomicInlineCore(ElementRenderNode element, float containingWidth, float containingHeight, RenderTextStyle inheritedStyle, LayoutContext context)
+    {
         var styleMap = GetOrCreateStyleMap(context, element.Ref, element.ComputedStyle);
         var borderBoxWidth = ResolveShrinkToFitBorderBoxWidth(element, containingWidth, inheritedStyle, context, out var marginLeft, out var marginRight);
         var verticalAlign = styleMap.TryGetValue("vertical-align", out var verticalAlignValue)
