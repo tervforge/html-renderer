@@ -35,7 +35,7 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
         // a snapshot of the parent until the full list is requested (see Materialize).
         private Snapshot _inherited;
         // Names of own declarations (e.g. "color: inherit") replaced by the parent's.
-        private HashSet<String> _forced;
+        private NameSet _forced;
         // The snapshot of this declaration handed out to children; while it exists the
         // lists above are shared with it and must be copied before they are modified.
         private Snapshot _snapshot;
@@ -665,9 +665,9 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
             var local = new List<ICssProperty>(_declarations.Count + _forced.Count);
             local.AddRange(_declarations);
 
-            foreach (var name in _forced)
+            for (var i = 0; i < _forced.Count; i++)
             {
-                local.Add(Snapshot.Inherit(_inherited, _forced, name));
+                local.Add(Snapshot.Inherit(_inherited, _forced, _forced[i]));
             }
 
             return local;
@@ -705,7 +705,7 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
                 if (declaration.IsInherited && !IsExplicitInitial(declaration) && snapshot.Find(declaration.Name) is not null)
                 {
                     _declarations[i] = null;
-                    (_forced ??= new HashSet<String>(StringComparer.Ordinal)).Add(declaration.Name);
+                    (_forced ??= new NameSet()).Add(declaration.Name);
                     removed = true;
                 }
             }
@@ -754,7 +754,7 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
             {
                 _declarations = new List<ICssProperty>(_declarations);
                 _declarationIndex = _declarationIndex is null ? null : new Dictionary<String, Int32>(_declarationIndex, StringComparer.Ordinal);
-                _forced = _forced is null ? null : new HashSet<String>(_forced, StringComparer.Ordinal);
+                _forced = _forced?.Clone();
                 _snapshot = null;
             }
         }
@@ -781,19 +781,85 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
         /// <summary>
         /// An immutable view of the declarations of a parent.
         /// </summary>
+        /// <summary>
+        /// The names an element inherits explicitly (e.g. "color: inherit"), in the order
+        /// declared: mostly one or two, which a set with its buckets made the largest part of
+        /// inheriting for the elements of a reset such as "* { font: inherit }".
+        /// </summary>
+        private sealed class NameSet
+        {
+            private const Int32 MaxScanned = 16;
+            private String[] _names = new String[2];
+            private HashSet<String> _lookup;
+
+            public Int32 Count { get; private set; }
+
+            public String this[Int32 index] => _names[index];
+
+            public Boolean Contains(String name)
+            {
+                if (_lookup is not null)
+                {
+                    return _lookup.Contains(name);
+                }
+
+                for (var i = 0; i < Count; i++)
+                {
+                    if (String.Equals(_names[i], name, StringComparison.Ordinal))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
+            public void Add(String name)
+            {
+                if (Contains(name))
+                {
+                    return;
+                }
+
+                if (Count == _names.Length)
+                {
+                    Array.Resize(ref _names, Count * 2);
+                }
+
+                _names[Count++] = name;
+
+                if (_lookup is not null)
+                {
+                    _lookup.Add(name);
+                }
+                else if (Count > MaxScanned)
+                {
+                    // e.g. "all: inherit", which forces every longhand
+                    _lookup = new HashSet<String>(_names.Take(Count), StringComparer.Ordinal);
+                }
+            }
+
+            public NameSet Clone()
+            {
+                var clone = new NameSet { _names = (String[])_names.Clone(), Count = Count };
+                clone._lookup = _lookup is null ? null : new HashSet<String>(_lookup, StringComparer.Ordinal);
+                return clone;
+            }
+        }
+
         private sealed class Snapshot
         {
             private readonly List<ICssProperty> _declarations;
             private readonly Dictionary<String, Int32> _index;
             private readonly Snapshot _parent;
-            private readonly HashSet<String> _forced;
+            private readonly NameSet _forced;
             private List<ICssProperty> _merged;
             // the names looked up through this snapshot, with the nearest declaration found:
             // the first _nearestCount entries are set (see AddNearest)
             private NearestEntry[] _nearest;
             private Int32 _nearestCount;
 
-            public Snapshot(List<ICssProperty> declarations, Dictionary<String, Int32> index, Snapshot parent, HashSet<String> forced)
+            public Snapshot(List<ICssProperty> declarations, Dictionary<String, Int32> index, Snapshot parent, NameSet forced)
             {
                 _declarations = declarations;
                 _index = index;
@@ -810,7 +876,7 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
             /// Gets the declaration that a child with the given forced names inherits
             /// from the given parent.
             /// </summary>
-            public static ICssProperty Inherit(Snapshot parent, HashSet<String> forced, String name)
+            public static ICssProperty Inherit(Snapshot parent, NameSet forced, String name)
             {
                 if (forced is null || !forced.Contains(name))
                 {
@@ -871,7 +937,7 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
                 return Volatile.Read(ref _merged);
             }
 
-            public static void Merge(List<ICssProperty> declarations, Dictionary<String, Int32> index, List<ICssProperty> inherited, HashSet<String> forced)
+            public static void Merge(List<ICssProperty> declarations, Dictionary<String, Int32> index, List<ICssProperty> inherited, NameSet forced)
             {
                 foreach (var declaration in inherited)
                 {

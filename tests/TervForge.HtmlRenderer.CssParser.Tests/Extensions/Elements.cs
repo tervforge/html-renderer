@@ -196,5 +196,21 @@ span {
             Assert.AreEqual("rgba(0, 128, 0, 1)", childNode!.SpecifiedStyle.GetColor());
             Assert.AreEqual("rgba(0, 128, 0, 1)", childNode.ComputedStyle.GetColor());
         }
+
+        [Test]
+        public void RenderInheritsManyExplicitlyInheritedProperties()
+        {
+            // more names than the explicitly inherited ones are scanned for
+            var document = "<style>.parent { margin-top: 1px; margin-right: 2px; margin-bottom: 3px; margin-left: 4px; padding-top: 5px; padding-right: 6px; padding-bottom: 7px; padding-left: 8px; width: 9px; height: 10px; min-width: 11px; min-height: 12px; max-width: 13px; max-height: 14px; top: 15px; left: 16px; right: 17px; bottom: 18px; text-indent: 19px; border-top-width: 20px; border-top-style: solid; } .child { margin-top: inherit; margin-right: inherit; margin-bottom: inherit; margin-left: inherit; padding-top: inherit; padding-right: inherit; padding-bottom: inherit; padding-left: inherit; width: inherit; height: inherit; min-width: inherit; min-height: inherit; max-width: inherit; max-height: inherit; top: inherit; left: inherit; right: inherit; bottom: inherit; text-indent: inherit; border-top-width: inherit; }</style><div class='parent'><div class='child'>Item</div></div>"
+                .ToHtmlDocument(Configuration.Default.WithRenderDevice().WithCss());
+            var tree = document.DefaultView!.Render();
+            var childNode = tree.Find(document.QuerySelector(".child")!) as ElementRenderNode;
+
+            Assert.IsNotNull(childNode);
+            Assert.AreEqual("1px", childNode!.SpecifiedStyle.GetPropertyValue("margin-top"));
+            Assert.AreEqual("8px", childNode.SpecifiedStyle.GetPropertyValue("padding-left"));
+            Assert.AreEqual("19px", childNode.SpecifiedStyle.GetPropertyValue("text-indent"));
+            Assert.AreEqual("18px", childNode.SpecifiedStyle.GetPropertyValue("bottom"));
+        }
     }
 }
