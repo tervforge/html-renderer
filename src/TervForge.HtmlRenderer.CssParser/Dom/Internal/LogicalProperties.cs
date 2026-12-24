@@ -32,11 +32,13 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
         public static void Apply(CssStyleDeclaration declarations, ICssComputeContext context)
         {
             List<ICssProperty>? logical = null;
-            var locals = declarations.GetLocalDeclarations();
+            var count = declarations.LocalDeclarationCount;
 
             // logical properties are not inherited, so only the local declarations matter
-            foreach (var property in locals)
+            for (var i = 0; i < count; i++)
             {
+                var property = declarations.GetLocalDeclaration(i);
+
                 if (Sides.ContainsKey(property.Name) || Sizes.ContainsKey(property.Name))
                 {
                     (logical ??= new List<ICssProperty>()).Add(property);
@@ -51,9 +53,9 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
 
             var order = new Dictionary<String, Int32>(StringComparer.OrdinalIgnoreCase);
 
-            foreach (var property in locals)
+            for (var i = 0; i < count; i++)
             {
-                order[property.Name] = order.Count;
+                order[declarations.GetLocalDeclaration(i).Name] = order.Count;
             }
 
             var writingMode = declarations.GetPropertyValue(PropertyNames.WritingMode);

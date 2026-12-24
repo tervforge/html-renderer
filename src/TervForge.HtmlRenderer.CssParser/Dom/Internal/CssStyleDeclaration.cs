@@ -676,27 +676,19 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
         }
 
         /// <summary>
-        /// Gets the declarations that are not just inherited from the parent, i.e., the
-        /// own ones and the ones that explicitly inherit (e.g., "color: inherit").
+        /// Gets the number of declarations that are not just inherited from the parent, i.e.,
+        /// the own ones and the ones that explicitly inherit (e.g., "color: inherit"); read by
+        /// index (see GetLocalDeclaration), as a list of both would be built for every element.
         /// </summary>
-        internal IEnumerable<ICssProperty> GetLocalDeclarations()
-        {
-            if (_inherited is null || _forced is null || _forced.Count == 0)
-            {
-                return _declarations;
-            }
+        internal Int32 LocalDeclarationCount =>
+            _inherited is null || _forced is null ? _declarations.Count : _declarations.Count + _forced.Count;
 
-            // sized for both, as adding the forced ones to a copy of the list grows it once more
-            var local = new List<ICssProperty>(_declarations.Count + _forced.Count);
-            local.AddRange(_declarations);
-
-            for (var i = 0; i < _forced.Count; i++)
-            {
-                local.Add(Snapshot.Inherit(_inherited, _forced, _forced[i]));
-            }
-
-            return local;
-        }
+        /// <summary>
+        /// Gets the local declaration at the given index (see LocalDeclarationCount): the own
+        /// ones first, then the explicitly inherited ones.
+        /// </summary>
+        internal ICssProperty GetLocalDeclaration(Int32 index) =>
+            index < _declarations.Count ? _declarations[index] : Snapshot.Inherit(_inherited, _forced, _forced[index - _declarations.Count]);
 
         /// <summary>
         /// Creates a copy of the current declarations that later modifications of this
@@ -746,7 +738,7 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
 
         /// <summary>
         /// Makes this declaration inherit the same declarations as the given one,
-        /// except the local ones (see GetLocalDeclarations), which need to be added.
+        /// except the local ones (see GetLocalDeclaration), which need to be added.
         /// </summary>
         internal void InheritLike(CssStyleDeclaration style)
         {

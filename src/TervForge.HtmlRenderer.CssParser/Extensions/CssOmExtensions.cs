@@ -93,9 +93,9 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
             var cascaded = style as CssStyleDeclaration;
             // The declarations inherited from the parent's computed style are already computed,
             // hence only the local ones are computed - the inherited ones are shared.
-            var local = cascaded?.GetLocalDeclarations() ?? style;
-            var localList = local as IReadOnlyList<ICssProperty>;
-            var computedStyle = new CssStyleDeclaration(context.Context, localList?.Count ?? 0);
+            var localList = cascaded is null ? style as IReadOnlyList<ICssProperty> : null;
+            var localCount = cascaded?.LocalDeclarationCount ?? localList?.Count ?? 0;
+            var computedStyle = new CssStyleDeclaration(context.Context, localCount);
             var factory = context.Context.GetDeclarationFactory();
             var preservedShorthands = default(List<ICssProperty>);
 
@@ -104,9 +104,16 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
                 computedStyle.RootFontSize = fonts.RootFontSize;
             }
 
-            if (localList is not null)
+            // by index, as enumerating a list through its interface allocates (for every element)
+            if (cascaded is not null)
             {
-                // by index, as enumerating the list through its interface allocates (for every element)
+                for (var i = 0; i < localCount; i++)
+                {
+                    ComputeLocal(cascaded.GetLocalDeclaration(i));
+                }
+            }
+            else if (localList is not null)
+            {
                 for (var i = 0; i < localList.Count; i++)
                 {
                     ComputeLocal(localList[i]);
@@ -114,7 +121,7 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
             }
             else
             {
-                foreach (var property in local)
+                foreach (var property in style)
                 {
                     ComputeLocal(property);
                 }
