@@ -51,6 +51,7 @@ public sealed partial class AvaloniaHtmlRenderer
             return;
 
         Focus();
+        HideToolTip();
         var point = e.GetPosition(this);
         _pressedAt = point;
         _dragged = false;
@@ -63,7 +64,10 @@ public sealed partial class AvaloniaHtmlRenderer
     {
         base.OnPointerMoved(e);
         if (_pressedAt is not { } start || _interaction is not { } harness)
+        {
+            UpdateHover(e.GetPosition(this));
             return;
+        }
 
         var point = e.GetPosition(this);
         _dragged |= Math.Abs(point.X - start.X) > 3 || Math.Abs(point.Y - start.Y) > 3;
@@ -89,13 +93,9 @@ public sealed partial class AvaloniaHtmlRenderer
             return;
 
         IElement? hit;
-        if (_hitTestFrame?.HitTestMap is { } map)
+        if (_hitTestFrame is not null)
         {
-            if (PageScrollY is > 0f and var scrollY && StickyLayout is { } layout &&
-                (layout.HasStickyBoxes || HasViewportAnchors(_displayList)))
-                hit = layout.StickyHitTestMap(scrollY).HitTest(point.X, point.Y)?.Element;
-            else
-                hit = map.HitTest(point.X, point.Y)?.Element;
+            hit = HitAt(point)?.Element;
         }
         else
         {
