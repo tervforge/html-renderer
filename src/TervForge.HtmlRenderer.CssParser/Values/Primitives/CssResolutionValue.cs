@@ -45,7 +45,7 @@ namespace TervForge.HtmlRenderer.CssParser.Values
         /// <summary>
         /// Gets the CSS text representation.
         /// </summary>
-        public String CssText => String.Concat(_value.CssStringify(), UnitString);
+        public String CssText => _value.CssStringify(UnitString);
 
         /// <summary>
         /// Gets the value of resolution.

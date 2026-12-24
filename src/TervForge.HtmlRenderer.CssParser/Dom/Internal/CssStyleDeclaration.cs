@@ -960,7 +960,11 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
 
                     if (entries is null || count == entries.Length)
                     {
-                        var grown = new NearestEntry[Math.Max(8, count * 2)];
+                        // the parent was mostly asked for the same names (a renderer reads the
+                        // same few dozen for every element), so its count is a better first size
+                        // than growing from a few entries
+                        var size = count == 0 ? Math.Max(8, _parent?._nearestCount ?? 0) : count * 2;
+                        var grown = new NearestEntry[size];
 
                         if (count > 0)
                         {

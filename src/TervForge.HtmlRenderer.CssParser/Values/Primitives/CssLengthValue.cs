@@ -10,6 +10,8 @@ namespace TervForge.HtmlRenderer.CssParser.Values
     /// </summary>
     public readonly struct CssLengthValue : IEquatable<CssLengthValue>, IComparable<CssLengthValue>, ICssMetricValue, ICssComputedValue
     {
+        private static readonly String[] s_pixelTexts = new String[2048];
+
         #region Basic lengths
 
         /// <summary>
@@ -122,8 +124,16 @@ namespace TervForge.HtmlRenderer.CssParser.Values
                     // but 0% is a percentage (relative to context) and must keep its unit.
                     // A computed (resolved) length always keeps its unit, e.g., 0px.
                     var unit = _value == 0.0 && _unit != Unit.Percent && !_computed ? String.Empty : UnitString;
-                    var val = _value.CssStringify();
-                    return String.Concat(val, unit);
+
+                    // whole pixels are most of the lengths a computed style is read as text for,
+                    // for every element and again after each change
+                    if (_unit == Unit.Px && unit.Length > 0 && !Double.IsNegative(_value) && _value < s_pixelTexts.Length && _value == Math.Floor(_value))
+                    {
+                        // a race only writes the same text twice
+                        return s_pixelTexts[(Int32)_value] ??= _value.CssStringify(unit);
+                    }
+
+                    return _value.CssStringify(unit);
                 }
             }
         }
