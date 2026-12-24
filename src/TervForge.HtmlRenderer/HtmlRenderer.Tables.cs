@@ -779,7 +779,8 @@ public sealed partial class HtmlRenderer
         // what a cell asks for is what its column prefers: only its content can't be squeezed
         if (!float.IsNaN(authored))
         {
-            max = Math.Max(min, authored + extras);
+            // a percentage is the share of the table its column takes, padding and border included (as in Chrome)
+            max = Math.Max(min, IsPercentageValue(style.GetValueOrDefault("width")) ? ParseLength(style, "width", percentageBase, 0f, allowAuto: false) : authored + extras);
         }
 
         // a cell's min-width holds its column at least that wide, as in Chrome
@@ -825,6 +826,8 @@ public sealed partial class HtmlRenderer
         var min = new float[count];
         var max = new float[count];
         var rowTextStyles = structure.Rows.Select(row => ResolveRowTextStyle(row, tableTextStyle, context)).ToArray();
+        // the share of the table a column asks for in percent, which cells across it don't widen
+        var percentMax = new float[count];
 
         foreach (var cell in structure.Cells.OrderBy(cell => cell.ColumnSpan))
         {
@@ -834,12 +837,44 @@ public sealed partial class HtmlRenderer
             {
                 min[cell.Column] = Math.Max(min[cell.Column], widths.Min);
                 max[cell.Column] = Math.Max(max[cell.Column], widths.Max);
+
+                if (IsPercentageValue(cell.Style.GetValueOrDefault("width")))
+                {
+                    percentMax[cell.Column] = Math.Max(percentMax[cell.Column], widths.Max);
+                }
+
                 continue;
             }
 
             var spacing = (cell.ColumnSpan - 1) * horizontalSpacing;
-            GrowSpannedColumns(min, max, cell.Column, cell.ColumnSpan, widths.Min - spacing);
-            GrowSpannedColumns(max, max, cell.Column, cell.ColumnSpan, widths.Max - spacing);
+            // what a spanning cell needs goes to the columns not sized in percent, if it spans any
+            var weights = max;
+
+            if (Array.Exists(percentMax, share => share > 0f) &&
+                Enumerable.Range(cell.Column, cell.ColumnSpan).Any(index => percentMax[index] <= 0f && max[index] > 0f))
+            {
+                weights = max.Select((width, index) => percentMax[index] > 0f ? 0f : width).ToArray();
+                // the percent columns first grow to their share, as in Chrome
+                var needed = widths.Min - spacing - Enumerable.Range(cell.Column, cell.ColumnSpan).Sum(index => min[index]);
+
+                for (var index = cell.Column; index < cell.Column + cell.ColumnSpan && needed > 0f; index++)
+                {
+                    var growth = Math.Min(needed, Math.Max(0f, percentMax[index] - min[index]));
+                    min[index] += growth;
+                    needed -= growth;
+                }
+            }
+
+            GrowSpannedColumns(min, weights, cell.Column, cell.ColumnSpan, widths.Min - spacing);
+            GrowSpannedColumns(max, weights, cell.Column, cell.ColumnSpan, widths.Max - spacing);
+        }
+
+        for (var index = 0; index < count; index++)
+        {
+            if (percentMax[index] > 0f)
+            {
+                max[index] = Math.Max(min[index], percentMax[index]);
+            }
         }
 
         for (var index = 0; index < Math.Min(count, structure.Columns.Count); index++)
@@ -906,6 +941,24 @@ public sealed partial class HtmlRenderer
         var takesExtra = isAuthored.Contains(false) ? isAuthored.Select(authored => !authored).ToArray() : isAuthored;
         var takingCount = takesExtra.Count(takes => takes);
         var takingSum = Enumerable.Range(0, count).Where(index => takesExtra[index]).Sum(index => max[index]);
+
+        // short of every column's preferred width, the columns asking for a width get theirs
+        // before the others grow past their minimum, as in Chrome
+        var authoredMaxSum = Enumerable.Range(0, count).Where(index => isAuthored[index]).Sum(index => max[index]);
+        var otherMinSum = Enumerable.Range(0, count).Where(index => !isAuthored[index]).Sum(index => min[index]);
+        var otherMaxSum = Enumerable.Range(0, count).Where(index => !isAuthored[index]).Sum(index => max[index]);
+
+        if (space < maxSum && space >= authoredMaxSum + otherMinSum && takesExtra.Contains(false) && takesExtra.Contains(true) && otherMaxSum > otherMinSum)
+        {
+            var share = (space - authoredMaxSum - otherMinSum) / (otherMaxSum - otherMinSum);
+
+            for (var index = 0; index < count; index++)
+            {
+                widths[index] = isAuthored[index] ? max[index] : min[index] + ((max[index] - min[index]) * share);
+            }
+
+            return widths;
+        }
 
         for (var index = 0; index < count; index++)
         {
@@ -1122,7 +1175,13 @@ public sealed partial class HtmlRenderer
         var knownMargins = (float.IsNaN(marginLeft) ? 0f : marginLeft) + (float.IsNaN(marginRight) ? 0f : marginRight);
         var available = Math.Max(0f, flowWidth - knownMargins - horizontalExtras);
 
-        var (columnMin, columnMax) = ComputeTableColumnWidths(structure, textStyle, available, horizontalSpacing, context);
+        var authoredWidth = !float.IsNaN(forcedBorderBoxWidth)
+            ? forcedBorderBoxWidth - horizontalExtras
+            : ResolveAuthoredDimension(styleMap, "width", flowWidth, float.NaN, horizontalExtras);
+        // percentages of columns refer to the table's own width where it has one, less its spacing
+        var columnPercentageBase = float.IsNaN(authoredWidth) ? available : Math.Max(0f, authoredWidth - horizontalSpacingTotal);
+
+        var (columnMin, columnMax) = ComputeTableColumnWidths(structure, textStyle, columnPercentageBase, horizontalSpacing, context);
         var minContentWidth = columnMin.Sum() + horizontalSpacingTotal;
         var maxContentWidth = columnMax.Sum() + horizontalSpacingTotal;
 
@@ -1130,10 +1189,6 @@ public sealed partial class HtmlRenderer
         {
             minContentWidth = Math.Max(minContentWidth, ComputeOuterIntrinsicWidths(caption, textStyle, available, context).Min);
         }
-
-        var authoredWidth = !float.IsNaN(forcedBorderBoxWidth)
-            ? forcedBorderBoxWidth - horizontalExtras
-            : ResolveAuthoredDimension(styleMap, "width", flowWidth, float.NaN, horizontalExtras);
 
         // An auto-width table is shrink-to-fit.
         var contentWidth = float.IsNaN(authoredWidth)
@@ -1156,7 +1211,7 @@ public sealed partial class HtmlRenderer
         {
             // A table is never narrower than its content needs.
             contentWidth = Math.Max(contentWidth, minContentWidth);
-            columnWidths = DistributeColumnWidths(columnMin, columnMax, Math.Max(0f, contentWidth - horizontalSpacingTotal), ResolveAuthoredColumns(structure, available, context));
+            columnWidths = DistributeColumnWidths(columnMin, columnMax, Math.Max(0f, contentWidth - horizontalSpacingTotal), ResolveAuthoredColumns(structure, columnPercentageBase, context));
         }
 
         contentWidth = Math.Max(contentWidth, columnWidths.Sum() + horizontalSpacingTotal);

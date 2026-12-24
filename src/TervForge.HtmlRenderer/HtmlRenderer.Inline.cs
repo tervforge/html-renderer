@@ -3010,6 +3010,13 @@ public sealed partial class HtmlRenderer
         return float.IsNaN(maxHeight) ? contentHeight : Math.Min(contentHeight, maxHeight);
     }
 
+    private static Dictionary<string, string> WithoutWidth(Dictionary<string, string> styleMap)
+    {
+        var copy = new Dictionary<string, string>(styleMap, styleMap.Comparer);
+        copy.Remove("width");
+        return copy;
+    }
+
     private static float ClampToMinMaxWidth(Dictionary<string, string> styleMap, float contentWidth, float containingWidth, float horizontalExtras)
     {
         var maxWidth = ResolveAuthoredDimension(styleMap, "max-width", containingWidth, float.NaN, horizontalExtras);
@@ -3098,6 +3105,13 @@ public sealed partial class HtmlRenderer
         if (!float.IsNaN(authored))
         {
             content = new IntrinsicWidths(authored, authored);
+        }
+        else if (IsPercentageValue(rawWidth) && IsReplacedElement(element.Ref) &&
+                 TryResolveReplacedContentWidth(element, WithoutWidth(styleMap), percentageBase, context, out var naturalWidth))
+        {
+            // a replaced element sized in percent can shrink to nothing, but prefers its natural
+            // width (compressible replaced elements, CSS Sizing 3 §5.2.2), e.g. a wiki infobox image
+            content = new IntrinsicWidths(0f, naturalWidth);
         }
         else if (TryResolveReplacedContentWidth(element, styleMap, percentageBase, context, out var replacedWidth))
         {

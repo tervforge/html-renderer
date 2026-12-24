@@ -11,6 +11,8 @@ namespace TervForge.HtmlRenderer.Tests;
 /// </summary>
 public sealed class ChromeParityRealSiteTests
 {
+    private const string ThreeByTwo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAEUlEQVR4nGNkaGCAACYGGAAACTwAhPqAFNAAAAAASUVORK5CYII=";
+
     private const string Pixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQABAA4A4cQTmwAAAABJRU5ErkJggg==";
 
     [Fact]
@@ -327,6 +329,64 @@ public sealed class ChromeParityRealSiteTests
 
         // 8px (two deviations) out from the edge some blue still shows; half as much blur leaves none
         Assert.InRange(bitmap.GetPixel(22, 50).Red, 200, 252);
+    }
+
+    [Fact]
+    public async Task AnImageSizedInPercentLetsItsTableKeepItsWidth()
+    {
+        // a wiki infobox: a floated table 200px wide with an image at 100% of it
+        var (document, harness) = await ParseAsync(
+            $"<body style='margin: 0; width: 600px'><table id='box' style='float: right; width: 200px; border-spacing: 0'><tr><td style='padding: 0'><img src='{ThreeByTwo}' width='320' height='180' style='width: 100%; height: auto; display: block'></td></tr></table><p id='text'>beside</p></body>");
+        harness.PrepareFrame();
+
+        var box = document.GetElementById("box")!.GetBoundingClientRect();
+
+        Assert.Equal(200, box.Width, 0.05);
+        Assert.Equal(400, box.Left, 0.05);
+        Assert.InRange(document.GetElementById("text")!.GetBoundingClientRect().Top, 0, 16);
+    }
+
+    [Fact]
+    public async Task APercentColumnTakesItsShareOfTheTableBeforeTheOthers()
+    {
+        // the label column of an infobox: 40% of a table whose first row spans both columns
+        var (document, harness) = await ParseAsync(
+            "<body style='margin: 0'><table style='width: 300px; border-spacing: 0'><tr><td colspan='2' style='padding: 0'><div style='width: 280px'>a wide first row</div></td></tr><tr><th id='label' style='width: 40%; padding: 0'>Developer</th><td style='padding: 0'>html-renderer and its script engine</td></tr></table></body>");
+        harness.PrepareFrame();
+
+        Assert.Equal(120, document.GetElementById("label")!.GetBoundingClientRect().Width, 0.05);
+    }
+
+    [Fact]
+    public async Task TheFirstLetterGetsABoxOfItsOwn()
+    {
+        var (_, harness) = await ParseAsync(
+            "<style>p::first-letter { float: left; font-size: 44px }</style><body><p>\u201CHello world</p><p id='second'>x</p></body>");
+
+        var texts = harness.PrepareFrame().DisplayList.Commands.OfType<DrawTextCommand>().ToList();
+
+        // with the punctuation before it, in its own style; the rest of the text keeps the paragraph's
+        Assert.Contains(texts, text => text.Text == "\u201CH" && text.FontSize == 44f);
+        Assert.Contains(texts, text => text.Text.StartsWith("ello", StringComparison.Ordinal) && text.FontSize == 16f);
+        Assert.Contains(texts, text => text.Text == "x" && text.FontSize == 44f);
+    }
+
+    [Theory]
+    [InlineData("width: 150px; aspect-ratio: 1", 150, 150)]
+    [InlineData("height: 50px; aspect-ratio: 2", 100, 50)]
+    [InlineData("width: 150px; aspect-ratio: auto 1", 150, 100)]
+    public async Task AnImagesAspectRatioSizesWhatIsPainted(string style, float width, float height)
+    {
+        var (document, harness) = await ParseAsync($"<body style='margin: 0'><img id='image' src='{ThreeByTwo}' style='display: block; {style}'></body>");
+        var frame = harness.PrepareFrame();
+
+        var box = document.GetElementById("image")!.GetBoundingClientRect();
+        var painted = Assert.Single(frame.DisplayList.Commands.OfType<DrawImageCommand>()).Rect;
+
+        Assert.Equal(width, box.Width, 0.05);
+        Assert.Equal(height, box.Height, 0.05);
+        Assert.Equal(width, painted.Width, 0.05);
+        Assert.Equal(height, painted.Height, 0.05);
     }
 
     private static async Task<(IDocument Document, IDomHarness Harness)> ParseAsync(string html)

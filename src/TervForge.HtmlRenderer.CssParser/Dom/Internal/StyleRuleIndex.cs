@@ -79,6 +79,13 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
         /// content. Without content a ::before or ::after has no box, and rules
         /// such as *::before only setting other properties do not change that.
         /// </summary>
+        /// <summary>
+        /// Gets if a rule names ::first-letter, without which no box splits off a first letter.
+        /// </summary>
+        public Boolean MayStyleFirstLetter => _firstLetterCount > 0;
+
+        private Int32 _firstLetterCount;
+
         public Boolean MayDeclareContent(IElement pseudoElement)
         {
             if (_contentCount == 0)
@@ -109,6 +116,11 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
 
             if (hasNested || info.TargetsPseudo)
             {
+                if (rule.SelectorText?.Contains("first-letter", StringComparison.OrdinalIgnoreCase) == true)
+                {
+                    _firstLetterCount++;
+                }
+
                 _pseudo.Add(index);
                 _pseudoKeys.Add(keys, index);
 

@@ -280,7 +280,9 @@ namespace TervForge.HtmlRenderer.CssParser.RenderTree
                 children.Add(beforeNode);
             }
 
+            var contentStart = children.Count;
             AddContent(node, children, collection, shadowCollection, slottedCollection, partial);
+            SplitFirstLetter(node, children, contentStart, collection, partial);
 
             var afterNode = element is IPseudoElement ? null : RenderPseudoElement(element, "after", collection, node, node.ComputedStyle, partial);
 
@@ -306,7 +308,10 @@ namespace TervForge.HtmlRenderer.CssParser.RenderTree
                 // text its own computed `content` generates (attr()/literal strings resolved against
                 // this same element, since a pseudo-element has no attributes of its own to differ from
                 // its host's).
-                children.Add(new TextRenderNode(_window.Document.CreateTextNode(ContentDeclaration.Stringify(computedStyle, element)), node));
+                var text = element is IPseudoElement { PseudoName: "first-letter" } && _firstLetters.TryGetValue(element, out var letter)
+                    ? letter
+                    : ContentDeclaration.Stringify(computedStyle, element);
+                children.Add(new TextRenderNode(_window.Document.CreateTextNode(text), node));
                 return;
             }
 
@@ -389,14 +394,16 @@ namespace TervForge.HtmlRenderer.CssParser.RenderTree
                     var before = BuildPseudoElement(node, "before");
                     var content = GetContent(node);
                     var after = BuildPseudoElement(node, "after");
-                    children = new List<IRenderNode>(content.Count + 2);
+                    children = new List<IRenderNode>(content.Count + 3);
 
                     if (before is not null)
                     {
                         children.Add(before);
                     }
 
+                    var contentStart = children.Count;
                     children.AddRange(content);
+                    _builder.SplitFirstLetter(node, children, contentStart, _collection, true, _childrenBuilt);
 
                     if (after is not null)
                     {
@@ -530,6 +537,93 @@ namespace TervForge.HtmlRenderer.CssParser.RenderTree
             public INode Node { get; }
             public StyleCollection Collection { get; }
             public StyleCollection? SlottedCollection { get; }
+        }
+
+        // the letter a ::first-letter box holds, by its pseudo-element
+        private readonly ConditionalWeakTable<IElement, String> _firstLetters = new();
+
+        /// <summary>
+        /// Splits the first letter of a block's first text off into its ::first-letter box, with
+        /// the punctuation around it (CSS Pseudo-Elements 4 §2.2). Only a letter in the block's
+        /// own text is found; one inside an inline child keeps no box of its own.
+        /// </summary>
+        private void SplitFirstLetter(ElementRenderNode node, List<IRenderNode> children, Int32 contentStart, StyleCollection collection, Boolean partial, Action<ElementRenderNode, IList<IRenderNode>>? childrenBuilt = null)
+        {
+            var element = node.Ref;
+
+            if (element is IPseudoElement || !collection.GetIndex().MayStyleFirstLetter ||
+                node.ComputedStyle.GetPropertyValue(PropertyNames.Display) is not ("block" or "list-item" or "inline-block" or "table-cell" or "flow-root" or "table-caption"))
+            {
+                return;
+            }
+
+            for (var index = contentStart; index < children.Count; index++)
+            {
+                if (children[index] is not TextRenderNode { Ref: var textNode })
+                {
+                    // shortcut: a first letter inside an inline child is not split off
+                    return;
+                }
+
+                var data = textNode.Data;
+                var start = 0;
+
+                while (start < data.Length && Char.IsWhiteSpace(data[start]))
+                {
+                    start++;
+                }
+
+                if (start == data.Length)
+                {
+                    continue;
+                }
+
+                var end = start;
+
+                while (end < data.Length && Char.IsPunctuation(data[end]))
+                {
+                    end++;
+                }
+
+                if (end == data.Length || Char.IsWhiteSpace(data[end]))
+                {
+                    return;
+                }
+
+                end += Char.IsSurrogatePair(data, end) ? 2 : 1;
+
+                while (end < data.Length && Char.IsPunctuation(data[end]))
+                {
+                    end++;
+                }
+
+                var pseudo = element.Pseudo(PseudoElementNames.FirstLetter);
+
+                if (pseudo is null || collection.ComputeExplicitStyle(pseudo).Length == 0)
+                {
+                    return;
+                }
+
+                _firstLetters.AddOrUpdate(pseudo, data.Substring(start, end - start));
+                var letterNode = RenderElement(pseudo, collection, node, null, node.ComputedStyle, null, partial: partial, childrenBuilt: childrenBuilt);
+                var pieces = new List<IRenderNode>(3);
+
+                if (start > 0)
+                {
+                    pieces.Add(new TextRenderNode(_window.Document.CreateTextNode(data.Substring(0, start)), node));
+                }
+
+                pieces.Add(letterNode);
+
+                if (end < data.Length)
+                {
+                    pieces.Add(new TextRenderNode(_window.Document.CreateTextNode(data.Substring(end)), node));
+                }
+
+                children.RemoveAt(index);
+                children.InsertRange(index, pieces);
+                return;
+            }
         }
 
         private ElementRenderNode? RenderPseudoElement(

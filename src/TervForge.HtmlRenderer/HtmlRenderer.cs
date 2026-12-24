@@ -1908,7 +1908,7 @@ public sealed partial class HtmlRenderer
                 float.NaN,
                 borderTop + borderBottom + paddingTop + paddingBottom);
 
-            if (!float.IsNaN(explicitContentHeight))
+            if (!float.IsNaN(explicitContentHeight) && !KeepsNaturalRatio(element, styleMap))
             {
                 specifiedContentWidth = ResolveAspectRatioContentWidth(
                     styleMap,
@@ -2120,7 +2120,7 @@ public sealed partial class HtmlRenderer
             flexCrossSize,
             propertyName: "height");
 
-        if (float.IsNaN(resolvedContentHeight))
+        if (float.IsNaN(resolvedContentHeight) && !KeepsNaturalRatio(element, styleMap))
         {
             resolvedContentHeight = ResolveAspectRatioContentHeight(
                 styleMap,
@@ -10724,21 +10724,26 @@ public sealed partial class HtmlRenderer
         var isWidthAuto = float.IsNaN(width);
         var isHeightAuto = float.IsNaN(height);
         var (minWidth, maxWidth, minHeight, maxHeight) = ResolveReplacedSizeConstraints(styleMap, containingWidth);
+        // `aspect-ratio` sizes the box in place of the image's own ratio, unless it says `auto` first
+        var authoredRatio = ParseAspectRatio(styleMap);
+        var ratio = !float.IsNaN(authoredRatio) && (styleMap.GetValueOrDefault("aspect-ratio")?.TrimStart().StartsWith("auto", StringComparison.OrdinalIgnoreCase) != true || naturalWidth <= 0f || naturalHeight <= 0f)
+            ? authoredRatio
+            : naturalHeight > 0f ? (float)naturalWidth / naturalHeight : float.NaN;
 
         if (isWidthAuto && isHeightAuto)
         {
             width = naturalWidth;
-            height = naturalHeight;
+            height = !float.IsNaN(authoredRatio) && ratio > 0f ? naturalWidth / ratio : naturalHeight;
         }
-        else if (isWidthAuto && naturalHeight > 0f)
+        else if (isWidthAuto && ratio > 0f)
         {
             height = Math.Clamp(height, minHeight, Math.Max(minHeight, maxHeight));
-            width = (height / naturalHeight) * naturalWidth;
+            width = height * ratio;
         }
-        else if (isHeightAuto && naturalWidth > 0f)
+        else if (isHeightAuto && ratio > 0f)
         {
             width = Math.Clamp(width, minWidth, Math.Max(minWidth, maxWidth));
-            height = (width / naturalWidth) * naturalHeight;
+            height = width / ratio;
         }
 
         if (float.IsNaN(width) || float.IsNaN(height) || width <= 0f || height <= 0f)
@@ -14684,6 +14689,14 @@ public sealed partial class HtmlRenderer
 
         return Math.Max(0f, specified - borderAndPaddingSum);
     }
+
+    /// <summary>
+    /// Whether a replaced element keeps its image's own ratio: `aspect-ratio: auto &lt;ratio&gt;`
+    /// takes the given one only for an image that has none.
+    /// </summary>
+    // shortcut: assumes the replaced element's image has a ratio; an image still loading takes the given one in Chrome
+    private static bool KeepsNaturalRatio(IElement element, Dictionary<string, string> styleMap) =>
+        IsReplacedElement(element) && styleMap.GetValueOrDefault("aspect-ratio")?.TrimStart().StartsWith("auto", StringComparison.OrdinalIgnoreCase) == true;
 
     private static float ResolveAspectRatioContentHeight(
         Dictionary<string, string> styleMap,
