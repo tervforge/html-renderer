@@ -426,13 +426,38 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
                 return declaration.Value;
             }
 
-            // only a shorthand can be put together from its longhands
-            if (_context.GetDeclarationInfo(name).Longhands.Length == 0)
+            // only a shorthand can be put together from its longhands, and only from the declared
+            // ones: a renderer asks every element for shorthands most declare nothing of (e.g.
+            // grid-area), whose empty value took a property, its values and a list to build
+            var info = _context.GetDeclarationInfo(name);
+
+            if (info.Longhands.Length == 0 || !DeclaresAnyLonghand(info))
             {
                 return String.Empty;
             }
 
             return GetPropertyShorthand(name)?.Value;
+        }
+
+        /// <summary>
+        /// Gets if any longhand of the shorthand (or of a shorthand within it) is among the
+        /// declarations a shorthand is put together from (see FindUnserializedLonghand).
+        /// </summary>
+        private Boolean DeclaresAnyLonghand(DeclarationInfo shorthand)
+        {
+            var count = _declarations.Count;
+
+            foreach (var longhand in shorthand.Longhands)
+            {
+                var info = _context.GetDeclarationInfo(longhand);
+
+                if (info.Longhands.Length > 0 ? DeclaresAnyLonghand(info) : IndexOf(longhand, count) >= 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>
