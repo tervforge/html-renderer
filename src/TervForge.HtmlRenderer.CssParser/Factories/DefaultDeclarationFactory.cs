@@ -89,6 +89,13 @@ namespace TervForge.HtmlRenderer.CssParser
                     flags: EmptyCellsDeclaration.Flags)
             },
             {
+                WebkitLineClampDeclaration.Name, new DeclarationInfo(
+                    name: WebkitLineClampDeclaration.Name,
+                    converter: WebkitLineClampDeclaration.Converter,
+                    initialValue: WebkitLineClampDeclaration.InitialValue,
+                    flags: WebkitLineClampDeclaration.Flags)
+            },
+            {
                 OrphansDeclaration.Name, new DeclarationInfo(
                     name: OrphansDeclaration.Name,
                     converter: OrphansDeclaration.Converter,

@@ -3186,6 +3186,29 @@ public sealed partial class HtmlRenderer
             return new IntrinsicWidths(wraps ? min : min + gaps, max + gaps);
         }
 
+        if (IsFlexContainer(styleMap))
+        {
+            // A column flex container stacks its items, each a block (inline ones are blockified).
+            var min = 0f;
+            var max = 0f;
+
+            foreach (var child in children)
+            {
+                var item = child switch
+                {
+                    ElementRenderNode childElement => ComputeOuterIntrinsicWidths(childElement, textStyle, percentageBase, context),
+                    TextRenderNode textNode when !ContinuesTextRun(textNode.Ref) && GetTextRunData(textNode.Ref) is var runData &&
+                        !IsCollapsibleWhiteSpaceOnly(runData) => ComputeTextIntrinsicWidths(runData, textStyle, context, out _),
+                    _ => IntrinsicWidths.Zero,
+                };
+
+                min = Math.Max(min, item.Min);
+                max = Math.Max(max, item.Max);
+            }
+
+            return new IntrinsicWidths(min, max);
+        }
+
         var resultMin = 0f;
         var resultMax = 0f;
         var lineMax = 0f;
@@ -3400,6 +3423,26 @@ public sealed partial class HtmlRenderer
             if (columns[index].Kind == GridTrackSizeKind.Fixed)
             {
                 min[index] = max[index] = columns[index].Pixels;
+            }
+        }
+
+        // At max-content, `fr` columns share one size per fr, the largest their items need (CSS
+        // Grid 1 §12.7.1): `1fr 1fr` is twice its widest item. At min-content each keeps its own.
+        var maxPerFr = 0f;
+
+        for (var index = 0; index < columns.Count && index < columnCount; index++)
+        {
+            if (columns[index] is { Kind: GridTrackSizeKind.Fraction, FractionValue: > 0f } fraction)
+            {
+                maxPerFr = Math.Max(maxPerFr, max[index] / fraction.FractionValue);
+            }
+        }
+
+        for (var index = 0; index < columns.Count && index < columnCount; index++)
+        {
+            if (columns[index] is { Kind: GridTrackSizeKind.Fraction, FractionValue: > 0f } fraction)
+            {
+                max[index] = Math.Max(max[index], maxPerFr * fraction.FractionValue);
             }
         }
 

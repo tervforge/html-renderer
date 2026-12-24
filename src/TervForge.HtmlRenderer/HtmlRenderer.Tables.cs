@@ -434,7 +434,7 @@ public sealed partial class HtmlRenderer
 
         if (collapse)
         {
-            ResolveCollapsedBorders(table, tableStyle, structure);
+            ResolveCollapsedBorders(table, tableStyle, structure, context);
         }
 
         context.TableStructures[table.Ref] = structure;
@@ -487,7 +487,7 @@ public sealed partial class HtmlRenderer
     /// its outer lines, written straight into their style maps; the lines themselves are painted
     /// by <see cref="PaintCollapsedBorders"/>, so those borders are made transparent.
     /// </summary>
-    private static void ResolveCollapsedBorders(ElementRenderNode table, Dictionary<string, string> tableStyle, TableStructure structure)
+    private static void ResolveCollapsedBorders(ElementRenderNode table, Dictionary<string, string> tableStyle, TableStructure structure, LayoutContext context)
     {
         var rowCount = structure.Rows.Count;
         var columnCount = structure.ColumnCount;
@@ -508,6 +508,8 @@ public sealed partial class HtmlRenderer
         }
 
         var tableBox = ResolveBoxStyle(tableStyle, table.Ref);
+        // a row's borders take part as well, after its cells' (CSS 2.1 17.6.2.1), e.g. Tailwind's `divide-y`
+        var rowBoxes = structure.Rows.Select(row => ResolveBoxStyle(GetOrCreateStyleMap(context, row.Node.Ref, row.Node.ComputedStyle), row.Node.Ref)).ToArray();
         var outer = new float[4];
         // the candidates for the four lines of a cell, cleared for each cell
         var top = new List<(float Width, BorderStyleKind Style, RenderColor Color)>();
@@ -530,6 +532,33 @@ public sealed partial class HtmlRenderer
             left.Add((box.BorderWidth.Left, box.BorderStyle.Left, box.BorderColor.Left));
             var lastRow = cell.Row + cell.RowSpan;
             var lastColumn = cell.Column + cell.ColumnSpan;
+            var firstRowBox = rowBoxes[cell.Row];
+            var lastRowBox = rowBoxes[lastRow - 1];
+            top.Add((firstRowBox.BorderWidth.Top, firstRowBox.BorderStyle.Top, firstRowBox.BorderColor.Top));
+            bottom.Add((lastRowBox.BorderWidth.Bottom, lastRowBox.BorderStyle.Bottom, lastRowBox.BorderColor.Bottom));
+
+            if (cell.Row > 0)
+            {
+                top.Add((rowBoxes[cell.Row - 1].BorderWidth.Bottom, rowBoxes[cell.Row - 1].BorderStyle.Bottom, rowBoxes[cell.Row - 1].BorderColor.Bottom));
+            }
+
+            if (lastRow < rowCount)
+            {
+                bottom.Add((rowBoxes[lastRow].BorderWidth.Top, rowBoxes[lastRow].BorderStyle.Top, rowBoxes[lastRow].BorderColor.Top));
+            }
+
+            for (var row = cell.Row; row < lastRow; row++)
+            {
+                if (cell.Column == 0)
+                {
+                    left.Add((rowBoxes[row].BorderWidth.Left, rowBoxes[row].BorderStyle.Left, rowBoxes[row].BorderColor.Left));
+                }
+
+                if (lastColumn == columnCount)
+                {
+                    right.Add((rowBoxes[row].BorderWidth.Right, rowBoxes[row].BorderStyle.Right, rowBoxes[row].BorderColor.Right));
+                }
+            }
 
             for (var column = cell.Column; column < lastColumn; column++)
             {

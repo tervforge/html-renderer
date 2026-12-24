@@ -182,6 +182,11 @@ namespace TervForge.HtmlRenderer.CssParser.Parser
         /// </summary>
         public static ICssValue ParseAtomicExpression(this StringSource source)
         {
+            if (source.ParseCalcConstant() is { } constant)
+            {
+                return constant;
+            }
+
             var unit = source.ParseUnit();
 
             if (unit != null && Double.TryParse(unit.Value, NumberStyles.Any, CultureInfo.InvariantCulture, out var result))
@@ -220,5 +225,35 @@ namespace TervForge.HtmlRenderer.CssParser.Parser
 
             return null;
         }
-    }
+    
+        /// <summary>
+        /// The constants of a math function (CSS Values 4 §10.7.1): `e`, `pi`, `infinity`,
+        /// `-infinity` and `NaN`, e.g. Tailwind's `rounded-full` is `calc(infinity * 1px)`.
+        /// </summary>
+        private static ICssValue ParseCalcConstant(this StringSource source)
+        {
+            var pos = source.Index;
+            var name = source.ParseIdent();
+            // shortcut: infinity is Blink's largest layout length, as used values are clamped to it; a z-index takes it as well
+            const Double Largest = 33554431;
+            Double? value = name?.ToLowerInvariant() switch
+            {
+                "e" => Math.E,
+                "pi" => Math.PI,
+                "infinity" => Largest,
+                "-infinity" => -Largest,
+                "nan" => 0,
+                _ => null,
+            };
+
+            if (value is null)
+            {
+                source.BackTo(pos);
+                return null;
+            }
+
+            source.SkipSpacesAndComments();
+            return new CssLengthValue(value.Value, CssLengthValue.Unit.None);
+        }
+}
 }

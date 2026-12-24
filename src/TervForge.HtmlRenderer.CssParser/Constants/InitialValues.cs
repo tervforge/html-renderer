@@ -279,6 +279,7 @@ namespace TervForge.HtmlRenderer.CssParser
         public static readonly ICssValue WordWrapDecl = new CssConstantValue<OverflowWrap>(CssKeywords.Normal, OverflowWrap.Normal);
         public static readonly ICssValue WidowsDecl = new CssLengthValue(2, CssLengthValue.Unit.None);
         public static readonly ICssValue OrphansDecl = new CssLengthValue(2, CssLengthValue.Unit.None);
+        public static readonly ICssValue WebkitLineClampDecl = new CssConstantValue<Object>(CssKeywords.None, null);
         public static readonly ICssValue OrderDecl = new CssLengthValue(0, CssLengthValue.Unit.None);
         public static readonly ICssValue ObjectFitDecl = new CssConstantValue<ObjectFitting>(CssKeywords.Fill, ObjectFitting.Fill);
         public static readonly ICssValue ObjectPositionDecl = CssPoint2D.Center;

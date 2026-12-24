@@ -2932,6 +2932,24 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
             style.SetProperty(PropertyNames.Orphans, value);
 
         /// <summary>
+        /// Gets the number of lines a box shows before it cuts its content with an ellipsis.
+        /// </summary>
+        [DomName("webkitLineClamp")]
+        [DomName("-webkit-line-clamp")]
+        [DomAccessor(Accessors.Getter)]
+        public static String GetWebkitLineClamp(this ICssStyleDeclaration style) =>
+            style.GetPropertyValue(PropertyNames.WebkitLineClamp);
+
+        /// <summary>
+        /// Sets the number of lines a box shows before it cuts its content with an ellipsis.
+        /// </summary>
+        [DomName("webkitLineClamp")]
+        [DomName("-webkit-line-clamp")]
+        [DomAccessor(Accessors.Setter)]
+        public static void SetWebkitLineClamp(this ICssStyleDeclaration style, String value) =>
+            style.SetProperty(PropertyNames.WebkitLineClamp, value);
+
+        /// <summary>
         /// Gets the outline frame.
         /// </summary>
         [DomName("outline")]

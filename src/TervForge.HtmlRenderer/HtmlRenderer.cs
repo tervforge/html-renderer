@@ -9100,12 +9100,8 @@ public sealed partial class HtmlRenderer
 
         AddIfPresent(map, "white-space", style.GetPropertyValue("white-space"));
         AddIfPresent(map, "text-overflow", style.GetPropertyValue("text-overflow"));
-        // Not a property AngleSharp.Css's own declaration factory necessarily recognizes (a
-        // long-standing `-webkit-`-only vendor extension, never standardized under an unprefixed
-        // name) - read via the same raw cascaded-declaration fallback `background-image`/gradients
-        // already use for a related reason, so it works regardless of whether the computed style
-        // pipeline itself understands the property.
-        AddIfPresent(map, "-webkit-line-clamp", ResolveRawAuthoredPropertyValue(element, inlineStyle, "-webkit-line-clamp"));
+        // cascaded by the CSS parser, so it is found in linked style sheets and cascade layers too
+        AddIfPresent(map, "-webkit-line-clamp", style.GetPropertyValue("-webkit-line-clamp"));
         AddIfPresent(map, "word-break", style.GetPropertyValue("word-break"));
         var rawOverflowWrap = ResolveRawAuthoredPropertyValue(element, inlineStyle, "overflow-wrap");
         AddIfPresent(map, "overflow-wrap", !string.IsNullOrWhiteSpace(rawOverflowWrap)
@@ -9145,7 +9141,6 @@ public sealed partial class HtmlRenderer
         // what is gathered on first use, before the threads read it
         if (renderTree is ElementRenderNode { Ref.Owner: { } document })
         {
-            GetAuthoredRules(document, "-webkit-line-clamp");
             GetAuthoredRules(document, "overflow-wrap");
         }
 

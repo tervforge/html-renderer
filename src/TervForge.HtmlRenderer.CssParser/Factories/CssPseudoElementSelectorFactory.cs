@@ -83,6 +83,15 @@ namespace TervForge.HtmlRenderer.CssParser
                 {
                     return MarkerSelector;
                 }
+
+                // Chrome knows `::file-selector-button` and takes any `::-webkit-` name, so a rule
+                // naming one beside others (as Tailwind's reset does) is not dropped; none is
+                // generated here, so these match nothing
+                if (name.Equals("file-selector-button", StringComparison.OrdinalIgnoreCase) ||
+                    name.StartsWith("-webkit-", StringComparison.OrdinalIgnoreCase))
+                {
+                    return new CssPseudoElementSelector(name.ToLowerInvariant());
+                }
             }
 
             return selector;

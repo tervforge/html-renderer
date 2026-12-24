@@ -1483,6 +1483,11 @@ namespace TervForge.HtmlRenderer.CssParser
         public static readonly String Orphans = "orphans";
 
         /// <summary>
+        /// The -webkit-line-clamp declaration.
+        /// </summary>
+        public static readonly String WebkitLineClamp = "-webkit-line-clamp";
+
+        /// <summary>
         /// The outline-color declaration.
         /// </summary>
         public static readonly String OutlineColor = "outline-color";

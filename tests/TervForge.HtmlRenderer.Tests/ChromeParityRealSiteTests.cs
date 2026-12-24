@@ -136,6 +136,97 @@ public sealed class ChromeParityRealSiteTests
         Assert.Equal(50, document.GetElementById("box")!.GetBoundingClientRect().Height, 0.01);
     }
 
+    [Fact]
+    public async Task ARuleNamingChromesOwnPseudoElementsIsKept()
+    {
+        // Tailwind's reset starts `*, ::after, ::before, ::backdrop, ::file-selector-button`
+        var (document, harness) = await ParseAsync(
+            "<head><style>#a, ::file-selector-button { margin-left: 10px } #b, ::-webkit-search-decoration { margin-left: 10px } #c, ::-moz-focus-inner { margin-left: 10px }</style></head>" +
+            "<body style='margin: 0'><div id='a'>a</div><div id='b'>b</div><div id='c'>c</div></body>");
+        harness.PrepareFrame();
+
+        Assert.Equal(10, document.GetElementById("a")!.GetBoundingClientRect().Left);
+        Assert.Equal(10, document.GetElementById("b")!.GetBoundingClientRect().Left);
+        // Chrome drops a rule naming a pseudo-element of another engine
+        Assert.Equal(0, document.GetElementById("c")!.GetBoundingClientRect().Left);
+    }
+
+    [Fact]
+    public async Task LineClampCascadesFromLayersAsAnyProperty()
+    {
+        const string text = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen";
+        var (document, harness) = await ParseAsync(
+            "<head><style>@layer utilities { .clamp { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2 } }</style></head>" +
+            $"<body><div id='line' style='width: 100px'>x</div><p id='clamped' class='clamp' style='width: 100px; margin: 0'>{text}</p></body>");
+        harness.PrepareFrame();
+
+        var line = document.GetElementById("line")!.GetBoundingClientRect().Height;
+        Assert.Equal(2 * line, document.GetElementById("clamped")!.GetBoundingClientRect().Height, 0.05);
+    }
+
+    [Fact]
+    public async Task CalcKnowsItsConstants()
+    {
+        // Tailwind's `rounded-full` is `calc(infinity * 1px)`
+        var (document, harness) = await ParseAsync(
+            "<body><div id='infinite' style='width: calc(infinity * 1px); max-width: 120px; height: 10px'></div>" +
+            "<div id='pi' style='width: calc(pi * 10px); height: 10px'></div></body>");
+        harness.PrepareFrame();
+
+        Assert.Equal(120, document.GetElementById("infinite")!.GetBoundingClientRect().Width, 0.01);
+        Assert.Equal(Math.PI * 10, document.GetElementById("pi")!.GetBoundingClientRect().Width, 0.01);
+    }
+
+    [Fact]
+    public async Task TheItemsOfAColumnFlexContainerStackInItsIntrinsicWidths()
+    {
+        // a search result's site name over its address, which is cut at 50px
+        var (document, harness) = await ParseAsync(
+            "<body><div id='min' style='width: min-content'><div style='display: flex; flex-direction: column'><b>ab</b><cite style='max-width: 50px; white-space: nowrap; overflow: hidden'>a very long address</cite></div></div>" +
+            "<div id='max' style='width: max-content'><div style='display: flex; flex-direction: column'><b id='name'>name</b><cite id='address'>address</cite></div></div></body>");
+        harness.PrepareFrame();
+
+        Assert.Equal(50, document.GetElementById("min")!.GetBoundingClientRect().Width, 0.01);
+        var wider = Math.Max(document.GetElementById("name")!.GetBoundingClientRect().Width, document.GetElementById("address")!.GetBoundingClientRect().Width);
+        Assert.Equal(wider, document.GetElementById("max")!.GetBoundingClientRect().Width, 0.05);
+    }
+
+    [Fact]
+    public async Task AtMaxContentTheFrColumnsOfAGridShareTheirSize()
+    {
+        var (document, harness) = await ParseAsync(
+            "<body><span id='long'>a longer label</span><div id='grid' style='width: max-content; display: grid; grid-template-columns: 1fr 1fr; column-gap: 10px'><span>a longer label</span><span>b</span></div></body>");
+        harness.PrepareFrame();
+
+        var longWidth = document.GetElementById("long")!.GetBoundingClientRect().Width;
+        Assert.Equal(2 * longWidth + 10, document.GetElementById("grid")!.GetBoundingClientRect().Width, 0.05);
+    }
+
+    [Fact]
+    public async Task TheFontShorthandResetsWhatItLeavesOut()
+    {
+        var (document, harness) = await ParseAsync(
+            "<body style='line-height: 3; font-weight: bold; font-style: italic'><div id='normal' style='font: 16px serif'>a</div><div id='tall' style='font-size: 16px'>a</div></body>");
+        harness.PrepareFrame();
+
+        Assert.True(document.GetElementById("normal")!.GetBoundingClientRect().Height < 30);
+        Assert.Equal(48, document.GetElementById("tall")!.GetBoundingClientRect().Height, 0.05);
+        var style = document.DefaultView!.GetComputedStyle(document.GetElementById("normal")!);
+        Assert.Equal("normal", style.GetPropertyValue("font-style"));
+    }
+
+    [Fact]
+    public async Task TheBordersOfRowsTakePartInCollapsedTables()
+    {
+        // Tailwind's `divide-y` puts the lines between rows on the rows
+        var (document, harness) = await ParseAsync(
+            "<!doctype html><body><table id='table' style='border-collapse: collapse'><tr id='first' style='border-bottom: 3px solid blue'><td style='padding: 0; height: 20px'>a</td></tr><tr><td style='padding: 0; height: 20px'>b</td></tr></table></body>");
+        harness.PrepareFrame();
+
+        Assert.Equal(43, document.GetElementById("table")!.GetBoundingClientRect().Height, 0.05);
+        Assert.Equal(21.5, document.GetElementById("first")!.GetBoundingClientRect().Height, 0.05);
+    }
+
     private static async Task<(IDocument Document, IDomHarness Harness)> ParseAsync(string html)
     {
         var context = BrowsingContext.New(Configuration.Default

@@ -126,11 +126,12 @@ namespace TervForge.HtmlRenderer.CssParser.Declarations
             {
                 var families = values[0];
                 var size = values[1];
-                var variant = values[2];
-                var weight = values[3];
-                var stretch = values[4];
-                var style = values[5];
-                var height = values[6];
+                // the resets Split put in for what the shorthand left out are left out again
+                var variant = ReferenceEquals(values[2], InitialValues.FontVariantDecl) ? null : values[2];
+                var weight = ReferenceEquals(values[3], InitialValues.FontWeightDecl) ? null : values[3];
+                var stretch = ReferenceEquals(values[4], InitialValues.FontStretchDecl) ? null : values[4];
+                var style = ReferenceEquals(values[5], InitialValues.FontStyleDecl) ? null : values[5];
+                var height = ReferenceEquals(values[6], InitialValues.LineHeightDecl) ? null : values[6];
 
                 if (families != null && size != null || families is CssConstantValue<SystemFont>)
                 {
@@ -153,7 +154,13 @@ namespace TervForge.HtmlRenderer.CssParser.Declarations
                     return new ICssValue[] { systemFont, null, null, null, null, null, null };
                 }
 
-                return new ICssValue[] { font.FontFamilies, font.Size, font.Variant, font.Weight, font.Stretch, font.Style, font.LineHeight };
+                // what the shorthand leaves out it resets (CSS Fonts 4 §2.8): `font: 16px Arial`
+                // under `line-height: 1.6` has a normal line height and weight
+                return new ICssValue[]
+                {
+                    font.FontFamilies, font.Size, font.Variant ?? InitialValues.FontVariantDecl, font.Weight ?? InitialValues.FontWeightDecl,
+                    font.Stretch ?? InitialValues.FontStretchDecl, font.Style ?? InitialValues.FontStyleDecl, font.LineHeight ?? InitialValues.LineHeightDecl,
+                };
             }
         }
     }
