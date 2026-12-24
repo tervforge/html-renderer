@@ -22,7 +22,7 @@ public sealed class RenderedFrame
     private HitTestMap? _hitTestMap;
     private Func<HitTestMap>? _createHitTestMap;
 
-    internal RenderedFrame(DisplayList displayList, IRasterRenderBackend backend, RenderViewport surface, int viewportHeight, double scrollTop, int overscanTop, double contentHeight, bool isScrollShiftable, bool canReposition, HitTestMap hitTestMap, float shiftY = 0f, TervForge.HtmlRenderer.HtmlParser.Dom.IDocument? document = null)
+    internal RenderedFrame(DisplayList displayList, IRasterRenderBackend backend, RenderViewport surface, int viewportHeight, double scrollTop, int overscanTop, double contentHeight, bool isScrollShiftable, bool canReposition, HitTestMap? hitTestMap, float shiftY = 0f, TervForge.HtmlRenderer.HtmlParser.Dom.IDocument? document = null, Func<HitTestMap>? createHitTestMap = null)
     {
         _document = document;
         CanReposition = canReposition;
@@ -36,6 +36,7 @@ public sealed class RenderedFrame
         ContentHeight = contentHeight;
         IsScrollShiftable = isScrollShiftable;
         _hitTestMap = hitTestMap;
+        _createHitTestMap = createHitTestMap;
     }
 
     private RenderedFrame(RenderedFrame frame, DisplayList? overlay, DisplayList? selection)

@@ -230,8 +230,30 @@ public sealed partial class HtmlRenderer
             }
         }
 
-        var hitTestMap = HitTestMap.Create(document, metrics, styleMaps, -overscan, snapshot.Subframes);
         var contentHeight = Math.Max(height, (double)contentBottom);
+
+        // a frame updated in place (e.g. by a keystroke) is shown before anything is hit on it, and
+        // the next update may come first: where its boxes are hit is found once it is asked for
+        if (isIncremental)
+        {
+            recorder.HitTesting += RenderMetricsRecorder.Since(hitTestingStart);
+            var subframes = snapshot.Subframes;
+            return new RenderedFrame(displayList, _backend, surface, height, scrollTop, overscan, contentHeight, isScrollShiftable, !hasStickyBoxes, null, document: document,
+                createHitTestMap: () =>
+                {
+                    // the layout is the page's, which a turn of its scripts may be changing (see DocumentLock)
+                    lock (document.Context.GetDocumentLock())
+                    {
+                        return HitTestMap.Create(document, metrics, styleMaps, -overscan, subframes);
+                    }
+                })
+            {
+                // the map is not made yet: as many entries as boxes, which is what it would hold at most
+                Metrics = recorder.Complete(isIncremental, metrics.Count, displayList.Commands.Count, metrics.Count),
+            };
+        }
+
+        var hitTestMap = HitTestMap.Create(document, metrics, styleMaps, -overscan, snapshot.Subframes);
         recorder.HitTesting += RenderMetricsRecorder.Since(hitTestingStart);
         // fixed boxes are marked in the display list, sticky ones would have to stick anew
         return new RenderedFrame(displayList, _backend, surface, height, scrollTop, overscan, contentHeight, isScrollShiftable, !hasStickyBoxes, hitTestMap, document: document)

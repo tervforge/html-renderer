@@ -386,6 +386,22 @@ public sealed class InteractiveFrameTests
         Assert.Equal("box", document.ElementFromPoint(first.Left / 2, (first.Top + first.Bottom) / 2)?.Id);
     }
 
+    [Fact]
+    public async Task Frame_UpdatedInPlace_HitsWhereItsBoxesAreNow()
+    {
+        var (document, harness) = await OpenAsync("""<div style="display: flex"><div id="grown" style="width: 100px; background: red">A</div></div><p id="after">B</p>""");
+        var state = (InteractiveHtmlRendererState)harness;
+        state.PrepareFullPageLayout();
+
+        document.GetElementById("grown")!.InnerHtml = "A<br>A<br>A<br>A";
+        var (frame, _) = state.TryUpdateFullPageFrame()!.Value;
+
+        // laid out again on its own, and the map of where its boxes are hit is made once asked for
+        Assert.True(frame.Metrics.IsIncremental);
+        Assert.Equal("grown", frame.HitTestMap.HitTest(10, 50)?.Element.Id);
+        Assert.Equal("after", frame.HitTestMap.HitTest(10, document.GetElementById("after")!.GetBoundingClientRect().Top + 5)?.Element.Id);
+    }
+
     private static async Task<(IDocument Document, IDomHarness Harness)> OpenAsync(string body)
     {
         var configuration = Configuration.Default.WithCss().WithRenderDevice(Device);
