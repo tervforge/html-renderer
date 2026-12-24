@@ -1010,8 +1010,11 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
 
         #region Helpers
 
+        // a longhand gets its empty property without the list of the longhands used
         private ICssProperty GetPropertyShorthand(String name) =>
-            TryCreateShorthand(name, Enumerable.Empty<String>(), new List<String>(), true);
+            _context.GetDeclarationInfo(name).Longhands.Length == 0
+                ? _context.CreateProperty(name)
+                : TryCreateShorthand(name, Enumerable.Empty<String>(), new List<String>(), true);
 
         /// <summary>
         /// Gets the first declaration with the given name, unless that name was

@@ -8653,7 +8653,10 @@ public sealed partial class HtmlRenderer
     {
         // The explicit declaration is only needed for percentages (which `.Compute()` resolves
         // against the viewport); any other unit (`em`, `rem`, `vw`, ...) needs the computed value.
-        var explicitProperty = explicitDeclarations?.GetProperty(propertyName);
+        // Its value comes first, as asking for the property of an undeclared longhand creates an
+        // empty one, and most elements declare few of these.
+        var explicitText = explicitDeclarations?.GetPropertyValue(propertyName);
+        var explicitProperty = string.IsNullOrEmpty(explicitText) ? null : explicitDeclarations!.GetProperty(propertyName);
 
         // `.Compute()` takes `ch` and `ex` as half an em; they are the advance of "0" and the
         // x-height of the element's own font.
@@ -8666,7 +8669,7 @@ public sealed partial class HtmlRenderer
             return;
         }
 
-        if (explicitProperty?.RawValue?.CssText is not { } explicitText || !explicitText.Contains('%') || !UsesExplicitValue(explicitText))
+        if (explicitProperty?.RawValue is null || !explicitText!.Contains('%') || !UsesExplicitValue(explicitText))
         {
             explicitDeclarations = null;
             explicitProperty = null;
