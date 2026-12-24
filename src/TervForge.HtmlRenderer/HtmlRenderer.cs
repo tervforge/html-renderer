@@ -8478,6 +8478,8 @@ public sealed partial class HtmlRenderer
         // a few lengths per element, kept for every element of the page: an array is a third of a dictionary
         private (string Name, CssLengthValue Value)[]? _rawLengths;
         private int _rawLengthCount;
+        // the raw lengths of a copy are those of its source until either changes them
+        private bool _rawLengthsShared;
 
         // Gets if a CSS animation replaced this map's `transform` entry with its interpolated
         // value: the element opens its transform scope for every such frame, even while the
@@ -8505,12 +8507,15 @@ public sealed partial class HtmlRenderer
         {
             if (IndexOfRawLength(propertyName) is var index and >= 0)
             {
+                OwnRawLengths();
                 _rawLengths![index].Value = value;
                 return;
             }
 
             // Grows by doubling: a map collects a few dozen lengths one by one, and growing by one
             // slot each time copied the whole array on every add.
+            OwnRawLengths();
+
             if (_rawLengths is null)
             {
                 _rawLengths = new (string, CssLengthValue)[8];
@@ -8565,6 +8570,7 @@ public sealed partial class HtmlRenderer
         {
             if (IndexOfRawLength(propertyName) is var index and >= 0)
             {
+                OwnRawLengths();
                 _rawLengthCount--;
                 Array.Copy(_rawLengths!, index + 1, _rawLengths!, index, _rawLengthCount - index);
                 _rawLengths![_rawLengthCount] = default;
@@ -8576,7 +8582,12 @@ public sealed partial class HtmlRenderer
         {
             Clear();
 
-            if (_rawLengths is not null)
+            if (_rawLengthsShared)
+            {
+                _rawLengths = null;
+                _rawLengthsShared = false;
+            }
+            else if (_rawLengths is not null)
             {
                 Array.Clear(_rawLengths, 0, _rawLengthCount);
             }
@@ -8587,7 +8598,20 @@ public sealed partial class HtmlRenderer
             TextStyleMemo = null;
         }
 
-        public StyleMap Copy()
+        private void OwnRawLengths()
+        {
+            if (_rawLengthsShared)
+            {
+                _rawLengths = _rawLengths![.._rawLengthCount];
+                _rawLengthsShared = false;
+            }
+        }
+
+        /// <summary>
+        /// Copies the map. The raw lengths are shared with the copy until either changes them,
+        /// unless the source is to be filled again (see CreateComputedStyleMap).
+        /// </summary>
+        public StyleMap Copy(bool shareRawLengths = true)
         {
             var copy = new StyleMap();
             copy.EnsureCapacity(Count);
@@ -8597,7 +8621,20 @@ public sealed partial class HtmlRenderer
                 copy[name] = value;
             }
 
-            copy._rawLengths = _rawLengthCount == 0 ? null : _rawLengths![.._rawLengthCount];
+            if (_rawLengthCount == 0)
+            {
+                copy._rawLengths = null;
+            }
+            else if (shareRawLengths)
+            {
+                copy._rawLengths = _rawLengths;
+                copy._rawLengthsShared = _rawLengthsShared = true;
+            }
+            else
+            {
+                copy._rawLengths = _rawLengths![.._rawLengthCount];
+            }
+
             copy._rawLengthCount = _rawLengthCount;
 
             return copy;
@@ -8704,7 +8741,7 @@ public sealed partial class HtmlRenderer
         try
         {
             FillComputedStyleMap(map, style, element, context);
-            return map.Copy();
+            return map.Copy(shareRawLengths: false);
         }
         finally
         {
@@ -9274,9 +9311,11 @@ public sealed partial class HtmlRenderer
 
         // Script effects may animate properties outside the CSS animation whitelist.
         var styleMap = map as StyleMap;
-        var properties = CssValueInterpolation.InterpolatableProperties.Keys
-            .Concat(harness is InteractiveHtmlRendererState scriptState ? scriptState.GetScriptAnimatedProperties(element) : Enumerable.Empty<string>())
-            .Distinct(StringComparer.OrdinalIgnoreCase);
+        var scripted = harness is InteractiveHtmlRendererState scriptState ? scriptState.GetScriptAnimatedProperties(element) : [];
+        // the interpolatable properties are distinct already, which saves a set for every element
+        var properties = scripted.Count == 0
+            ? CssValueInterpolation.InterpolatableProperties.Keys
+            : CssValueInterpolation.InterpolatableProperties.Keys.Concat(scripted).Distinct(StringComparer.OrdinalIgnoreCase);
 
         foreach (var property in properties)
         {

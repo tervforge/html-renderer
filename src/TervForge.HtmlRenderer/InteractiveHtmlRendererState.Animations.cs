@@ -113,7 +113,7 @@ internal sealed partial class InteractiveHtmlRendererState
     internal void RemoveAnimation(Animation animation) => _scriptAnimations.Remove(animation);
 
     internal IReadOnlyList<string> GetScriptAnimatedProperties(IElement element) =>
-        _scriptAnimations
+        _scriptAnimations.Count == 0 ? [] : _scriptAnimations
             .Where(animation => ReferenceEquals(animation.Effect.Target, element) && animation.IsContributing)
             .SelectMany(animation => animation.AnimatedProperties)
             .Distinct(StringComparer.OrdinalIgnoreCase)
