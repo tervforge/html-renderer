@@ -278,6 +278,22 @@ public sealed partial class HtmlRenderer
         if (!isPlain || (isInFlow && !IsInFlowEntry(capture, node, styleMap, floats, cursorY, previousBlockMarginBottom, context)))
         {
             capture.Entries!.Remove(node.Ref);
+
+            // a block formatting context of a chained block beside floats (e.g. a main column next to a
+            // floated sidebar) passes the entries on to its content, which the floats outside don't reach
+            if (hasBox && capture.Links is { } contextLinks && !IsFloated(styleMap) && !IsStickyPositioned(styleMap))
+            {
+                if (isPlain && isInFlow && !floats.IsEmpty && node.Parent is ElementRenderNode contextParent && IsChained(capture, contextParent) &&
+                    EstablishesBlockFormattingContext(styleMap, false, false, false, false))
+                {
+                    contextLinks.Add(node.Ref);
+                }
+                else
+                {
+                    contextLinks.Remove(node.Ref);
+                }
+            }
+
             return;
         }
 

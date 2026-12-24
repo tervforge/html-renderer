@@ -402,6 +402,35 @@ public sealed class InteractiveFrameTests
         Assert.Equal("after", frame.HitTestMap.HitTest(10, document.GetElementById("after")!.GetBoundingClientRect().Top + 5)?.Element.Id);
     }
 
+    [Fact]
+    public async Task Frame_ColumnBesideAFloat_LaysOutAChangeInItOnItsOwn()
+    {
+        var (document, harness) = await OpenAsync("""
+            <div style="float: left; width: 100px; height: 400px">Sidebar</div>
+            <div style="overflow: hidden"><p>Before</p><p><span id="counter">0</span></p><p id="after">After</p></div>
+            """);
+        var state = (InteractiveHtmlRendererState)harness;
+        state.PrepareFullPageLayout();
+
+        document.GetElementById("counter")!.TextContent = "1";
+
+        // the column's content keeps out of the float's way on its own: no full layout
+        var updated = state.TryUpdateFullPageFrame();
+        Assert.NotNull(updated);
+        Assert.True(updated.Value.Frame.Metrics.IsIncremental);
+        Assert.Equal(100d, document.GetElementById("counter")!.GetBoundingClientRect().Left);
+
+        // a change that makes the column taller moves what comes after, as a full layout does
+        document.GetElementById("counter")!.InnerHtml = "1<br>2<br>3";
+        var (grown, _) = state.TryUpdateFullPageFrame() ?? state.PrepareFullPageLayout();
+        var (fresh, _) = await OpenAsync("""
+            <div style="float: left; width: 100px; height: 400px">Sidebar</div>
+            <div style="overflow: hidden"><p>Before</p><p><span id="counter">1<br>2<br>3</span></p><p id="after">After</p></div>
+            """);
+        Assert.Equal(fresh.GetElementById("after")!.GetBoundingClientRect().Top, document.GetElementById("after")!.GetBoundingClientRect().Top);
+        Assert.Equal("after", grown.HitTestMap.HitTest(110, document.GetElementById("after")!.GetBoundingClientRect().Top + 5)?.Element.Id);
+    }
+
     private static async Task<(IDocument Document, IDomHarness Harness)> OpenAsync(string body)
     {
         var configuration = Configuration.Default.WithCss().WithRenderDevice(Device);
