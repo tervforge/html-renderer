@@ -782,6 +782,15 @@ public sealed partial class HtmlRenderer
             max = Math.Max(min, authored + extras);
         }
 
+        // a cell's min-width holds its column at least that wide, as in Chrome
+        var authoredMin = ResolveAuthoredDimension(style, "min-width", percentageBase, float.NaN, extras);
+
+        if (!float.IsNaN(authoredMin))
+        {
+            min = Math.Max(min, authoredMin + extras);
+            max = Math.Max(max, min);
+        }
+
         return new IntrinsicWidths(min, max);
     }
 

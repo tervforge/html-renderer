@@ -134,6 +134,7 @@ b, strong       { font-weight: bolder }
 blockquote,
 figure          { margin-left: 40px; margin-right: 40px }
 fieldset        { margin-left: 2px; margin-right: 2px; border: 2px groove rgb(192, 192, 192); padding: 0.35em 0.75em 0.625em }
+legend          { padding-left: 2px; padding-right: 2px }
 i, cite, em,
 var, address    { font-style: italic }
 pre, tt, code,

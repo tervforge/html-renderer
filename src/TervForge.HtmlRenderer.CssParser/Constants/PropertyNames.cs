@@ -1488,6 +1488,11 @@ namespace TervForge.HtmlRenderer.CssParser
         public static readonly String WebkitLineClamp = "-webkit-line-clamp";
 
         /// <summary>
+        /// The -webkit-text-fill-color declaration.
+        /// </summary>
+        public static readonly String WebkitTextFillColor = "-webkit-text-fill-color";
+
+        /// <summary>
         /// The outline-color declaration.
         /// </summary>
         public static readonly String OutlineColor = "outline-color";

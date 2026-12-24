@@ -90,8 +90,12 @@ sealed class SkiaTextMeasurer : ITextMeasurer, IFontMetricsMeasurer
     (float Average, float Maximum) IFontMetricsMeasurer.MeasureCharacterWidths(RenderFont font)
     {
         var metrics = SkiaTextShaping.GetFontTableMetrics(GetPaint(font).Typeface);
-        // not every font states its average
-        return (metrics.AverageWidth > 0f ? metrics.AverageWidth * font.FontSize : MeasureWidth("0", font), metrics.MaximumWidth * font.FontSize);
+        // As measured in Chrome (158, Linux): an average with a fraction of a half or more is
+        // rounded up, a smaller one kept, and the widest glyph is the bounding box in whole
+        // pixels. Not every font states its average.
+        var average = metrics.AverageWidth * font.FontSize;
+        var maximum = MathF.Round((metrics.MaximumX - metrics.MinimumX) * font.FontSize, MidpointRounding.AwayFromZero);
+        return (average > 0f ? Math.Max(average, MathF.Round(average, MidpointRounding.AwayFromZero)) : MeasureWidth("0", font), Math.Max(0f, maximum));
     }
 
     float IFontMetricsMeasurer.MeasureContentHeight(RenderFont font)

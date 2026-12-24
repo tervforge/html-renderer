@@ -58,8 +58,8 @@ namespace TervForge.HtmlRenderer.CssParser.Tests.Styling
             // open, centered, and fixed in the viewport while it is a modal).
             // 92, not 89: the UA stylesheet now also carries the fullscreen rules (covering the
             // viewport, without the border of an iframe, and a black `::backdrop`).
-            // 94, not 92: a list in a list has circle bullets, and one level deeper square ones.
-            Assert.AreEqual(94, sheet.Rules.Length);
+            // 95: a list in a list has circle bullets, one level deeper square ones, and a legend its 2px padding.
+            Assert.AreEqual(95, sheet.Rules.Length);
         }
     }
 }

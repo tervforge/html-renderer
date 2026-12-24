@@ -547,7 +547,7 @@ public sealed partial class HtmlRenderer
                 StrokeRoundedRectCommand stroke => stroke with { Rect = Move(stroke.Rect) },
                 DrawBorderImageCommand borderImage => borderImage with { Area = Move(borderImage.Area) },
                 DrawBackdropFilterCommand backdrop => backdrop with { Rect = Move(backdrop.Rect) },
-                PushMaskCommand mask => mask with { Layers = mask.Layers.Select(layer => layer with { Area = Move(layer.Area), PaintArea = Move(layer.PaintArea) }).ToArray() },
+                PushMaskCommand mask => mask with { Layers = mask.Layers.Select(layer => layer with { Area = Move(layer.Area), PaintArea = Move(layer.PaintArea) }).ToArray(), Text = mask.Text?.Select(text => text with { Y = text.Y + deltaY }).ToArray() },
                 FillRingCommand ring => ring with { Outer = Move(ring.Outer), Inner = Move(ring.Inner) },
                 DrawBoxShadowCommand shadow => shadow with { BorderBoxRect = Move(shadow.BorderBoxRect) },
                 PushClipCommand clip => clip with { Rect = Move(clip.Rect) },

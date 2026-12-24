@@ -2950,6 +2950,24 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
             style.SetProperty(PropertyNames.WebkitLineClamp, value);
 
         /// <summary>
+        /// Gets the color glyphs are filled with.
+        /// </summary>
+        [DomName("webkitTextFillColor")]
+        [DomName("-webkit-text-fill-color")]
+        [DomAccessor(Accessors.Getter)]
+        public static String GetWebkitTextFillColor(this ICssStyleDeclaration style) =>
+            style.GetPropertyValue(PropertyNames.WebkitTextFillColor);
+
+        /// <summary>
+        /// Sets the color glyphs are filled with.
+        /// </summary>
+        [DomName("webkitTextFillColor")]
+        [DomName("-webkit-text-fill-color")]
+        [DomAccessor(Accessors.Setter)]
+        public static void SetWebkitTextFillColor(this ICssStyleDeclaration style, String value) =>
+            style.SetProperty(PropertyNames.WebkitTextFillColor, value);
+
+        /// <summary>
         /// Gets the outline frame.
         /// </summary>
         [DomName("outline")]

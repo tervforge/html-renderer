@@ -459,7 +459,7 @@ public sealed partial class HtmlRenderer
             text,
             x,
             y,
-            style.Color,
+            style.FillColor ?? style.Color,
             style.FontSize,
             style.FontFamily,
             style.FontWeight,

@@ -401,7 +401,7 @@ sealed partial class SkiaRenderBackend
     /// Ends a mask scope: the group painted since <see cref="PushMaskCommand"/> keeps only what
     /// the mask layers cover, by drawing them with destination-in onto it.
     /// </summary>
-    private static void ApplyMask(SKCanvas canvas, PushMaskCommand command)
+    private static void ApplyMask(SKCanvas canvas, PushMaskCommand command, FontFaceSet fonts)
     {
         using var destinationIn = new SKPaint { BlendMode = SKBlendMode.DstIn };
         canvas.SaveLayer(destinationIn);
@@ -419,6 +419,12 @@ sealed partial class SkiaRenderBackend
             }
 
             canvas.DrawRect(ToSkRect(layer.Area), paint);
+        }
+
+        foreach (var text in command.Text ?? [])
+        {
+            // only the coverage of the glyphs and their lines matters, so they are drawn opaque
+            DrawText(canvas, text with { Color = new RenderColor(0, 0, 0, 255), DecorationColor = new RenderColor(0, 0, 0, 255) }, fonts);
         }
 
         canvas.Restore();
@@ -447,7 +453,7 @@ sealed partial class SkiaRenderBackend
         {
             if (function.Kind is RenderFilterFunctionKind.Blur or RenderFilterFunctionKind.DropShadow)
             {
-                padding += (function.Amount * 1.5f) + Math.Abs(function.OffsetX) + Math.Abs(function.OffsetY);
+                padding += (function.Amount * (function.Kind == RenderFilterFunctionKind.Blur ? 3f : 1.5f)) + Math.Abs(function.OffsetX) + Math.Abs(function.OffsetY);
             }
         }
 

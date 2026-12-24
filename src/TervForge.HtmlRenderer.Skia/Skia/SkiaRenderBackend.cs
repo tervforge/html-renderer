@@ -165,7 +165,7 @@ sealed partial class SkiaRenderBackend : IPixelRenderBackend, ITextMeasurer, IFo
                 state.Masks.Push(pushMask);
                 break;
             case PopMaskCommand:
-                ApplyMask(canvas, state.Masks.Pop());
+                ApplyMask(canvas, state.Masks.Pop(), fonts);
                 break;
             case FillRectCommand fill:
                 DrawFillRect(canvas, fill);
@@ -318,8 +318,9 @@ sealed partial class SkiaRenderBackend : IPixelRenderBackend, ITextMeasurer, IFo
         {
             chain = function.Kind switch
             {
+                // the length of blur() is the standard deviation, unlike a shadow's blur radius
                 RenderFilterFunctionKind.Blur =>
-                    SKImageFilter.CreateBlur(Math.Max(0f, function.Amount) / 2f, Math.Max(0f, function.Amount) / 2f, chain),
+                    SKImageFilter.CreateBlur(Math.Max(0f, function.Amount), Math.Max(0f, function.Amount), chain),
                 RenderFilterFunctionKind.DropShadow =>
                     SKImageFilter.CreateDropShadow(function.OffsetX, function.OffsetY, Math.Max(0f, function.Amount) / 2f, Math.Max(0f, function.Amount) / 2f, ToSkColor(function.Color), chain),
                 _ => SKImageFilter.CreateColorFilter(SKColorFilter.CreateColorMatrix(BuildFilterColorMatrix(function)), chain),

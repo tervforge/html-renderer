@@ -227,6 +227,108 @@ public sealed class ChromeParityRealSiteTests
         Assert.Equal(21.5, document.GetElementById("first")!.GetBoundingClientRect().Height, 0.05);
     }
 
+    [Fact]
+    public async Task ABackgroundClippedToTheTextShowsThroughItsGlyphs()
+    {
+        // gradient headings (Tailwind's bg-clip-text, often with only the prefixed property)
+        var (_, harness) = await ParseAsync(
+            "<body><h1 style='background: linear-gradient(90deg, red, blue); -webkit-background-clip: text; color: transparent'>Gradient</h1>" +
+            "<p>Build <span style='background-image: linear-gradient(red, blue); background-clip: text; color: transparent'>faster</span></p></body>");
+
+        var masks = harness.PrepareFrame().DisplayList.Commands.OfType<PushMaskCommand>().ToList();
+
+        Assert.Equal(2, masks.Count);
+        Assert.Equal("Gradient", Assert.Single(masks[0].Text!).Text);
+        Assert.Equal("faster", Assert.Single(masks[1].Text!).Text);
+    }
+
+    [Fact]
+    public async Task ThePrefixedNamesChromeStillTakesAreItsStandardProperties()
+    {
+        var (document, harness) = await ParseAsync("<body><div id='box' style='-webkit-box-shadow: 0 0 0 4px red; -webkit-user-select: none'></div></body>");
+        harness.PrepareFrame();
+
+        var style = document.DefaultView!.GetComputedStyle(document.GetElementById("box")!);
+
+        Assert.Equal("none", style.GetPropertyValue("user-select"));
+        Assert.Contains("4px", style.GetPropertyValue("box-shadow"));
+    }
+
+    [Fact]
+    public async Task TheTextFillColorPaintsTheGlyphsAndTheirLines()
+    {
+        var (_, harness) = await ParseAsync(
+            "<body><a href='#' style='color: blue; -webkit-text-fill-color: rgb(0, 128, 0)'>link</a><span style='color: red'>plain</span></body>");
+
+        var texts = harness.PrepareFrame().DisplayList.Commands.OfType<DrawTextCommand>().ToList();
+        var link = texts.Single(text => text.Text == "link");
+
+        Assert.Equal(new RenderColor(0, 128, 0), link.Color);
+        Assert.Equal(new RenderColor(0, 128, 0), link.DecorationColor);
+        Assert.Equal(new RenderColor(255, 0, 0), texts.Single(text => text.Text == "plain").Color);
+    }
+
+    [Fact]
+    public async Task TheMinWidthOfACellHoldsItsColumn()
+    {
+        // GitHub's line numbers: width 1%, min-width 50px
+        var (document, harness) = await ParseAsync(
+            "<body><table style='width: 100%; border-collapse: collapse'><tr><td id='number' style='width: 1%; min-width: 50px; padding: 0'>1</td><td>code</td></tr></table></body>");
+        harness.PrepareFrame();
+
+        Assert.Equal(50, document.GetElementById("number")!.GetBoundingClientRect().Width, 0.05);
+    }
+
+    [Fact]
+    public async Task AFieldsetShowsItsLegendInItsTopBorder()
+    {
+        var (document, harness) = await ParseAsync(
+            "<body style='margin: 0'><fieldset id='set' style='margin: 0; border: 2px solid; padding: 10px'><legend id='legend' style='padding: 0; height: 20px'>Account</legend><p id='content' style='margin: 0'>x</p></fieldset></body>");
+        var frame = harness.PrepareFrame();
+
+        var set = document.GetElementById("set")!.GetBoundingClientRect();
+        var legend = document.GetElementById("legend")!.GetBoundingClientRect();
+        var content = document.GetElementById("content")!.GetBoundingClientRect();
+
+        // at the top, as wide as its text, and the content below it
+        Assert.Equal(set.Top, legend.Top, 0.01);
+        Assert.True(legend.Width < set.Width / 2);
+        Assert.Equal(set.Top + 20 + 10, content.Top, 0.05);
+        // the top border runs through the legend's middle, cut where the legend is
+        var clips = frame.DisplayList.Commands.OfType<PushClipCommand>().Select(clip => clip.Rect).ToList();
+        Assert.Contains(clips, clip => Math.Abs(clip.X - (legend.Left + legend.Width)) < 0.05);
+        Assert.Contains(frame.DisplayList.Commands.OfType<FillRectCommand>(), fill => Math.Abs(fill.Rect.Y - (set.Top + 9)) < 0.05);
+    }
+
+    [Theory]
+    [InlineData(13.333333f)]
+    [InlineData(14f)]
+    [InlineData(15f)]
+    [InlineData(32f)]
+    public void TheCharacterWidthsOfATextFieldAreRoundedAsInChrome(float fontSize)
+    {
+        IFontMetricsMeasurer measurer = new TervForge.HtmlRenderer.Skia.Skia.SkiaTextMeasurer();
+
+        var (average, maximum) = measurer.MeasureCharacterWidths(new RenderFont("sans-serif", fontSize, 400f, false, 0f));
+
+        // the widest glyph in whole pixels; an average with a fraction of a half or more rounded up
+        Assert.Equal(MathF.Round(maximum), maximum);
+        Assert.True(average == MathF.Round(average) || average - MathF.Floor(average) < 0.5f, $"average {average}");
+    }
+
+    [Fact]
+    public async Task TheLengthOfABlurIsItsStandardDeviation()
+    {
+        var document = await BrowsingContext.New(Configuration.Default.WithCss()).OpenAsync(request => request.Content(
+            "<body style='margin: 0'><div style='margin: 30px; width: 40px; height: 40px; background: rgb(0, 0, 255); filter: blur(4px)'></div></body>"));
+
+        var image = new HtmlRenderer().RenderToPng(document, new DefaultRenderDevice { ViewPortWidth = 100, ViewPortHeight = 100 });
+        using var bitmap = SkiaSharp.SKBitmap.Decode(image.Data);
+
+        // 8px (two deviations) out from the edge some blue still shows; half as much blur leaves none
+        Assert.InRange(bitmap.GetPixel(22, 50).Red, 200, 252);
+    }
+
     private static async Task<(IDocument Document, IDomHarness Harness)> ParseAsync(string html)
     {
         var context = BrowsingContext.New(Configuration.Default

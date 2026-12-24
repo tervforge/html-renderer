@@ -329,10 +329,10 @@ public sealed class DisplayList
     /// Starts a group that is masked by <paramref name="layers"/> (CSS `mask`) when the matching
     /// <see cref="PopMask"/> ends it. The layers are listed topmost first and add up.
     /// </summary>
-    public void PushMask(IReadOnlyList<RenderMaskLayer> layers)
+    public void PushMask(IReadOnlyList<RenderMaskLayer> layers, IReadOnlyList<DrawTextCommand>? text = null)
     {
         ArgumentNullException.ThrowIfNull(layers);
-        Add(new PushMaskCommand(layers));
+        Add(new PushMaskCommand(layers, text));
     }
 
     /// <summary>
@@ -470,7 +470,9 @@ public sealed record DrawBackdropFilterCommand(RenderRect Rect, RenderCornerRadi
 /// Begins a group that is masked by <see cref="Layers"/> once the matching
 /// <see cref="PopMaskCommand"/> ends it (CSS `mask`). Layers are listed topmost first.
 /// </summary>
-public sealed record PushMaskCommand(IReadOnlyList<RenderMaskLayer> Layers) : RenderCommand;
+/// <para>With <paramref name="Text"/> the glyphs of those text runs mask the group too, whatever
+/// their color (`background-clip: text`).</para>
+public sealed record PushMaskCommand(IReadOnlyList<RenderMaskLayer> Layers, IReadOnlyList<DrawTextCommand>? Text = null) : RenderCommand;
 
 /// <summary>
 /// Ends the mask scope started by the matching <see cref="PushMaskCommand"/>.

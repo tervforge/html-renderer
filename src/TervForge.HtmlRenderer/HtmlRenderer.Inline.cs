@@ -1800,7 +1800,9 @@ public sealed partial class HtmlRenderer
             }
         }
 
-        PaintInlineBoxFragments(visualOrder, baselineY, context, displayList, positioned: false);
+        var lineTextStart = displayList.Commands.Count;
+        List<(float Left, float Right, List<DrawTextCommand> Text)>? textMasks = null;
+        PaintInlineBoxFragments(visualOrder, baselineY, context, displayList, positioned: false, ref textMasks);
 
         // what is positioned goes above the rest of the line
         if (boxesOnLine.Exists(static box => box.IsPositioned))
@@ -1817,7 +1819,7 @@ public sealed partial class HtmlRenderer
 
             if (index == firstPositioned)
             {
-                PaintInlineBoxFragments(visualOrder, baselineY, context, displayList, positioned: true);
+                PaintInlineBoxFragments(visualOrder, baselineY, context, displayList, positioned: true, ref textMasks);
             }
 
             if (piece.Kind is InlinePieceKind.Text or InlinePieceKind.Space)
@@ -1954,6 +1956,18 @@ public sealed partial class HtmlRenderer
             }
 
             index++;
+        }
+
+        // the backgrounds clipped to the text are masked by the runs painted inside their fragments
+        foreach (var (left, right, text) in textMasks ?? [])
+        {
+            for (var command = lineTextStart; command < displayList.Commands.Count; command++)
+            {
+                if (displayList.Commands[command] is DrawTextCommand run && run.X >= left - 0.5f && run.X < right)
+                {
+                    text.Add(run);
+                }
+            }
         }
 
         // Recorded after the atomic children so it is this line's baseline - not one they recorded
@@ -2389,7 +2403,9 @@ public sealed partial class HtmlRenderer
         }
     }
 
-    private static void PaintInlineBoxFragments(List<InlinePiece> linePieces, float baselineY, LayoutContext context, DisplayList displayList, bool positioned)
+    /// <param name="textMasks">Gets the fragments whose background is clipped to the text; their
+    /// lists are filled with the line's runs once these are painted.</param>
+    private static void PaintInlineBoxFragments(List<InlinePiece> linePieces, float baselineY, LayoutContext context, DisplayList displayList, bool positioned, ref List<(float Left, float Right, List<DrawTextCommand> Text)>? textMasks)
     {
         var boxes = new List<InlineBox>();
 
@@ -2474,7 +2490,22 @@ public sealed partial class HtmlRenderer
                 box.Box.BorderWidth.Bottom,
                 (box.EdgesReversed ? box.EndsOnLine : box.StartsOnLine) ? box.Box.BorderWidth.Left : 0f);
 
+            var clipsToText = box.Box.BackgroundLayers is { } layers && layers.Any(static layer => layer.Clip == "text");
+
+            if (clipsToText)
+            {
+                var text = new List<DrawTextCommand>();
+                (textMasks ??= []).Add((left, left + width, text));
+                displayList.PushMask([], text);
+            }
+
             PaintBackground(displayList, box.Box.BackgroundPaint, left, top, width, height, radii);
+
+            if (clipsToText)
+            {
+                displayList.PopMask();
+            }
+
             PaintBorder(displayList, box.Box.BorderColor, left, top, width, height, borderWidths, radii, box.Box.BorderStyle);
         }
 

@@ -6,6 +6,7 @@ namespace TervForge.HtmlRenderer.CssParser
     using TervForge.HtmlRenderer.HtmlParser.Dom;
     using TervForge.HtmlRenderer.HtmlParser.Io;
     using System;
+    using System.Collections.Generic;
     using System.Runtime.CompilerServices;
     using System.Threading;
     using System.Threading.Tasks;
@@ -115,9 +116,31 @@ namespace TervForge.HtmlRenderer.CssParser
             return factory.CreateProperties(info.Longhands, values, shorthand.IsImportant);
         }
 
+        // The prefixed names Chrome still takes as plain aliases of the standard properties.
+        private static readonly HashSet<String> s_webkitAliases = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "align-content", "align-items", "align-self", "animation", "animation-delay", "animation-direction", "animation-duration",
+            "animation-fill-mode", "animation-iteration-count", "animation-name", "animation-play-state", "animation-timing-function",
+            "appearance", "backface-visibility", "background-clip", "background-origin", "background-size", "border-bottom-left-radius",
+            "border-bottom-right-radius", "border-radius", "border-top-left-radius", "border-top-right-radius", "box-shadow", "box-sizing",
+            "clip-path", "column-count", "column-gap", "column-rule", "column-rule-color", "column-rule-style", "column-rule-width",
+            "column-span", "column-width", "columns", "filter", "flex", "flex-basis", "flex-direction", "flex-flow", "flex-grow",
+            "flex-shrink", "flex-wrap", "font-feature-settings", "hyphens", "justify-content", "mask", "mask-clip", "mask-image",
+            "mask-origin", "mask-position", "mask-repeat", "mask-size", "opacity", "order", "perspective", "perspective-origin",
+            "transform", "transform-origin", "transform-style", "transition", "transition-delay", "transition-duration",
+            "transition-property", "transition-timing-function", "user-select", "writing-mode",
+        };
+
         internal static CssProperty CreateProperty(this IBrowsingContext context, String propertyName)
         {
             var info = context.GetDeclarationInfo(propertyName);
+
+            if (info.Flags == PropertyFlags.Unknown && propertyName.StartsWith("-webkit-", StringComparison.OrdinalIgnoreCase) &&
+                s_webkitAliases.Contains(propertyName.Substring(8)) && context.GetDeclarationInfo(propertyName.Substring(8)) is { Flags: not PropertyFlags.Unknown } standard)
+            {
+                propertyName = propertyName.Substring(8).ToLowerInvariant();
+                info = standard;
+            }
 
             if (context.AllowsDeclaration(info))
             {

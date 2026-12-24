@@ -89,6 +89,13 @@ namespace TervForge.HtmlRenderer.CssParser
                     flags: EmptyCellsDeclaration.Flags)
             },
             {
+                WebkitTextFillColorDeclaration.Name, new DeclarationInfo(
+                    name: WebkitTextFillColorDeclaration.Name,
+                    converter: WebkitTextFillColorDeclaration.Converter,
+                    initialValue: WebkitTextFillColorDeclaration.InitialValue,
+                    flags: WebkitTextFillColorDeclaration.Flags)
+            },
+            {
                 WebkitLineClampDeclaration.Name, new DeclarationInfo(
                     name: WebkitLineClampDeclaration.Name,
                     converter: WebkitLineClampDeclaration.Converter,

@@ -305,7 +305,7 @@ internal static class SkiaTextShaping
             static int ReadInt16(byte[] table, int offset) => (short)((table[offset] << 8) | table[offset + 1]);
 
             var unitsPerEm = (float)face.UnitsPerEm;
-            var metrics = new FontTableMetrics(0, 0, 0, 0, 0);
+            var metrics = new FontTableMetrics(0, 0, 0, 0, 0, 0);
 
             if (unitsPerEm <= 0f)
             {
@@ -320,7 +320,7 @@ internal static class SkiaTextShaping
             // the bounding box of all glyphs
             if (face.TryGetTableData(FontTableHead, out var head) && head.Length >= 44)
             {
-                metrics = metrics with { MaximumWidth = Math.Max(0f, (ReadInt16(head, 40) - ReadInt16(head, 36)) / unitsPerEm) };
+                metrics = metrics with { MinimumX = ReadInt16(head, 36) / unitsPerEm, MaximumX = ReadInt16(head, 40) / unitsPerEm };
             }
 
             if (face.TryGetTableData(FontTableHhea, out var hhea) && hhea.Length >= 10)
@@ -883,7 +883,9 @@ internal static class SkiaTextShaping
 
     private readonly record struct BundledFontFamily(SKTypeface Regular, SKTypeface Bold);
 
-    public sealed record FontTableMetrics(float AverageWidth, float MaximumWidth, float Ascent, float Descent, float LineGap);
+    /// <param name="MinimumX">The left edge of the glyphs' bounding box, in em.</param>
+    /// <param name="MaximumX">The right edge of the glyphs' bounding box, in em.</param>
+    public sealed record FontTableMetrics(float AverageWidth, float MinimumX, float MaximumX, float Ascent, float Descent, float LineGap);
 
     private readonly record struct SystemTypefaceKey(string Family, int Weight, int Width, SKFontStyleSlant Slant);
 }

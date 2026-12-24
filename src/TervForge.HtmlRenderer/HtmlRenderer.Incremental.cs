@@ -861,7 +861,7 @@ public sealed partial class HtmlRenderer
             "white-space", "word-break", "overflow-wrap", "word-wrap", "hyphens", "tab-size", "direction", "lang", "list-style-type",
             "list-style-position", "writing-mode", "text-orientation", "accent-color", "border-collapse", "border-spacing", "caption-side",
             "empty-cells", "text-decoration", "text-decoration-line", "text-decoration-color", "text-decoration-style", "text-decoration-thickness",
-            "text-underline-offset",
+            "text-underline-offset", "-webkit-text-fill-color",
         };
 
         // the properties of the lines painted with text (see ResolveTextStyle)

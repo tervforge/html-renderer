@@ -218,7 +218,8 @@ sealed partial class SkiaRenderBackend
             switch (function.Kind)
             {
                 case RenderFilterFunctionKind.Blur:
-                    bounds.Inflate(reach, reach);
+                    // three standard deviations
+                    bounds.Inflate(reach * 2f, reach * 2f);
                     break;
                 case RenderFilterFunctionKind.DropShadow:
                     var shadow = bounds;

@@ -1958,8 +1958,10 @@ public sealed partial class HtmlRenderer
                     inheritedTextStyle,
                     context);
             }
-            else if (element is not IPseudoElement && string.Equals(element.LocalName, "button", StringComparison.OrdinalIgnoreCase))
+            else if (element is not IPseudoElement && (string.Equals(element.LocalName, "button", StringComparison.OrdinalIgnoreCase) ||
+                     (node.Parent is { } fieldset && ReferenceEquals(FindRenderedLegend(fieldset, context), node))))
             {
+                // and so is a fieldset's rendered legend (HTML 15.3.13)
                 // a button is as wide as its content (fit-content), also when it is block-level (HTML 15.5.2)
                 var fitContentWidth = ResolveShrinkToFitBorderBoxWidth(node, flowContainingWidth, inheritedTextStyle, context, out _, out _);
                 specifiedContentWidth = Math.Max(0f, fitContentWidth - horizontalBorderAndPadding);
@@ -2078,6 +2080,21 @@ public sealed partial class HtmlRenderer
             : isAbsolute
                 ? hasStaticY ? flowBorderBoxY + positionedMargins.Top : absoluteContainingY + topOffset + positionedMargins.Top
                 : flowBorderBoxY + (isRelative ? topOffset : 0f);
+        // A fieldset's rendered legend sits in its top border, which takes the legend's height
+        // where that is more (HTML §15.3.13).
+        var renderedLegend = FindRenderedLegend(node, context);
+        var authoredBorderTop = borderTop;
+        var legendHeight = 0f;
+        // where the legend is across the content box, which the border leaves a gap for
+        var legendSpan = (Left: 0f, Right: 0f);
+
+        if (renderedLegend is not null && TrialLayout(renderedLegend, contentWidth, currentTextStyle, context, float.NaN, isAtomicInline: false, isHeightOnly: true).Metrics is { } legendMetrics)
+        {
+            legendHeight = legendMetrics.MarginTop + legendMetrics.BorderBoxHeight + legendMetrics.MarginBottom;
+            legendSpan = (legendMetrics.BorderBoxX, legendMetrics.BorderBoxX + legendMetrics.BorderBoxWidth);
+            borderTop = Math.Max(borderTop, legendHeight);
+        }
+
         var contentX = borderBoxX + borderLeft + paddingLeft;
         var contentY = borderBoxY + borderTop + paddingTop;
         var verticalBorderAndPadding = borderTop + borderBottom + paddingTop + paddingBottom;
@@ -2520,6 +2537,19 @@ public sealed partial class HtmlRenderer
 
             context.PositionedScopes.Push(actsAsContainingBlock ? new PositionedScope(node, childPositionedContainingX, childPositionedContainingY) : new PositionedScope(node));
 
+            if (renderedLegend is not null)
+            {
+                orderedChildren = orderedChildren.Where(child => !ReferenceEquals(child, renderedLegend)).ToList();
+                // centered in a border taller than it, else at the top of the fieldset
+                var legendCursorY = borderBoxY + ((borderTop - legendHeight) / 2f);
+                var legendMarginBottom = 0f;
+                var legendSuppressTopMargin = false;
+                var legendIndentConsumed = false;
+                LayoutNode(renderedLegend, contentX, legendCursorY, contentWidth, ref legendCursorY, ref legendMarginBottom, ref legendSuppressTopMargin, new FloatArea(), ref legendIndentConsumed,
+                    currentTextStyle, context, displayList, maxY, positionedContainingX: childPositionedContainingX, positionedContainingY: childPositionedContainingY,
+                    positionedContainingWidth: childPositionedContainingWidth, positionedContainingHeight: childPositionedContainingHeight);
+            }
+
             LayoutFlowChildren(
                 orderedChildren,
                 contentX,
@@ -2724,10 +2754,20 @@ public sealed partial class HtmlRenderer
             stretchedBox.Padding = new EdgeSizes(paddingTop, paddingRight, paddingBottom, paddingLeft);
             stretchedBox.IsHidden = currentTextStyle.IsHidden;
             stretchedBox.Start = boxPaintInsertIndex;
+            stretchedBox.TextMask = CollectTextMask(styleMap, displayList, boxPaintInsertIndex);
         }
         else
         {
-            PaintBoxDecorations(decorationBuffer, context, styleMap, node, box, new RenderRect(borderBoxX, borderBoxY, borderBoxWidth, borderBoxHeight), new EdgeSizes(borderTop, borderRight, borderBottom, borderLeft), new EdgeSizes(paddingTop, paddingRight, paddingBottom, paddingLeft), fillsTransparentBackground: false);
+            if (renderedLegend is not null)
+            {
+                var borderOffset = (borderTop - authoredBorderTop) / 2f;
+                PaintBoxDecorations(decorationBuffer, context, styleMap, node, box, new RenderRect(borderBoxX, borderBoxY + borderOffset, borderBoxWidth, borderBoxHeight - borderOffset), new EdgeSizes(authoredBorderTop, borderRight, borderBottom, borderLeft), new EdgeSizes(paddingTop, paddingRight, paddingBottom, paddingLeft), fillsTransparentBackground: false,
+                    borderGap: (contentX + legendSpan.Left, contentX + legendSpan.Right));
+            }
+            else
+            {
+                PaintBoxDecorations(decorationBuffer, context, styleMap, node, box, new RenderRect(borderBoxX, borderBoxY, borderBoxWidth, borderBoxHeight), new EdgeSizes(borderTop, borderRight, borderBottom, borderLeft), new EdgeSizes(paddingTop, paddingRight, paddingBottom, paddingLeft), fillsTransparentBackground: false, textMask: CollectTextMask(styleMap, displayList, boxPaintInsertIndex));
+            }
         }
 
         if (clipsOverflow)
@@ -3074,6 +3114,9 @@ public sealed partial class HtmlRenderer
 
         public bool IsHidden { get; set; }
 
+        /// <summary>The text runs a background clipped to the text shows through.</summary>
+        public List<DrawTextCommand>? TextMask { get; set; }
+
         /// <summary>Where the box's commands start in the display list.</summary>
         public int Start { get; set; }
 
@@ -3189,7 +3232,7 @@ public sealed partial class HtmlRenderer
         var borderBox = laidOut.BorderBox with { Height = borderBoxHeight };
         var box = laidOut.Box with { BorderRadius = ResolveBorderRadii(laidOut.StyleMap, borderBox.Width, borderBox.Height) };
         var decorations = new DisplayList();
-        PaintBoxDecorations(laidOut.IsHidden ? new DisplayList() : decorations, context, laidOut.StyleMap, laidOut.Node, box, borderBox, laidOut.Border, laidOut.Padding, fillsTransparentBackground: false);
+        PaintBoxDecorations(laidOut.IsHidden ? new DisplayList() : decorations, context, laidOut.StyleMap, laidOut.Node, box, borderBox, laidOut.Border, laidOut.Padding, fillsTransparentBackground: false, textMask: laidOut.TextMask);
         displayList.InsertRange(laidOut.InsertIndex, decorations.Commands);
 
         if (s_layoutCapture.Value is not { } capture)
@@ -4039,7 +4082,7 @@ public sealed partial class HtmlRenderer
             paddingTop,
             paddingBottom);
 
-        PaintBoxDecorations(decorationBuffer, context, styleMap, node, box, new RenderRect(borderBoxX, borderBoxY, borderBoxWidth, borderBoxHeight), new EdgeSizes(borderTop, borderRight, borderBottom, borderLeft), new EdgeSizes(paddingTop, paddingRight, paddingBottom, paddingLeft), fillsTransparentBackground: true);
+        PaintBoxDecorations(decorationBuffer, context, styleMap, node, box, new RenderRect(borderBoxX, borderBoxY, borderBoxWidth, borderBoxHeight), new EdgeSizes(borderTop, borderRight, borderBottom, borderLeft), new EdgeSizes(paddingTop, paddingRight, paddingBottom, paddingLeft), fillsTransparentBackground: true, textMask: CollectTextMask(styleMap, displayList, boxPaintInsertIndex));
 
         var clipsOverflow = ShouldClipOverflow(styleMap);
 
@@ -4932,7 +4975,7 @@ public sealed partial class HtmlRenderer
             paddingTop,
             paddingBottom);
 
-        PaintBoxDecorations(decorationBuffer, context, styleMap, node, box, new RenderRect(borderBoxX, borderBoxY, borderBoxWidth, borderBoxHeight), new EdgeSizes(borderTop, borderRight, borderBottom, borderLeft), new EdgeSizes(paddingTop, paddingRight, paddingBottom, paddingLeft), fillsTransparentBackground: true);
+        PaintBoxDecorations(decorationBuffer, context, styleMap, node, box, new RenderRect(borderBoxX, borderBoxY, borderBoxWidth, borderBoxHeight), new EdgeSizes(borderTop, borderRight, borderBottom, borderLeft), new EdgeSizes(paddingTop, paddingRight, paddingBottom, paddingLeft), fillsTransparentBackground: true, textMask: CollectTextMask(styleMap, displayList, boxPaintInsertIndex));
 
         var clipsOverflow = ShouldClipOverflow(styleMap);
 
@@ -7549,8 +7592,10 @@ public sealed partial class HtmlRenderer
         // Decorations are painted as the box declaring the lines says, also across its descendants;
         // the other `text-decoration-*` properties of a box without lines have nothing to apply to.
         var declaresDecoration = HasOwnTextDecorationLines(styleMap);
+        var fillColor = ResolveTextFillColor(styleMap, inherited.FillColor);
+        // like Chrome, `currentcolor` lines take the fill color the glyphs are painted in
         var decorationColor = declaresDecoration
-            ? ParseColor(styleMap.TryGetValue("text-decoration-color", out var decorationColorValue) ? decorationColorValue : null, color)
+            ? ParseColor(styleMap.TryGetValue("text-decoration-color", out var decorationColorValue) ? decorationColorValue : null, fillColor ?? color)
             : inherited.DecorationColor;
         var decorationStyle = declaresDecoration
             ? ParseTextDecorationStyle(styleMap, global::TervForge.HtmlRenderer.Rendering.RenderTextDecorationStyle.Solid)
@@ -7584,6 +7629,7 @@ public sealed partial class HtmlRenderer
 
         return new RenderTextStyle(fontSize, color, fontFamily, lineHeight, fontWeight, isItalic, underline, strikeThrough, decorationColor, decorationStyle, textAlign, letterSpacing, textIndent, verticalAlignOffset, textShadows, whiteSpace, wordBreak, overflowWrap, textOverflow, lineClamp, direction, textTransform, wordSpacing, textAlignLast, hyphens, tabSize, tabSizeIsLength, variantCaps, fontStretch,
             IsHidden: ResolveIsHidden(styleMap, inherited.IsHidden),
+            FillColor: fillColor,
             IsNormalLineHeight: isNormalLineHeight,
             BlockAlignShare: ParseBlockAlignShare(styleMap, inherited.BlockAlignShare, inherited.WebkitAlignLeftBehind),
             WebkitAlignLeftBehind: styleMap.GetValueOrDefault("text-align")?.Trim().ToLowerInvariant() == inherited.WebkitAlignLeftBehind ? inherited.WebkitAlignLeftBehind : null,
@@ -9102,6 +9148,7 @@ public sealed partial class HtmlRenderer
         AddIfPresent(map, "text-overflow", style.GetPropertyValue("text-overflow"));
         // cascaded by the CSS parser, so it is found in linked style sheets and cascade layers too
         AddIfPresent(map, "-webkit-line-clamp", style.GetPropertyValue("-webkit-line-clamp"));
+        AddIfPresent(map, "-webkit-text-fill-color", style.GetPropertyValue("-webkit-text-fill-color"));
         AddIfPresent(map, "word-break", style.GetPropertyValue("word-break"));
         var rawOverflowWrap = ResolveRawAuthoredPropertyValue(element, inlineStyle, "overflow-wrap");
         AddIfPresent(map, "overflow-wrap", !string.IsNullOrWhiteSpace(rawOverflowWrap)
@@ -9243,7 +9290,8 @@ public sealed partial class HtmlRenderer
             // most of them are the keyword alone, e.g. the border colors
             if (index == 0 && value.Length == CurrentColorKeyword.Length)
             {
-                replaced.Add(new(key, color));
+                // Chrome draws `currentcolor` lines in the fill color of the glyphs
+                replaced.Add(new(key, key == "text-decoration-color" && map.GetValueOrDefault("-webkit-text-fill-color") is { } fill && IndexOfCurrentColor(fill, 0) < 0 ? fill : color));
                 continue;
             }
 
@@ -13692,8 +13740,8 @@ public sealed partial class HtmlRenderer
     /// that a change of their style only paints them again (see LayoutSnapshot.TryRepaint). A
     /// transparent background still fills the box of flex and grid containers.
     /// </summary>
-    private static void PaintBoxDecorations(DisplayList displayList, LayoutContext context, Dictionary<string, string> styleMap, ElementRenderNode node, BoxStyle box, RenderRect borderBox, EdgeSizes border, EdgeSizes padding, bool fillsTransparentBackground) =>
-        PaintBoxDecorations(displayList, context, styleMap, node.Ref, GetPaintKey(node), box, borderBox, border, padding, fillsTransparentBackground, HasNativeControlLook(styleMap, node, box));
+    private static void PaintBoxDecorations(DisplayList displayList, LayoutContext context, Dictionary<string, string> styleMap, ElementRenderNode node, BoxStyle box, RenderRect borderBox, EdgeSizes border, EdgeSizes padding, bool fillsTransparentBackground, IReadOnlyList<DrawTextCommand>? textMask = null, (float Left, float Right)? borderGap = null) =>
+        PaintBoxDecorations(displayList, context, styleMap, node.Ref, GetPaintKey(node), box, borderBox, border, padding, fillsTransparentBackground, HasNativeControlLook(styleMap, node, box), textMask, borderGap);
 
     /// <summary>
     /// What identifies a box from layout to layout (see <see cref="PaintAnchorCommand"/>): its
@@ -13702,7 +13750,7 @@ public sealed partial class HtmlRenderer
     internal static object GetPaintKey(ElementRenderNode node) =>
         node.Ref is IPseudoElement pseudo && node.Parent is { } host ? (host.Ref, pseudo.PseudoName) : node.Ref;
 
-    private static void PaintBoxDecorations(DisplayList displayList, LayoutContext context, Dictionary<string, string> styleMap, IElement element, object key, BoxStyle box, RenderRect borderBox, EdgeSizes border, EdgeSizes padding, bool fillsTransparentBackground, bool nativeControlLook = false)
+    private static void PaintBoxDecorations(DisplayList displayList, LayoutContext context, Dictionary<string, string> styleMap, IElement element, object key, BoxStyle box, RenderRect borderBox, EdgeSizes border, EdgeSizes padding, bool fillsTransparentBackground, bool nativeControlLook = false, IReadOnlyList<DrawTextCommand>? textMask = null, (float Left, float Right)? borderGap = null)
     {
         var isAnchored = context.RecordsPaintAnchors && s_trialDepth == 0;
 
@@ -13735,11 +13783,33 @@ public sealed partial class HtmlRenderer
         }
         else
         {
-            PaintBoxBackground(displayList, styleMap, box, borderBox.X, borderBox.Y, borderBox.Width, borderBox.Height, border, padding);
+            PaintBoxBackground(displayList, styleMap, box, borderBox.X, borderBox.Y, borderBox.Width, borderBox.Height, border, padding, textMask);
         }
 
         PaintBoxShadows(displayList, box.BoxShadows, borderBox.X, borderBox.Y, borderBox.Width, borderBox.Height, box.BorderRadius);
-        PaintBoxBorder(displayList, styleMap, element, borderBoxStyle, borderBox.X, borderBox.Y, borderBox.Width, borderBox.Height);
+        if (borderGap is var (gapLeft, gapRight))
+        {
+            // the border left and right of the gap, and below the top edge across it
+            const float far = 1e6f;
+            RenderRect[] parts =
+            [
+                new(borderBox.X - far, borderBox.Y - far, gapLeft - borderBox.X + far, borderBox.Height + (2f * far)),
+                new(gapRight, borderBox.Y - far, far, borderBox.Height + (2f * far)),
+                new(gapLeft, borderBox.Y + borderBoxStyle.BorderWidth.Top, gapRight - gapLeft, borderBox.Height + far),
+            ];
+
+            foreach (var part in parts)
+            {
+                displayList.PushClip(part, RenderCornerRadii.Zero);
+                PaintBoxBorder(displayList, styleMap, element, borderBoxStyle, borderBox.X, borderBox.Y, borderBox.Width, borderBox.Height);
+                displayList.PopClip();
+            }
+        }
+        else
+        {
+            PaintBoxBorder(displayList, styleMap, element, borderBoxStyle, borderBox.X, borderBox.Y, borderBox.Width, borderBox.Height);
+        }
+
         PaintOutline(displayList, styleMap, borderBox.X, borderBox.Y, borderBox.Width, borderBox.Height);
 
         if (isAnchored)
@@ -13772,10 +13842,11 @@ public sealed partial class HtmlRenderer
     /// box by default) and sized and positioned in its `background-origin` box (padding box by
     /// default); radii shrink with the inset, like the inner edge of a rounded border. Layers with
     /// a `background-blend-mode` blend only with the layers and color below them, so the whole
-    /// background is then painted as an isolated group. `background-clip: text` is not supported
-    /// and paints like `border-box`.
+    /// background is then painted as an isolated group. With `background-clip: text` and the text
+    /// runs of the box in <paramref name="textMask"/> the background shows only through their
+    /// glyphs; without them it paints like `border-box`.
     /// </summary>
-    private static void PaintBoxBackground(DisplayList displayList, Dictionary<string, string> styleMap, BoxStyle box, float x, float y, float width, float height, EdgeSizes border, EdgeSizes padding)
+    private static void PaintBoxBackground(DisplayList displayList, Dictionary<string, string> styleMap, BoxStyle box, float x, float y, float width, float height, EdgeSizes border, EdgeSizes padding, IReadOnlyList<DrawTextCommand>? textMask = null)
     {
         var layers = box.BackgroundLayers ?? [];
 
@@ -13785,6 +13856,19 @@ public sealed partial class HtmlRenderer
         var colorClip = layers.Count > 0
             ? layers[^1].Clip
             : (GetLayerValue(styleMap, "background-clip", 0) ?? string.Empty).ToLowerInvariant();
+        // shortcut: one text layer clips the whole background to the text, as sites use it; per-layer text clips if a page needs it.
+        var clipsToText = textMask is not null && (colorClip == "text" || layers.Any(static layer => layer.Clip == "text"));
+
+        if (clipsToText)
+        {
+            if (textMask!.Count == 0)
+            {
+                return;
+            }
+
+            displayList.PushMask([], textMask);
+        }
+
         var blends = layers.Any(static layer => layer.BlendMode != RenderBlendMode.Normal);
 
         if (blends)
@@ -13821,6 +13905,63 @@ public sealed partial class HtmlRenderer
         {
             displayList.PopBlendMode();
         }
+
+        if (clipsToText)
+        {
+            displayList.PopMask();
+        }
+    }
+
+    /// <summary>
+    /// The legend a fieldset shows in its border: its first legend child that is neither floated
+    /// nor positioned out of the flow (HTML §15.3.13).
+    /// </summary>
+    private static ElementRenderNode? FindRenderedLegend(ElementRenderNode fieldset, LayoutContext context)
+    {
+        if (fieldset.Ref is IPseudoElement || !string.Equals(fieldset.Ref.LocalName, "fieldset", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        foreach (var child in fieldset.Children)
+        {
+            if (child is ElementRenderNode { Ref: not IPseudoElement } legend && string.Equals(legend.Ref.LocalName, "legend", StringComparison.OrdinalIgnoreCase))
+            {
+                var legendStyle = GetOrCreateStyleMap(context, legend.Ref, legend.ComputedStyle);
+
+                if (!IsFloated(legendStyle) && !IsOutOfFlowPositioned(legendStyle))
+                {
+                    return legend;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The text runs painted from <paramref name="start"/> on, which mask a background clipped to
+    /// the text, or null when the box's background isn't.
+    /// </summary>
+    private static List<DrawTextCommand>? CollectTextMask(Dictionary<string, string> styleMap, DisplayList displayList, int start)
+    {
+        if (styleMap.GetValueOrDefault("background-clip")?.Contains("text", StringComparison.OrdinalIgnoreCase) != true)
+        {
+            return null;
+        }
+
+        var commands = displayList.Commands;
+        var result = new List<DrawTextCommand>();
+
+        for (var index = start; index < commands.Count; index++)
+        {
+            if (commands[index] is DrawTextCommand text)
+            {
+                result.Add(text);
+            }
+        }
+
+        return result;
     }
 
     /// <summary>
@@ -17286,7 +17427,14 @@ public sealed partial class HtmlRenderer
         // the size before the smaller monospace default applied (NaN: FontSize), which descendants inherit
         float UnscaledFontSize = float.NaN,
         // whether the size derives from the medium keyword (see IsKeywordDerivedFontSize)
-        bool KeywordFontSize = true);
+        bool KeywordFontSize = true,
+        // `-webkit-text-fill-color` the glyphs are painted in; null for `currentcolor`, which is Color
+        RenderColor? FillColor = null);
+
+    private static RenderColor? ResolveTextFillColor(Dictionary<string, string> styleMap, RenderColor? inherited) =>
+        styleMap.GetValueOrDefault("-webkit-text-fill-color")?.Trim() is { Length: > 0 } fill
+            ? fill.Equals("currentcolor", StringComparison.OrdinalIgnoreCase) ? null : ParseColor(fill, RenderColor.Black)
+            : inherited;
 
     private enum TextAlign
     {
