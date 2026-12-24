@@ -3,6 +3,7 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
     using TervForge.HtmlRenderer.HtmlParser.Dom;
     using TervForge.HtmlRenderer.HtmlParser.Html.Construction;
     using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Svg.Dom;
     using TervForge.HtmlRenderer.HtmlParser.Text;
     using System;
     using System.Globalization;
@@ -29,6 +30,11 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
         /// </summary>
         public static String? GetDeclarations(IElement element)
         {
+            if (element is ISvgElement { LocalName: "svg" })
+            {
+                return GetSvgDeclarations(element);
+            }
+
             if (element is not IHtmlElement)
             {
                 return null;
@@ -451,6 +457,46 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
         /// <summary>
         /// Maps a dimension value (e.g. "100" or "50%") to the property (HTML 2.4.4.4).
         /// </summary>
+        /// <summary>
+        /// The width and height of an svg are its geometry properties (SVG 2, 6.6), so they size its
+        /// box like CSS: a flex or grid item with them keeps its size instead of stretching.
+        /// </summary>
+        private static String? GetSvgDeclarations(IElement element)
+        {
+            StringBuilder? hints = null;
+
+            foreach (var name in new[] { "width", "height" })
+            {
+                var value = element.GetAttribute(name)?.Trim();
+
+                if (String.IsNullOrEmpty(value))
+                {
+                    continue;
+                }
+
+                var end = 0;
+
+                while (end < value.Length && (value[end].IsDigit() || value[end] == Symbols.Dot))
+                {
+                    end++;
+                }
+
+                var unit = value.Substring(end).ToLowerInvariant();
+
+                // a bare number is in px; anything but a length or percentage is ignored
+                if (end == 0 || !Double.TryParse(value.Substring(0, end), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var number) ||
+                    unit is not ("" or "px" or "%" or "em" or "rem" or "ex" or "pt" or "pc" or "cm" or "mm" or "in" or "vw" or "vh"))
+                {
+                    continue;
+                }
+
+                hints ??= new StringBuilder();
+                hints.Append(name).Append(": ").Append(number.ToString(CultureInfo.InvariantCulture)).Append(unit.Length == 0 ? "px" : unit).Append(';');
+            }
+
+            return hints?.ToString();
+        }
+
         private static void AddDimension(StringBuilder hints, IElement element, String attribute, String property, Boolean ignoreZero)
         {
             var value = element.GetAttribute(attribute);

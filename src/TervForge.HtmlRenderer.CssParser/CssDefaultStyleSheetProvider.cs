@@ -187,6 +187,8 @@ ol, ul, dir,
 menu            { padding-left: 40px; list-style-type: disc; list-style-position: outside }
 dd              { margin-left: 40px }
 ol              { list-style-type: decimal }
+dir ul, menu ul, ol ul, ul ul { list-style-type: circle }
+dir dir ul, dir menu ul, dir ol ul, dir ul ul, menu dir ul, menu menu ul, menu ol ul, menu ul ul, ol dir ul, ol menu ul, ol ol ul, ol ul ul, ul dir ul, ul menu ul, ul ol ul, ul ul ul { list-style-type: square }
 ol ul, ul ol,
 ul ul, ol ol    { margin-top: 0; margin-bottom: 0 }
 u, ins          { text-decoration: underline }

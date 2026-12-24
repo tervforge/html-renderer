@@ -382,6 +382,12 @@ public sealed partial class HtmlRenderer
 
         public bool IsDecorated { get; init; }
 
+        /// <summary>
+        /// Whether it has a margin, border or padding at its start or end, which keeps a line with
+        /// nothing else on it from being an empty one (CSS Inline 3 §2.1); a background does not.
+        /// </summary>
+        public bool HasInlineEdges { get; init; }
+
         /// <summary>Whether its end edge is at the left on the current line, its start edge at the right.</summary>
         public bool EdgesReversed { get; set; }
 
@@ -519,7 +525,7 @@ public sealed partial class HtmlRenderer
 
         public bool CountsAsContent => Kind is InlinePieceKind.Text or InlinePieceKind.Atomic ||
                                        (Kind is InlinePieceKind.Space && !Collapsible) ||
-                                       (Kind is InlinePieceKind.BoxStart or InlinePieceKind.BoxEnd && Box is { IsDecorated: true });
+                                       (Kind is InlinePieceKind.BoxStart or InlinePieceKind.BoxEnd && Box is { HasInlineEdges: true });
     }
 
     /// <summary>
@@ -703,6 +709,8 @@ public sealed partial class HtmlRenderer
                 MarginLeft = float.IsNaN(marginLeft) ? 0f : marginLeft,
                 MarginRight = float.IsNaN(marginRight) ? 0f : marginRight,
                 IsDecorated = isDecorated,
+                HasInlineEdges = box.BorderWidth.Left > 0f || box.BorderWidth.Right > 0f || box.Padding.Left > 0f || box.Padding.Right > 0f ||
+                                 (!float.IsNaN(marginLeft) && marginLeft != 0f) || (!float.IsNaN(marginRight) && marginRight != 0f),
                 BaselineShift = ResolveInlineBaselineShift(styleMap, style, parentStyle, _context, out var lineEdge),
                 LineEdge = lineEdge,
                 RelativeX = (parentBox?.RelativeX ?? 0f) + relativeX,
@@ -3280,7 +3288,10 @@ public sealed partial class HtmlRenderer
                     {
                         var childStyle = ResolveTextStyle(childStyleMap, style, context);
                         var childBox = ResolveBoxStyle(childStyleMap, child.Ref);
-                        lineMax += childBox.BorderWidth.Left + childBox.BorderWidth.Right + childBox.Padding.Left + childBox.Padding.Right;
+                        var childMarginLeft = ParseLength(childStyleMap, "margin-left", percentageBase, 0f, allowAuto: true);
+                        var childMarginRight = ParseLength(childStyleMap, "margin-right", percentageBase, 0f, allowAuto: true);
+                        lineMax += childBox.BorderWidth.Left + childBox.BorderWidth.Right + childBox.Padding.Left + childBox.Padding.Right +
+                                   (float.IsNaN(childMarginLeft) ? 0f : childMarginLeft) + (float.IsNaN(childMarginRight) ? 0f : childMarginRight);
 
                         foreach (var grandChild in child.Children)
                         {

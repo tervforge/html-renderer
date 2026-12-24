@@ -4752,8 +4752,10 @@ public sealed partial class HtmlRenderer
             var cellContentHeight = Math.Max(0f, availableHeight - childVerticalExtras);
             var resolvedChildContentWidth = float.IsNaN(childContentWidth) ? cellContentWidth : childContentWidth;
             var resolvedChildContentHeight = float.IsNaN(childContentHeight) ? cellContentHeight : childContentHeight;
-            var justifySelf = ResolveGridSelfAlignment(childStyleMap, "justify-self", styleMap, "justify-items");
-            var alignSelf = ResolveGridSelfAlignment(childStyleMap, "align-self", styleMap, "align-items");
+            // an image keeps its proportions rather than stretching
+            var normalIsStart = IsReplacedElement(elementChild.Ref);
+            var justifySelf = ResolveGridSelfAlignment(childStyleMap, "justify-self", styleMap, "justify-items", normalIsStart);
+            var alignSelf = ResolveGridSelfAlignment(childStyleMap, "align-self", styleMap, "align-items", normalIsStart);
 
             // A content-sized width is not stretched, and may overflow the grid area.
             if (GetContentSizeKeyword(childStyleMap, "width") is not null && !IsReplacedElement(elementChild.Ref))
@@ -5917,9 +5919,10 @@ public sealed partial class HtmlRenderer
 
     /// <summary>
     /// <c>justify-self</c>/<c>align-self</c>, where <c>auto</c> defers to the container's
-    /// <c>justify-items</c>/<c>align-items</c>; <c>normal</c> stretches.
+    /// <c>justify-items</c>/<c>align-items</c>; <c>normal</c> stretches, except a replaced item,
+    /// which has a natural size, where it is <c>start</c> (CSS Grid 1 §6.2).
     /// </summary>
-    private static GridSelfAlignment ResolveGridSelfAlignment(Dictionary<string, string> itemStyle, string selfProperty, Dictionary<string, string> containerStyle, string itemsProperty)
+    private static GridSelfAlignment ResolveGridSelfAlignment(Dictionary<string, string> itemStyle, string selfProperty, Dictionary<string, string> containerStyle, string itemsProperty, bool normalIsStart)
     {
         var value = itemStyle.GetValueOrDefault(selfProperty)?.Trim().ToLowerInvariant();
 
@@ -5935,6 +5938,7 @@ public sealed partial class HtmlRenderer
             "start" or "flex-start" or "self-start" or "left" or "baseline" => GridSelfAlignment.Start,
             "end" or "flex-end" or "self-end" or "right" => GridSelfAlignment.End,
             "center" => GridSelfAlignment.Center,
+            "normal" or "" when normalIsStart => GridSelfAlignment.Start,
             _ => GridSelfAlignment.Stretch,
         };
     }
@@ -6486,7 +6490,7 @@ public sealed partial class HtmlRenderer
         var spansNodes = isTextRun && textSource is not null && sourceData.Length != textSource.Data.Length;
         var lineHeight = textStyle.FontSize * textStyle.LineHeightMultiplier;
         var forcedBreakLines = new HashSet<int>();
-        var lines = WrapTextRespectingWhiteSpace(context, text, maxWidth, textStyle, forcedBreakLines);
+        var lines = WrapTextRespectingWhiteSpace(context, text, maxWidth, textStyle, forcedBreakLines, firstLineIndent);
 
         // `-webkit-line-clamp: N` truncates to at most N lines, with an ellipsis appended to the
         // last kept line whenever there was more text than fit - the multi-line counterpart to
@@ -6686,14 +6690,14 @@ public sealed partial class HtmlRenderer
     /// `overflow` clipping, if any, still applies to whatever ends up painted past its edge, since
     /// this only changes layout, not painting.
     /// </summary>
-    private static IReadOnlyList<string> WrapTextRespectingWhiteSpace(LayoutContext context, string text, float maxWidth, RenderTextStyle textStyle, HashSet<int>? forcedBreakLines = null)
+    private static IReadOnlyList<string> WrapTextRespectingWhiteSpace(LayoutContext context, string text, float maxWidth, RenderTextStyle textStyle, HashSet<int>? forcedBreakLines = null, float firstLineIndent = 0f)
     {
         var noWrap = IsNoWrapWhiteSpace(textStyle.WhiteSpace);
         var paragraphs = text.Split('\n');
 
         if (paragraphs.Length == 1)
         {
-            return noWrap ? [StripSoftHyphens(text)] : WrapText(context, text, maxWidth, textStyle);
+            return noWrap ? [StripSoftHyphens(text)] : WrapText(context, text, maxWidth, textStyle, firstLineIndent);
         }
 
         var lines = new List<string>();
@@ -6706,7 +6710,7 @@ public sealed partial class HtmlRenderer
             }
             else
             {
-                lines.AddRange(WrapText(context, paragraph, maxWidth, textStyle));
+                lines.AddRange(WrapText(context, paragraph, maxWidth, textStyle, lines.Count == 0 ? firstLineIndent : 0f));
             }
 
             forcedBreakLines?.Add(lines.Count - 1);
@@ -6911,6 +6915,15 @@ public sealed partial class HtmlRenderer
 
         var mainProperty = isRowDirection ? "width" : "height";
         var specifiedMainSize = ResolveAuthoredDimension(childStyle, mainProperty, mainRelativeTo, float.NaN, mainBorderAndPadding);
+
+        // `aspect-ratio` turns a definite cross size into the main size (CSS Flexbox §9.2 3.B)
+        if (float.IsNaN(specifiedMainSize) && hasDefiniteCrossSize && !IsReplacedElement(elementChild.Ref))
+        {
+            specifiedMainSize = isRowDirection
+                ? ResolveAspectRatioContentWidth(childStyle, crossSize, horizontalBorderAndPadding, verticalBorderAndPadding)
+                : ResolveAspectRatioContentHeight(childStyle, crossSize, horizontalBorderAndPadding, verticalBorderAndPadding);
+        }
+
         var keywordBaseSize = float.NaN;
         var keywordMinSize = float.NaN;
         var keywordMaxSize = float.NaN;
@@ -12840,9 +12853,13 @@ public sealed partial class HtmlRenderer
 
         if (IsShapeListStyleType(listStyleType))
         {
-            var markerSize = Math.Max(2f, textStyle.FontSize * 0.35f);
-            var markerTop = markerBaselineY - (textStyle.FontSize * 0.52f);
-            var markerLeft = isInside ? contentX : borderBoxX - MarkerGap - markerSize;
+            // As Blink sizes a bullet from the font's rounded ascent: two thirds of it, and 8px
+            // more, before the content, with a bullet half that wide (LayoutListMarker).
+            var ascent = (int)MathF.Round(ResolveFontHeights(textStyle, context).Ascent);
+            var twoThirds = ascent * 2 / 3;
+            var markerSize = (float)Math.Max(1, (twoThirds + 1) / 2);
+            var markerTop = markerBaselineY - ascent + (3 * (ascent - twoThirds) / 2);
+            var markerLeft = isInside ? contentX : borderBoxX - twoThirds - 8f + 1f;
             var markerRect = new RenderRect(markerLeft, markerTop, markerSize, markerSize);
             var circularRadii = new RenderCornerRadii(
                 markerSize / 2f, markerSize / 2f, markerSize / 2f, markerSize / 2f,
@@ -12864,13 +12881,20 @@ public sealed partial class HtmlRenderer
             return isInside ? textStyle with { MarkerIndent = markerSize + MarkerGap } : textStyle;
         }
 
-        var markerText = FormatListMarkerText(ResolveListItemOrdinal(element), listStyleType);
-        var markerWidth = MeasureTextWidth(context, markerText, textStyle);
-        var markerX = isInside ? contentX : borderBoxX - MarkerGap - markerWidth;
+        // As Chrome: the large triangles (CSS Counter Styles 3 §6.1 names the small ones), and a
+        // counter ends in ". "; that space is the gap before the content, so it is measured, not drawn.
+        var markerText = listStyleType switch
+        {
+            "disclosure-closed" => textStyle.Direction == TextDirection.Rtl ? "\u25C0" : "\u25B6",
+            "disclosure-open" => "\u25BC",
+            _ => FormatListMarkerText(ResolveListItemOrdinal(element), listStyleType),
+        };
+        var markerWidth = MeasureTextWidth(context, markerText + " ", textStyle);
+        var markerX = isInside ? contentX : borderBoxX - markerWidth;
 
         DrawStyledText(context, displayList, markerText, markerX, markerBaselineY, textStyle, decorate: false);
 
-        return isInside ? textStyle with { MarkerIndent = markerWidth + MarkerGap } : textStyle;
+        return isInside ? textStyle with { MarkerIndent = markerWidth } : textStyle;
     }
 
     /// <summary>
@@ -14936,9 +14960,9 @@ public sealed partial class HtmlRenderer
     }
 
     /// <summary>
-    /// Parses `background-position`. Only the common one- and two-value forms are recognized
-    /// (keywords, percentages, lengths); the four-value `&lt;side&gt; &lt;offset&gt;` edge-relative
-    /// syntax is not. The CSS initial value is `0% 0%` (top-left).
+    /// Parses `background-position`: one or two keywords, percentages or lengths (keywords in either
+    /// order), or the three- and four-value `&lt;side&gt; &lt;offset&gt;` forms that place the image from
+    /// any edge. The CSS initial value is `0% 0%` (top-left).
     /// </summary>
     private static (RenderBackgroundPositionComponent X, RenderBackgroundPositionComponent Y) ParseBackgroundPosition(string? value)
     {
@@ -14947,7 +14971,8 @@ public sealed partial class HtmlRenderer
             return (RenderBackgroundPositionComponent.Zero, RenderBackgroundPositionComponent.Zero);
         }
 
-        var tokens = value.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var tokens = value.Trim().ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var center = new RenderBackgroundPositionComponent(0.5f, 0f);
 
         if (tokens.Length == 0)
         {
@@ -14958,17 +14983,61 @@ public sealed partial class HtmlRenderer
         {
             // A single token positions the X axis (or both, for `center`); the Y axis defaults to
             // centered, matching the CSS single-value `background-position` rule.
-            var only = tokens[0].ToLowerInvariant();
-
-            if (only is "top" or "bottom")
-            {
-                return (new RenderBackgroundPositionComponent(0.5f, 0f), ParsePositionComponent(only));
-            }
-
-            return (ParsePositionComponent(only), new RenderBackgroundPositionComponent(0.5f, 0f));
+            return tokens[0] is "top" or "bottom"
+                ? (center, ParsePositionComponent(tokens[0]))
+                : (ParsePositionComponent(tokens[0]), center);
         }
 
-        return (ParsePositionComponent(tokens[0]), ParsePositionComponent(tokens[1]));
+        if (tokens.Length == 2)
+        {
+            // `top right` names the vertical side first
+            return tokens[0] is "top" or "bottom" || tokens[1] is "left" or "right"
+                ? (ParsePositionComponent(tokens[1]), ParsePositionComponent(tokens[0]))
+                : (ParsePositionComponent(tokens[0]), ParsePositionComponent(tokens[1]));
+        }
+
+        // three or four values: each side keyword, then maybe its offset from that side
+        RenderBackgroundPositionComponent? x = null, y = null;
+
+        for (var index = 0; index < tokens.Length; index++)
+        {
+            var side = tokens[index];
+            var offset = index + 1 < tokens.Length && tokens[index + 1] is not ("left" or "right" or "top" or "bottom" or "center")
+                ? ParsePositionLength(tokens[++index])
+                : RenderBackgroundPositionComponent.Zero;
+
+            switch (side)
+            {
+                case "left":
+                    x = offset;
+                    break;
+                case "top":
+                    y = offset;
+                    break;
+                case "right":
+                    x = new RenderBackgroundPositionComponent(1f - offset.Percentage, -offset.OffsetPixels);
+                    break;
+                case "bottom":
+                    y = new RenderBackgroundPositionComponent(1f - offset.Percentage, -offset.OffsetPixels);
+                    break;
+                case "center":
+                    break;
+                default:
+                    // a bare offset, as the computed value writes `center` (`50% bottom 10%`)
+                    if (x is null)
+                    {
+                        x = ParsePositionLength(side);
+                    }
+                    else
+                    {
+                        y = ParsePositionLength(side);
+                    }
+
+                    break;
+            }
+        }
+
+        return (x ?? center, y ?? center);
     }
 
     private static RenderBackgroundPositionComponent ParsePositionComponent(string token)
@@ -16598,7 +16667,8 @@ public sealed partial class HtmlRenderer
     /// breaking - a word that merely doesn't fit what's left of the current line still simply wraps
     /// to a new line whole, exactly like `overflow-wrap: normal`.
     /// </summary>
-    private static IReadOnlyList<string> WrapText(LayoutContext context, string text, float maxWidth, RenderTextStyle textStyle)
+    /// <param name="firstLineIndent">How much shorter the first line is (`text-indent`, an inside marker).</param>
+    private static IReadOnlyList<string> WrapText(LayoutContext context, string text, float maxWidth, RenderTextStyle textStyle, float firstLineIndent = 0f)
     {
         // a width taken from measured text (e.g. a max-content flex item) can come out of the box
         // arithmetic slightly smaller than the text, which must still fit (as in the inline layout)
@@ -16617,7 +16687,7 @@ public sealed partial class HtmlRenderer
         var keepsSpaces = textStyle.WhiteSpace is WhiteSpaceMode.PreWrap or WhiteSpaceMode.BreakSpaces;
 
         // spaces at the edges and in a row are measured in place, as for the intrinsic width
-        if (keepsSpaces && MeasureTextWidth(context, text, textStyle) + (CountSpaces(text) * textStyle.WordSpacing) <= maxWidth)
+        if (keepsSpaces && firstLineIndent + MeasureTextWidth(context, text, textStyle) + (CountSpaces(text) * textStyle.WordSpacing) <= maxWidth)
         {
             return [StripSoftHyphens(text)];
         }
@@ -16633,7 +16703,8 @@ public sealed partial class HtmlRenderer
 
         var lines = new List<string>();
         var current = new StringBuilder();
-        var currentWidth = 0f;
+        // the first line starts after its indent; FlushCurrentLine starts every other one at 0
+        var currentWidth = firstLineIndent;
 
         void FlushCurrentLine()
         {
