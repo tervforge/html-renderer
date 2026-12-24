@@ -8734,6 +8734,13 @@ public sealed partial class HtmlRenderer
             explicitProperty = null;
         }
 
+        // An undeclared length adds nothing, but asking for its property creates an empty one:
+        // most elements have only a few of the lengths read here.
+        if (explicitProperty is null && string.IsNullOrEmpty(style.GetPropertyValue(propertyName)))
+        {
+            return;
+        }
+
         var property = explicitProperty ?? style.GetProperty(propertyName);
 
         if (property?.RawValue is CssLengthValue length)
