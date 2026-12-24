@@ -3,6 +3,7 @@ namespace TervForge.HtmlRenderer.CssParser.Converters
 {
     using TervForge.HtmlRenderer.CssParser.Dom;
     using TervForge.HtmlRenderer.CssParser.Parser;
+    using TervForge.HtmlRenderer.CssParser.Values;
     using TervForge.HtmlRenderer.HtmlParser.Text;
     using System;
     using System.Collections.Generic;
@@ -82,33 +83,70 @@ namespace TervForge.HtmlRenderer.CssParser.Converters
         public static String Join<T>(this IEnumerable<T> values, String separator)
             where T : ICssValue
         {
+            if (values is T[] array)
+            {
+                return Join(array, separator);
+            }
+
             // Serialized for every property read of a computed style, and nearly all lists hold a
             // single entry or two (e.g. one background layer, a tuple of two lengths), which need
             // no buffer at all.
-            var first = default(String);
-            var buffer = default(StringBuilder);
+            var joined = new Joined();
 
             foreach (var value in values)
             {
-                var str = value?.CssText;
+                joined.Add(value?.CssText, separator);
+            }
 
-                if (String.IsNullOrEmpty(str))
-                {
-                    continue;
-                }
+            return joined.ToString();
+        }
 
-                if (first is null)
+        /// <summary>
+        /// Same as Join of the enumerable, by index, as enumerating an array through its
+        /// interface allocates; initial values are left out if asked to (as in a tuple).
+        /// </summary>
+        public static String Join<T>(this T[] values, String separator, Boolean skipInitial = false)
+            where T : ICssValue
+        {
+            var joined = new Joined();
+
+            for (var i = 0; i < values.Length; i++)
+            {
+                var value = values[i];
+
+                if (!(skipInitial && value is CssInitialValue))
                 {
-                    first = str;
-                }
-                else
-                {
-                    buffer ??= StringBuilderPool.Obtain().Append(first);
-                    buffer.Append(separator).Append(str);
+                    joined.Add(value?.CssText, separator);
                 }
             }
 
-            return buffer?.ToPool() ?? first ?? String.Empty;
+            return joined.ToString();
+        }
+
+        private struct Joined
+        {
+            private String? _first;
+            private StringBuilder? _buffer;
+
+            public void Add(String? str, String separator)
+            {
+                if (String.IsNullOrEmpty(str))
+                {
+                    return;
+                }
+
+                if (_first is null)
+                {
+                    _first = str;
+                }
+                else
+                {
+                    _buffer ??= StringBuilderPool.Obtain().Append(_first);
+                    _buffer.Append(separator).Append(str);
+                }
+            }
+
+            public override String ToString() => _buffer?.ToPool() ?? _first ?? String.Empty;
         }
     }
 }

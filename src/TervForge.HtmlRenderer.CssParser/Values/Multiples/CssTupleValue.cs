@@ -48,9 +48,7 @@ namespace TervForge.HtmlRenderer.CssParser.Values
         public String Separator => _separator;
 
         /// <inheritdoc />
-        public String CssText => _items
-            .Where(m => m is CssInitialValue == false)
-            .Join(_separator);
+        public String CssText => _items.Join(_separator, skipInitial: true);
 
         /// <inheritdoc />
         public Int32 Count => _items.Length;

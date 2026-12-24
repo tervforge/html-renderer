@@ -169,7 +169,8 @@ namespace TervForge.HtmlRenderer.CssParser.RenderTree
         private SpecifiedStyles BuildSpecifiedStyles()
         {
             var inherited = InheritsFromParent ? Volatile.Read(ref _parent!._specified)!.ForChildren : _inheritedStyle ?? Pending?.GetInheritedStyle?.Invoke();
-            var style = new CssStyleDeclaration(_context);
+            // sized for the explicit declarations, which grew the list several times on the way
+            var style = new CssStyleDeclaration(_context, (_explicitStyle as CssStyleDeclaration)?.OwnDeclarationCount ?? 0);
             style.SetDeclarations(_explicitStyle!);
 
             if (inherited is not null)

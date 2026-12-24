@@ -149,6 +149,11 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
         public ICssRule Parent => _parent;
 
         /// <summary>
+        /// Gets the number of the own declarations, without those only inherited.
+        /// </summary>
+        internal Int32 OwnDeclarationCount => _declarations.Count;
+
+        /// <summary>
         /// Gets or sets the computed font size (in px) of the root element, which is carried
         /// along from computed style to computed style to resolve rem units.
         /// </summary>
@@ -1113,7 +1118,27 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
             var count = _declarations.Count;
             var removed = false;
 
-            foreach (var newdecl in decls)
+            // by index from another declaration, as its enumerator would be one more object for
+            // every element whose rules are merged
+            if (decls is CssStyleDeclaration source && !ReferenceEquals(source, this))
+            {
+                source.Materialize();
+                var items = source._declarations;
+
+                for (var i = 0; i < items.Count; i++)
+                {
+                    Change(items[i]);
+                }
+            }
+            else
+            {
+                foreach (var newdecl in decls)
+                {
+                    Change(newdecl);
+                }
+            }
+
+            void Change(ICssProperty newdecl)
             {
                 var skip = defaultSkip(newdecl);
                 var idx = IndexOf(newdecl.Name, count);
