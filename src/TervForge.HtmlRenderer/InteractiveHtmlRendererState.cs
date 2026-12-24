@@ -25,6 +25,8 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
     private bool _isFrameScrollShiftable;
     private (double X, double Y) _mousePosition;
     private IDocument? _metricsDocument;
+    // the style sheets version (see DocumentStyleSheetChanges) of the document watched, as of the last look
+    private int _styleSheetsVersion;
     private MutationObserver? _metricsObserver;
     private HtmlRenderer.LayoutSnapshot? _metrics;
     // the last frame and its layout (see UpdateFrame)
@@ -1004,6 +1006,7 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
             _metricsObserver = new MutationObserver((records, _) => KeepMutations(records));
             _metricsObserver.Connect(document, childList: true, subtree: true, attributes: true, characterData: true, attributeOldValue: true);
             _metricsDocument = document;
+            _styleSheetsVersion = document.GetStyleSheetsVersion();
             _metrics = null;
             DropStyleSource();
         }
@@ -1050,6 +1053,21 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
         // a flush of an observer's queue is lazy: walking it twice would drop what the first walk
         // took, so what comes in is kept once, whatever the caller handed over
         var mutations = records as IReadOnlyCollection<IMutationRecord> ?? records.ToArray();
+
+        // rules changed through the CSSOM leave no record and may style any element anew
+        if (_metricsDocument is { } watched && watched.GetStyleSheetsVersion() is var version && version != _styleSheetsVersion)
+        {
+            _styleSheetsVersion = version;
+            _pendingMutations.Clear();
+            DropStyleSource();
+
+            if (Context.Parent is not null && !_isPreparingFrame)
+            {
+                _hasChangedSinceFrame = true;
+            }
+
+            OnPaintInvalidated();
+        }
 
         if (mutations.Count > 0)
         {
