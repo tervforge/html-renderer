@@ -437,8 +437,17 @@ public sealed partial class AvaloniaHeadlessRendererTests
                 renderer.LoadHtmlWithProgressiveInitialization(html, address, async (_, preview, token) =>
                 {
                     preview();
-                    using var registration = token.Register(() => canceled.TrySetResult());
-                    await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                    // Not a token.Register callback: Cancel can run this method's end inline first, and the
+                    // disposed registration then never fires.
+                    try
+                    {
+                        await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        canceled.TrySetResult();
+                        throw;
+                    }
                 });
                 await previewReady.Task.WaitAsync(timeout.Token);
                 window.UpdateLayout();
