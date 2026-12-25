@@ -4,8 +4,8 @@
     <RootNamespace>TervForge.HtmlRenderer</RootNamespace>
     <PackageId>TervForge.HtmlRenderer</PackageId>
     <Title>TervForge HTML Renderer</Title>
-    <Description>Backend-neutral HTML and CSS layout and display lists for .NET 10.</Description>
-    <TargetFramework>net10.0</TargetFramework>
+    <Description>Backend-neutral HTML and CSS layout and display lists for .NET.</Description>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <Nullable>enable</Nullable>
   </PropertyGroup>

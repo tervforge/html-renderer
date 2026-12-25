@@ -6,7 +6,7 @@
     <Title>TervForge HTML Renderer for Skia</Title>
     <Description>Standalone HTML and CSS rasterization with SkiaSharp, including PNG output, SVG and text shaping.</Description>
     <PackageTags>html;css;renderer;skia;dotnet</PackageTags>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <Nullable>enable</Nullable>
   </PropertyGroup>
 

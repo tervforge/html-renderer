@@ -4,7 +4,7 @@
     <AssemblyVersion>1.11.3.0</AssemblyVersion>
     <FileVersion>1.11.3.0</FileVersion>
     <RootNamespace>TervForge.HtmlRenderer.HtmlParser</RootNamespace>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <Copyright>Copyright 2013-2026, AngleSharp.</Copyright>
     <Product>AngleSharp</Product>
     <Description>HTML parsing, DOM and CSS selectors for TervForge HTML Renderer.</Description>
