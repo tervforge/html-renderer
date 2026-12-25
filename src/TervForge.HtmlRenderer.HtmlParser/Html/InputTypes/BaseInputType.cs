@@ -150,12 +150,16 @@ namespace TervForge.HtmlRenderer.HtmlParser.Html.InputTypes
         /// </summary>
         protected Boolean IsStepMismatch()
         {
-            var step = (Decimal)GetStep();
-            var value = (Decimal)(ConvertToNumber(_input.Value) ?? 0);
-            var offset = (Decimal)GetStepBase();
+            var step = ToDecimal(GetStep());
+            var value = ToDecimal(ConvertToNumber(_input.Value) ?? 0);
+            var offset = ToDecimal(GetStepBase());
 
             return step != Decimal.Zero && (value - offset) % step != Decimal.Zero;
         }
+
+        // .NET 11 converts a double to its exact binary value (0.000001 to 0.0000009999...), so round to 15 digits as before.
+        private static Decimal ToDecimal(Double value) =>
+            Decimal.Parse(value.ToString("G15", CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture);
 
         /// <summary>
         /// Gets the current step size.
