@@ -276,7 +276,7 @@ public sealed partial class HtmlRenderer
         public System.Runtime.CompilerServices.ConditionalWeakTable<Dictionary<string, string>, TextStyleMemo> TextStyles { get; } = new();
 
         /// <summary>The style maps elements styled alike share (see <see cref="HtmlRenderer.StyleSharing"/>), if they may.</summary>
-        public StyleSharing? StyleSharing { get; init; }
+        public StyleSharing? StyleSharing { get; set; }
 
         /// <summary>The style maps of an earlier layout this one may take (see <see cref="HtmlRenderer.StyleReuse"/>), if any.</summary>
         public StyleReuse? StyleReuse { get; init; }

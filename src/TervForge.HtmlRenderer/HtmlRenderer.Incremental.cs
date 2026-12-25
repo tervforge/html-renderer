@@ -1620,6 +1620,44 @@ public sealed partial class HtmlRenderer
         /// <returns>True if the metrics are up to date, false if a full layout is needed.</returns>
         public bool TryUpdate(IReadOnlyList<IMutationRecord> records, IReadOnlyDictionary<IElement, bool>? restyled = null)
         {
+            // the elements laid out again are styled alike as in a full layout, with kinds taken
+            // from the document as it is now and dropped after (see StyleSharing)
+            var sharing = _context.StyleSharing;
+            ReadRules();
+            _context.StyleSharing = _relayoutSharing?.Renew();
+
+            try
+            {
+                return TryUpdateCore(records, restyled);
+            }
+            finally
+            {
+                _context.StyleSharing?.Stop();
+                _context.StyleSharing = sharing;
+            }
+        }
+
+        // What the rules allow and match by, read once while they stay as they are (a change of the
+        // style sheets lays the page out anew, see GetChangedSubtree; one made through the CSSOM
+        // changes their version).
+        private int _rulesVersion = -1;
+        private StyleSharing? _relayoutSharing;
+        private UnstyledAttributes? _unstyledAttributes;
+
+        private void ReadRules()
+        {
+            var version = _document.GetStyleSheetsVersion();
+
+            if (version != _rulesVersion)
+            {
+                _rulesVersion = version;
+                _relayoutSharing = StyleSharing.Create(_document);
+                _unstyledAttributes = UnstyledAttributes.Of(_document);
+            }
+        }
+
+        private bool TryUpdateCore(IReadOnlyList<IMutationRecord> records, IReadOnlyDictionary<IElement, bool>? restyled)
+        {
             // how many enclosing roots a change may be laid out with, before a full layout is cheaper
             const int MaxEscalations = 3;
             // how many elements are not worth a full layout, whatever the size of the document
@@ -1651,6 +1689,11 @@ public sealed partial class HtmlRenderer
 
             foreach (var record in records)
             {
+                if (_unstyledAttributes!.IsUnstyled(record))
+                {
+                    continue;
+                }
+
                 if (GetChangedSubtree(record) is not { } changed)
                 {
                     return false;

@@ -54,17 +54,44 @@ public sealed partial class HtmlRenderer
 
         /// <param name="Shares">If elements may share their maps under the selector.</param>
         /// <param name="Structural">The compounds with a structural pseudo-class.</param>
-        private sealed record SelectorSharing(bool Shares, string[] Structural);
+        /// <param name="Ids">The ids the selector matches by.</param>
+        /// <param name="Attributes">The names of the attributes the selector matches by.</param>
+        private sealed record SelectorSharing(bool Shares, string[] Structural, string[] Ids, string[] Attributes);
+
+        // what the rules of the document match elements by
+        private sealed class Referenced
+        {
+            public HashSet<string> Structural { get; } = new(StringComparer.Ordinal);
+            // ids of quirks mode match whatever their case
+            public HashSet<string> Ids { get; } = new(StringComparer.OrdinalIgnoreCase);
+            public HashSet<string> Attributes { get; } = new(StringComparer.OrdinalIgnoreCase);
+        }
 
         private readonly object _lock = new();
         private readonly ISelector[] _structural;
+        private readonly HashSet<string> _ids;
+        private readonly HashSet<string> _attributes;
+        private readonly bool _escapedIds;
         private readonly Dictionary<(int Parent, string Key), int> _kinds = new();
         private readonly Dictionary<IElement, int> _elementKinds = new(ReferenceEqualityComparer.Instance);
         private readonly Dictionary<int, StyleMap> _templates = new();
         private readonly StringBuilder _key = new();
         private bool _stopped;
 
-        private StyleSharing(ISelector[] structural) => _structural = structural;
+        private StyleSharing(ISelector[] structural, HashSet<string> ids, HashSet<string> attributes)
+        {
+            _structural = structural;
+            _ids = ids;
+            _attributes = attributes;
+            _escapedIds = ids.Any(static id => id.Contains('\\'));
+        }
+
+        /// <summary>
+        /// Gets a new sharing with what this one found the rules of the document to allow, for
+        /// another relayout of a part of it under the same rules: a page changed on every key
+        /// typed is laid out again as often, and reading its style sheets each time is no cheaper.
+        /// </summary>
+        public StyleSharing Renew() => new(_structural, _ids, _attributes);
 
         public static StyleSharing? Create(IDocument document)
         {
@@ -73,11 +100,11 @@ public sealed partial class HtmlRenderer
                 return null;
             }
 
-            var structural = new HashSet<string>(StringComparer.Ordinal);
+            var referenced = new Referenced();
 
-            foreach (var sheet in document.StyleSheets.OfType<ICssStyleSheet>())
+            foreach (var sheet in document.GetEffectiveStyleSheets())
             {
-                if (!Allows(sheet.Rules, structural))
+                if (!Allows(sheet.Rules, referenced))
                 {
                     return null;
                 }
@@ -86,7 +113,7 @@ public sealed partial class HtmlRenderer
             var parser = document.Context.GetService<ICssSelectorParser>();
             var selectors = new List<ISelector>();
 
-            foreach (var compound in structural)
+            foreach (var compound in referenced.Structural)
             {
                 if (parser?.ParseSelector(compound) is not { } selector)
                 {
@@ -96,7 +123,7 @@ public sealed partial class HtmlRenderer
                 selectors.Add(selector);
             }
 
-            return new StyleSharing([.. selectors]);
+            return new StyleSharing([.. selectors], referenced.Ids, referenced.Attributes);
         }
 
         /// <summary>Stops sharing: the elements may change from now on.</summary>
@@ -218,6 +245,11 @@ public sealed partial class HtmlRenderer
 
             foreach (var attribute in element.Attributes)
             {
+                if (IsUnstyled(attribute))
+                {
+                    continue;
+                }
+
                 key.Append('\0').Append(attribute.NamespaceUri).Append('\0').Append(attribute.Name).Append('\0').Append(attribute.Value);
             }
 
@@ -231,17 +263,26 @@ public sealed partial class HtmlRenderer
             return key.ToString();
         }
 
-        private static bool Allows(ICssRuleList rules, HashSet<string> structural)
+        // An attribute no rule matches by and no style reads leaves elements alike: the ids that
+        // tell the options of a list apart, the data and the accessibility of scripts. (The default
+        // styles and the presentational hints match by none of them.)
+        private bool IsUnstyled(IAttr attribute) =>
+            attribute.NamespaceUri is null && (attribute.Name == "id"
+                ? !_escapedIds && !_ids.Contains(attribute.Value)
+                : (attribute.Name.StartsWith("data-", StringComparison.Ordinal) || attribute.Name.StartsWith("aria-", StringComparison.Ordinal) ||
+                   attribute.Name is "role" or "tabindex") && !_attributes.Contains(attribute.Name));
+
+        private static bool Allows(ICssRuleList rules, Referenced referenced)
         {
             foreach (var rule in rules)
             {
                 var allows = rule switch
                 {
-                    ICssStyleRule style => Allows(style, structural) && Allows(style.Rules, structural),
+                    ICssStyleRule style => Allows(style, referenced) && Allows(style.Rules, referenced),
                     // the size of a container differs from element to element
                     ICssGroupingRule group when group.GetType().Name.Contains("Container", StringComparison.Ordinal) => false,
-                    ICssGroupingRule group => Allows(group.Rules, structural),
-                    ICssImportRule { Sheet: { } sheet } => Allows(sheet.Rules, structural),
+                    ICssGroupingRule group => Allows(group.Rules, referenced),
+                    ICssImportRule { Sheet: { } sheet } => Allows(sheet.Rules, referenced),
                     _ => true,
                 };
 
@@ -254,7 +295,7 @@ public sealed partial class HtmlRenderer
             return true;
         }
 
-        private static bool Allows(ICssStyleRule rule, HashSet<string> structural)
+        private static bool Allows(ICssStyleRule rule, Referenced referenced)
         {
             if (rule.Selector is not { } selector)
             {
@@ -262,13 +303,17 @@ public sealed partial class HtmlRenderer
             }
 
             var sharing = s_selectors.GetValue(selector, static selector => Scan(selector.Text));
-            structural.UnionWith(sharing.Structural);
+            referenced.Structural.UnionWith(sharing.Structural);
+            referenced.Ids.UnionWith(sharing.Ids);
+            referenced.Attributes.UnionWith(sharing.Attributes);
             return sharing.Shares;
         }
 
         private static SelectorSharing Scan(string selector)
         {
             var structural = new List<string>();
+            var ids = new List<string>();
+            var attributes = new List<string>();
             var compoundStart = 0;
             var isStructural = false;
 
@@ -280,13 +325,27 @@ public sealed partial class HtmlRenderer
                         i = SkipString(selector, i);
                         break;
                     case '[':
-                        i = SkipTo(selector, i, '[', ']');
+                        var close = SkipTo(selector, i, '[', ']');
+                        attributes.Add(AttributeName(selector[(i + 1)..close]));
+                        i = close;
+                        break;
+                    case '#':
+                        var idEnd = i + 1;
+
+                        while (idEnd < selector.Length && (char.IsLetterOrDigit(selector[idEnd]) || selector[idEnd] is '-' or '_' or '\\' || selector[idEnd] > 127))
+                        {
+                            idEnd += selector[idEnd] == '\\' ? 2 : 1;
+                        }
+
+                        // an escaped id is kept as written, which tells every id apart (see IsUnstyled)
+                        ids.Add(selector[(i + 1)..Math.Min(idEnd, selector.Length)]);
+                        i = idEnd - 1;
                         break;
                     case '\\':
                         i++;
                         break;
                     case '+' or '~':
-                        return new SelectorSharing(false, []);
+                        return new SelectorSharing(false, [], [], []);
                     case ',' or '>' or ' ' or '\t' or '\n' or '\r' or '\f':
                         EndCompound(i);
                         compoundStart = i + 1;
@@ -312,7 +371,7 @@ public sealed partial class HtmlRenderer
 
                             if (selector.AsSpan(nameEnd, end - nameEnd + 1).Contains(" of ", StringComparison.OrdinalIgnoreCase))
                             {
-                                return new SelectorSharing(false, []);
+                                return new SelectorSharing(false, [], [], []);
                             }
 
                             isStructural = true;
@@ -325,7 +384,7 @@ public sealed partial class HtmlRenderer
                         }
                         else
                         {
-                            return new SelectorSharing(false, []);
+                            return new SelectorSharing(false, [], [], []);
                         }
 
                         break;
@@ -333,7 +392,7 @@ public sealed partial class HtmlRenderer
             }
 
             EndCompound(selector.Length);
-            return new SelectorSharing(true, [.. structural]);
+            return new SelectorSharing(true, [.. structural], [.. ids], [.. attributes]);
 
             void EndCompound(int end)
             {
@@ -344,6 +403,26 @@ public sealed partial class HtmlRenderer
 
                 isStructural = false;
             }
+        }
+
+        // the name of `[name]`, `[ns|name="v" i]`, `[name|="v"]`
+        private static string AttributeName(string inner)
+        {
+            var nameStart = 0;
+
+            for (var i = 0; i < inner.Length; i++)
+            {
+                switch (inner[i])
+                {
+                    case '|' when i + 1 < inner.Length && inner[i + 1] != '=':
+                        nameStart = i + 1;
+                        break;
+                    case '=' or '~' or '^' or '$' or '*' or '|' when !(inner[i] == '*' && i + 1 < inner.Length && inner[i + 1] == '|'):
+                        return inner[nameStart..i].Trim();
+                }
+            }
+
+            return inner[nameStart..].Trim();
         }
 
         private static int SkipString(string text, int start)
