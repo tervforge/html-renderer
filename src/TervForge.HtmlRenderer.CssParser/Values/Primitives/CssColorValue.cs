@@ -490,40 +490,63 @@ namespace TervForge.HtmlRenderer.CssParser.Values
                 {
                     return CssKeywords.Invert;
                 }
-                else if (UseHex)
-                {
-                    var color = $"#{_red.ToString("X2", CultureInfo.InvariantCulture)}{_green.ToString("X2", CultureInfo.InvariantCulture)}{_blue.ToString("X2", CultureInfo.InvariantCulture)}";
 
-                    if (_alpha != 255)
+                // a page uses a few dozen colors, but every element's computed style serializes
+                // its own (color, borders, backgrounds), each again with every change
+                var key = ((Int64)(UseHex ? 1 : UseSpecSerialization ? 2 : 0) << 32) | (UInt32)_hashcode;
+
+                if (!s_texts.TryGetValue(key, out var text))
+                {
+                    if (s_texts.Count >= MaxCachedTexts)
                     {
-                        return $"{color}{_alpha.ToString("X2", CultureInfo.InvariantCulture)}";
+                        s_texts.Clear();
                     }
 
-                    return color;
+                    text = s_texts[key] = Format();
                 }
-                else if (UseSpecSerialization && _alpha == 255)
+
+                return text;
+            }
+        }
+
+        private const Int32 MaxCachedTexts = 4096;
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<Int64, String> s_texts = new();
+
+        private String Format()
+        {
+            if (UseHex)
+            {
+                var color = $"#{_red.ToString("X2", CultureInfo.InvariantCulture)}{_green.ToString("X2", CultureInfo.InvariantCulture)}{_blue.ToString("X2", CultureInfo.InvariantCulture)}";
+
+                if (_alpha != 255)
                 {
-                    var fn = FunctionNames.Rgb;
-                    var args = String.Join(", ", new[]
-                    {
-                        R.ToString(CultureInfo.InvariantCulture),
-                        G.ToString(CultureInfo.InvariantCulture),
-                        B.ToString(CultureInfo.InvariantCulture),
-                    });
-                    return fn.CssFunction(args);
+                    return $"{color}{_alpha.ToString("X2", CultureInfo.InvariantCulture)}";
                 }
-                else
+
+                return color;
+            }
+            else if (UseSpecSerialization && _alpha == 255)
+            {
+                var fn = FunctionNames.Rgb;
+                var args = String.Join(", ", new[]
                 {
-                    var fn = FunctionNames.Rgba;
-                    var args = String.Join(", ", new[]
-                    {
-                        R.ToString(CultureInfo.InvariantCulture),
-                        G.ToString(CultureInfo.InvariantCulture),
-                        B.ToString(CultureInfo.InvariantCulture),
-                        Alpha.ToString(CultureInfo.InvariantCulture),
-                    });
-                    return fn.CssFunction(args);
-                }
+                    R.ToString(CultureInfo.InvariantCulture),
+                    G.ToString(CultureInfo.InvariantCulture),
+                    B.ToString(CultureInfo.InvariantCulture),
+                });
+                return fn.CssFunction(args);
+            }
+            else
+            {
+                var fn = FunctionNames.Rgba;
+                var args = String.Join(", ", new[]
+                {
+                    R.ToString(CultureInfo.InvariantCulture),
+                    G.ToString(CultureInfo.InvariantCulture),
+                    B.ToString(CultureInfo.InvariantCulture),
+                    Alpha.ToString(CultureInfo.InvariantCulture),
+                });
+                return fn.CssFunction(args);
             }
         }
 
