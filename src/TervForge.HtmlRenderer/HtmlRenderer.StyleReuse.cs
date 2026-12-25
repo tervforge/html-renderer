@@ -141,6 +141,13 @@ public sealed partial class HtmlRenderer
                     return null;
                 }
 
+                // a map changed in place since without a copy kept (see StyleMap.PreserveKept)
+                // is created anew from the computed style
+                if (!map.IsAsKept)
+                {
+                    return null;
+                }
+
                 Taken++;
                 return map;
             }
@@ -266,13 +273,23 @@ public sealed partial class HtmlRenderer
     /// <summary>
     /// Keeps the element's map as created, before the transitions and animations running are
     /// added and the layout changes it (e.g. the collapsed borders of a table), for a later layout
-    /// (see <see cref="StyleReuse"/>), and gets the copy to complete.
+    /// (see <see cref="StyleReuse"/>), and gets the map to complete. A map this layout created
+    /// (<paramref name="owned"/>) is kept as it is, and copied for the later layout only if it is
+    /// changed (see <see cref="StyleMap.PreserveKept"/>): most elements' maps never are, and a
+    /// copy of each was a large part of what a relayout allocated. A map taken from an earlier
+    /// layout or shared with other elements is completed on a copy.
     /// </summary>
-    private static Dictionary<string, string> KeepCreatedStyleMap(LayoutContext context, IElement element, Dictionary<string, string> map)
+    private static Dictionary<string, string> KeepCreatedStyleMap(LayoutContext context, IElement element, Dictionary<string, string> map, bool owned)
     {
         if (context.CreatedStyleMaps is not { } kept || map is not StyleMap created || element is IPseudoElement)
         {
             return map;
+        }
+
+        if (owned)
+        {
+            created.KeepIn(kept, element);
+            return created;
         }
 
         lock (kept)
@@ -282,4 +299,10 @@ public sealed partial class HtmlRenderer
 
         return created.Copy();
     }
+
+    /// <summary>
+    /// Keeps the map as it is for the later layout, if it is the one kept for it (see
+    /// <see cref="KeepCreatedStyleMap"/>), before the map is changed in place.
+    /// </summary>
+    private static void BeforeStyleMapChange(Dictionary<string, string> map) => (map as StyleMap)?.PreserveKept();
 }

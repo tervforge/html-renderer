@@ -1,6 +1,8 @@
 namespace TervForge.HtmlRenderer.Tests;
 
 using TervForge.HtmlRenderer.CssParser.Values;
+using TervForge.HtmlRenderer.HtmlParser;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
 
 /// <summary>
 /// A copy of a style map shares the raw lengths with its source until either changes them.
@@ -47,4 +49,36 @@ public sealed class StyleMapCopyTests
 
     private static double Pixels(HtmlRenderer.StyleMap map, string name) =>
         map.TryGetRawLength(name, out var value) ? value.Value : double.NaN;
+
+    [Fact]
+    public async Task KeptInPlace_IsCopiedWhereKeptBeforeAChange_AndAChangeWithoutThatIsSeen()
+    {
+        var context = BrowsingContext.New(Configuration.Default);
+        var document = await context.OpenAsync(response => response.Content("<p></p><div></div>"));
+        var kept = new Dictionary<IElement, HtmlRenderer.StyleMap>(ReferenceEqualityComparer.Instance);
+        var p = document.QuerySelector("p")!;
+        var div = document.QuerySelector("div")!;
+
+        var preserved = new HtmlRenderer.StyleMap { ["color"] = "red" };
+        preserved.SetRawLength("width", new CssLengthValue(10, CssLengthValue.Unit.Px));
+        preserved.KeepIn(kept, p);
+        Assert.Same(preserved, kept[p]);
+        Assert.True(preserved.IsAsKept);
+
+        preserved.PreserveKept();
+        preserved["color"] = "blue";
+        preserved.SetRawLength("width", new CssLengthValue(20, CssLengthValue.Unit.Px));
+
+        Assert.NotSame(preserved, kept[p]);
+        Assert.Equal("red", kept[p]["color"]);
+        Assert.Equal(10, Pixels(kept[p], "width"));
+        Assert.True(kept[p].IsAsKept);
+
+        var changed = new HtmlRenderer.StyleMap { ["color"] = "red" };
+        changed.KeepIn(kept, div);
+        changed["color"] = "green";
+
+        Assert.Same(changed, kept[div]);
+        Assert.False(changed.IsAsKept);
+    }
 }

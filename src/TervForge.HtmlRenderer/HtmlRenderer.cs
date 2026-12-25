@@ -1493,6 +1493,12 @@ public sealed partial class HtmlRenderer
 
         // The canvas keeps its own copy; the box it came from paints no background of its own.
         var canvasStyle = new Dictionary<string, string>(sourceStyle);
+
+        if (sourceStyle.ContainsKey("background-color") || sourceStyle.ContainsKey("background-image"))
+        {
+            BeforeStyleMapChange(sourceStyle);
+        }
+
         sourceStyle.Remove("background-color");
         sourceStyle.Remove("background-image");
 
@@ -1511,6 +1517,11 @@ public sealed partial class HtmlRenderer
 
         static void RemoveOverflow(Dictionary<string, string> styleMap)
         {
+            if (styleMap.ContainsKey("overflow") || styleMap.ContainsKey("overflow-x") || styleMap.ContainsKey("overflow-y"))
+            {
+                BeforeStyleMapChange(styleMap);
+            }
+
             styleMap.Remove("overflow");
             styleMap.Remove("overflow-x");
             styleMap.Remove("overflow-y");
@@ -8267,17 +8278,17 @@ public sealed partial class HtmlRenderer
 
         if (context.StyleReuse?.TryTake(element) is { } taken)
         {
-            return CompleteStyleMap(context, element, style, KeepCreatedStyleMap(context, element, taken));
+            return CompleteStyleMap(context, element, style, KeepCreatedStyleMap(context, element, taken, owned: false));
         }
 
         if (TakeSharedStyleMap(context, element) is { } shared)
         {
-            return CompleteStyleMap(context, element, style, KeepCreatedStyleMap(context, element, shared));
+            return CompleteStyleMap(context, element, style, KeepCreatedStyleMap(context, element, shared, owned: false));
         }
 
         var map = CreateComputedStyleMap(style, element, context);
         context.StyleSharing?.Keep(element, map);
-        return CompleteStyleMap(context, element, style, KeepCreatedStyleMap(context, element, map));
+        return CompleteStyleMap(context, element, style, KeepCreatedStyleMap(context, element, map, owned: true));
     }
 
     /// <summary>
@@ -8557,6 +8568,79 @@ public sealed partial class HtmlRenderer
         // The last text style resolved from this map (see ResolveTextStyle), a TextStyleMemo. Not carried by Copy.
         public object? TextStyleMemo { get; set; }
 
+        // While this map is the one kept for a later layout (see KeepCreatedStyleMap): where it is
+        // kept, for which element, and a fingerprint of what it held then.
+        private Dictionary<IElement, StyleMap>? _keptIn;
+        private IElement? _keptAs;
+        private (long, long) _keptFingerprint;
+
+        /// <summary>Keeps this map itself for a later layout, as it is now.</summary>
+        public void KeepIn(Dictionary<IElement, StyleMap> kept, IElement element)
+        {
+            _keptFingerprint = Fingerprint();
+            _keptAs = element;
+            _keptIn = kept;
+
+            lock (kept)
+            {
+                kept[element] = this;
+            }
+        }
+
+        /// <summary>
+        /// Puts a copy of this map in its place where it is kept for a later layout, before it
+        /// changes in place. Changes that come without this only cost the later layout the map
+        /// (see <see cref="IsAsKept"/>), never a wrong one.
+        /// </summary>
+        public void PreserveKept()
+        {
+            if (_keptIn is not { } kept)
+            {
+                return;
+            }
+
+            var copy = Copy();
+
+            lock (kept)
+            {
+                if (kept.TryGetValue(_keptAs!, out var current) && ReferenceEquals(current, this))
+                {
+                    kept[_keptAs!] = copy;
+                }
+            }
+
+            _keptIn = null;
+            _keptAs = null;
+        }
+
+        /// <summary>Gets if this map holds what it held when it was kept for a later layout.</summary>
+        public bool IsAsKept => _keptIn is null || Fingerprint() == _keptFingerprint;
+
+        // two sums of a hash of each entry, which the order of the entries does not change
+        private (long, long) Fingerprint()
+        {
+            long first = Count;
+            long second = _rawLengthCount;
+
+            foreach (var (name, value) in this)
+            {
+                var nameHash = StringComparer.OrdinalIgnoreCase.GetHashCode(name);
+                var valueHash = value is null ? 0 : value.GetHashCode();
+                first += HashCode.Combine(nameHash, valueHash);
+                second += HashCode.Combine(valueHash, nameHash, 0x5bd1e995);
+            }
+
+            for (var i = 0; i < _rawLengthCount; i++)
+            {
+                var (name, value) = _rawLengths![i];
+                var nameHash = StringComparer.OrdinalIgnoreCase.GetHashCode(name);
+                first += HashCode.Combine(nameHash, value.Value, (int)value.Type);
+                second += HashCode.Combine(value.Value, (int)value.Type, nameHash, 0x27d4eb2d);
+            }
+
+            return (first, second);
+        }
+
         public StyleMap()
             : base(StringComparer.OrdinalIgnoreCase)
         {
@@ -8564,6 +8648,8 @@ public sealed partial class HtmlRenderer
 
         public void SetRawLength(string propertyName, CssLengthValue value)
         {
+            PreserveKept();
+
             if (IndexOfRawLength(propertyName) is var index and >= 0)
             {
                 OwnRawLengths();
@@ -8629,6 +8715,7 @@ public sealed partial class HtmlRenderer
         {
             if (IndexOfRawLength(propertyName) is var index and >= 0)
             {
+                PreserveKept();
                 OwnRawLengths();
                 _rawLengthCount--;
                 Array.Copy(_rawLengths!, index + 1, _rawLengths!, index, _rawLengthCount - index);
@@ -9235,6 +9322,7 @@ public sealed partial class HtmlRenderer
         for (var i = 0; i < nodes.Count; i++)
         {
             Dictionary<string, string>? map = taken[i] ?? maps[i];
+            var owned = taken[i] is null && map is not null;
 
             if (map is null)
             {
@@ -9250,7 +9338,7 @@ public sealed partial class HtmlRenderer
                 sharing?.Keep(nodes[i].Ref, map);
             }
 
-            CompleteStyleMap(context, nodes[i].Ref, nodes[i].ComputedStyle, KeepCreatedStyleMap(context, nodes[i].Ref, map));
+            CompleteStyleMap(context, nodes[i].Ref, nodes[i].ComputedStyle, KeepCreatedStyleMap(context, nodes[i].Ref, map, owned));
         }
 
         static void CollectElementNodes(IRenderNode node, List<ElementRenderNode> nodes, LayoutContext context)
@@ -9391,6 +9479,7 @@ public sealed partial class HtmlRenderer
 
             if (scriptedValue is not null)
             {
+                BeforeStyleMapChange(map);
                 map[property] = scriptedValue;
                 styleMap?.ClearRawLength(property);
                 continue;
@@ -9402,6 +9491,7 @@ public sealed partial class HtmlRenderer
 
             if (animatedValue is not null)
             {
+                BeforeStyleMapChange(map);
                 map[property] = animatedValue;
                 styleMap?.ClearRawLength(property);
                 MarkMotionOverridden(styleMap, property);
@@ -9412,6 +9502,7 @@ public sealed partial class HtmlRenderer
 
             if (transitioningValue is not null)
             {
+                BeforeStyleMapChange(map);
                 map[property] = transitioningValue;
                 styleMap?.ClearRawLength(property);
                 MarkTransitionOverridden(styleMap, property);
@@ -9458,6 +9549,7 @@ public sealed partial class HtmlRenderer
     {
         if (!string.IsNullOrWhiteSpace(value))
         {
+            BeforeStyleMapChange(map);
             map[property] = Canonicalize(value);
         }
     }
@@ -11810,6 +11902,7 @@ public sealed partial class HtmlRenderer
         {
             if (!styleMap.TryGetValue(property, out var existing) || string.IsNullOrWhiteSpace(existing))
             {
+                BeforeStyleMapChange(styleMap);
                 styleMap[property] = value;
             }
         }

@@ -409,6 +409,7 @@ public sealed partial class HtmlRenderer
                 if (cell.Style.TryGetValue("height", out var cellHeight) && TryParsePercentage(cellHeight, out var percentHeight))
                 {
                     cell.PercentHeight = percentHeight;
+                    BeforeStyleMapChange(cell.Style);
                     cell.Style["height"] = "auto";
                     (cell.Style as StyleMap)?.ClearRawLength("height");
                 }
@@ -686,6 +687,7 @@ public sealed partial class HtmlRenderer
 
     private static void OverrideCollapsedBorder(Dictionary<string, string> styleMap, int side, float width, Dictionary<float, string> lengths)
     {
+        BeforeStyleMapChange(styleMap);
         styleMap[CollapsedBordersMarker] = "1";
 
         if (!lengths.TryGetValue(width, out var length))
@@ -702,6 +704,7 @@ public sealed partial class HtmlRenderer
 
     private static void OverrideStyleLength(Dictionary<string, string> styleMap, string propertyName, float pixels)
     {
+        BeforeStyleMapChange(styleMap);
         styleMap[propertyName] = FormatStyleLength(pixels);
         (styleMap as StyleMap)?.ClearRawLength(propertyName);
     }

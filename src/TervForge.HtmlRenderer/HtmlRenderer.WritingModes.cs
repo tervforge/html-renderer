@@ -301,6 +301,8 @@ public sealed partial class HtmlRenderer
     /// </summary>
     private static void RemapStyleMapToLogical(Dictionary<string, string> map, WritingModeKind system)
     {
+        BeforeStyleMapChange(map);
+
         // For each logical side (top = block-start, right = inline-end, bottom = block-end,
         // left = inline-start), the physical side it reads.
         var (top, right, bottom, left) = system switch
