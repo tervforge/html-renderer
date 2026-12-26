@@ -47,7 +47,7 @@ public sealed partial class HtmlRenderer
 
         public List<(float Top, float Bottom)> Monolithic { get; } = [];
 
-        public List<(float Bottom, int Paragraph)> Lines { get; } = [];
+        public List<(float Top, float Bottom, int Paragraph)> Lines { get; } = [];
 
         public List<(int Orphans, int Widows)> Paragraphs { get; } = [];
 
@@ -81,7 +81,7 @@ public sealed partial class HtmlRenderer
         capture.Starts.Add(top);
         capture.Ends.Add(bottom);
         capture.Monolithic.Add((top, bottom));
-        capture.Lines.Add((bottom, capture.CurrentParagraph));
+        capture.Lines.Add((top, bottom, capture.CurrentParagraph));
     }
 
     /// <summary>
@@ -419,7 +419,7 @@ public sealed partial class HtmlRenderer
         }
         else
         {
-            segments = BalanceColumns(breaks, starts, monolithic, totalHeight, columns.Count);
+            segments = BalanceColumns(breaks, starts, monolithic, totalHeight, columns.Count, ShortestUnbreakableLines(capture));
             columnHeight = segments.Max(segment => segment.End - segment.Start);
 
             if (!float.IsNaN(maxHeight) && columnHeight > maxHeight + 0.01f)
@@ -639,14 +639,35 @@ public sealed partial class HtmlRenderer
     /// Finds the smallest column height that fits the content into <paramref name="columnCount"/>
     /// columns, breaking only at <paramref name="breaks"/> (or, failing those, inside a block).
     /// </summary>
-    private static List<(float Start, float End)> BalanceColumns(List<ColumnBreak> breaks, List<float> starts, List<(float Top, float Bottom)> monolithic, float totalHeight, int columnCount)
+    /// <summary>
+    /// The height balancing starts from, as Chrome does: the first <c>orphans</c> and the last
+    /// <c>widows</c> lines of each paragraph count as one piece that a column must hold whole.
+    /// </summary>
+    private static float ShortestUnbreakableLines(ColumnBreakCapture capture)
+    {
+        var height = 0f;
+
+        foreach (var paragraph in capture.Lines.Where(line => line.Paragraph >= 0).GroupBy(line => line.Paragraph))
+        {
+            var lines = paragraph.ToList();
+            var (orphans, widows) = capture.Paragraphs[paragraph.Key];
+            var first = Math.Min(orphans, lines.Count);
+            var last = Math.Min(widows, lines.Count);
+            height = Math.Max(height, lines[first - 1].Bottom - lines[0].Top);
+            height = Math.Max(height, lines[^1].Bottom - lines[^last].Top);
+        }
+
+        return height;
+    }
+
+    private static List<(float Start, float End)> BalanceColumns(List<ColumnBreak> breaks, List<float> starts, List<(float Top, float Bottom)> monolithic, float totalHeight, int columnCount, float minimumHeight)
     {
         if (totalHeight <= 0f)
         {
             return [(0f, 0f)];
         }
 
-        var height = totalHeight / columnCount;
+        var height = Math.Max(totalHeight / columnCount, minimumHeight);
 
         // Each round grows the height by the smallest amount that lets some column take one more
         // piece, so this ends after at most as many rounds as there are breaks.

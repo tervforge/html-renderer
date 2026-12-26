@@ -14616,6 +14616,69 @@ public sealed partial class HtmlRenderer
         return new RenderColor(Scale(color.R, factor), Scale(color.G, factor), Scale(color.B, factor), color.A);
     }
 
+    /// <summary>
+    /// A dashed or dotted side as Blink draws it: dashes twice the thickness long and gaps one
+    /// thickness (three and two below 3px), dots up to 3px thick square and a thickness apart, a
+    /// dash or dot at each corner, and the gaps evened out so the last one ends at the far corner.
+    /// A side too short for two dashes is solid; thicker dots are round, centered on the corners.
+    /// </summary>
+    private static void PaintDashedBorderEdge(DisplayList displayList, RenderColor color, RenderRect rect, bool horizontal, float thickness, bool dotted)
+    {
+        var length = horizontal ? rect.Width : rect.Height;
+        var width = MathF.Round(thickness);
+
+        if (dotted && width > 3f)
+        {
+            var radius = thickness / 2f;
+            var radii = new RenderCornerRadii(radius, radius, radius, radius, radius, radius, radius, radius);
+            var spacing = length < 2f * width ? float.PositiveInfinity : SelectBestDashGap(length, width, width) + width;
+
+            for (var center = radius; center <= length - radius + 0.01f; center += spacing)
+            {
+                displayList.FillRect(
+                    horizontal
+                        ? new RenderRect(rect.X + center - radius, rect.Y, thickness, rect.Height)
+                        : new RenderRect(rect.X, rect.Y + center - radius, rect.Width, thickness),
+                    color,
+                    radii);
+            }
+
+            return;
+        }
+
+        var dash = dotted ? width : width * (width >= 3f ? 2f : 3f);
+        var gap = dotted ? width : width * (width >= 3f ? 1f : 2f);
+
+        if (dash <= 0f || length <= 2f * dash)
+        {
+            displayList.FillRect(rect, color);
+            return;
+        }
+
+        gap = SelectBestDashGap(length, dash, gap);
+
+        for (var offset = 0f; offset < length - 0.01f; offset += dash + gap)
+        {
+            var size = Math.Min(dash, length - offset);
+            displayList.FillRect(
+                horizontal
+                    ? new RenderRect(rect.X + offset, rect.Y, size, rect.Height)
+                    : new RenderRect(rect.X, rect.Y + offset, rect.Width, size),
+                color);
+        }
+
+        // Blink's SelectBestDashGap for an open line: the gap closest to the wanted one with
+        // which whole dashes start and end the line.
+        static float SelectBestDashGap(float length, float dash, float gap)
+        {
+            var fewer = MathF.Floor((length + gap) / (dash + gap));
+            var more = fewer + 1f;
+            var fewerGap = (length - (fewer * dash)) / (fewer - 1f);
+            var moreGap = (length - (more * dash)) / (more - 1f);
+            return moreGap <= 0f || MathF.Abs(fewerGap - gap) < MathF.Abs(moreGap - gap) ? fewerGap : moreGap;
+        }
+    }
+
     private static void PaintBorderEdge(DisplayList displayList, RenderColor color, RenderRect rect, BorderStyleKind style, bool horizontal, bool isTopOrLeft)
     {
         if (!IsPaintedBorderStyle(style) || rect.Width <= 0f || rect.Height <= 0f)
@@ -14627,30 +14690,7 @@ public sealed partial class HtmlRenderer
 
         if (style is BorderStyleKind.Dashed or BorderStyleKind.Dotted)
         {
-            // Dots are round and a thickness apart; dashes are three thicknesses long.
-            var isDotted = style == BorderStyleKind.Dotted;
-            var segment = Math.Max(1f, isDotted ? thickness : thickness * 3f);
-            var length = horizontal ? rect.Width : rect.Height;
-            var radius = isDotted ? thickness / 2f : 0f;
-            var radii = new RenderCornerRadii(radius, radius, radius, radius, radius, radius, radius, radius);
-
-            for (var offset = 0f; offset < length; offset += segment * 2f)
-            {
-                var size = Math.Min(segment, length - offset);
-                var dash = horizontal
-                    ? new RenderRect(rect.X + offset, rect.Y, size, rect.Height)
-                    : new RenderRect(rect.X, rect.Y + offset, rect.Width, size);
-
-                if (isDotted)
-                {
-                    displayList.FillRect(dash, color, radii);
-                }
-                else
-                {
-                    displayList.FillRect(dash, color);
-                }
-            }
-
+            PaintDashedBorderEdge(displayList, color, rect, horizontal, thickness, style == BorderStyleKind.Dotted);
             return;
         }
 

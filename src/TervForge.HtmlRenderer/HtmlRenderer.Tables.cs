@@ -511,6 +511,31 @@ public sealed partial class HtmlRenderer
         var tableBox = ResolveBoxStyle(tableStyle, table.Ref);
         // a row's borders take part as well, after its cells' (CSS 2.1 17.6.2.1), e.g. Tailwind's `divide-y`
         var rowBoxes = structure.Rows.Select(row => ResolveBoxStyle(GetOrCreateStyleMap(context, row.Node.Ref, row.Node.ComputedStyle), row.Node.Ref)).ToArray();
+        // then the row groups' and the columns' (and column groups'), e.g. Tailwind's `divide-y` on a thead
+        BoxStyle? PartBox(ElementRenderNode? node) => node is null ? null : ResolveBoxStyle(GetOrCreateStyleMap(context, node.Ref, node.ComputedStyle), node.Ref);
+        var groupBoxes = structure.Rows.Select(row => PartBox(row.Group)).ToArray();
+        var columnParts = Enumerable.Range(0, columnCount)
+            .Select(column => column < structure.Columns.Count ? structure.Columns[column] : null)
+            .ToArray();
+        var columnBoxes = columnParts.Select(part => PartBox(part?.Node)).ToArray();
+        var columnGroupBoxes = columnParts.Select(part => PartBox(part?.Group)).ToArray();
+
+        static void AddSide(List<(float Width, BorderStyleKind Style, RenderColor Color)> line, BoxStyle? part, int side)
+        {
+            if (part is { } box)
+            {
+                line.Add(side switch
+                {
+                    0 => (box.BorderWidth.Top, box.BorderStyle.Top, box.BorderColor.Top),
+                    1 => (box.BorderWidth.Right, box.BorderStyle.Right, box.BorderColor.Right),
+                    2 => (box.BorderWidth.Bottom, box.BorderStyle.Bottom, box.BorderColor.Bottom),
+                    _ => (box.BorderWidth.Left, box.BorderStyle.Left, box.BorderColor.Left),
+                });
+            }
+        }
+
+        bool StartsGroup(int row) => row == 0 || !ReferenceEquals(structure.Rows[row - 1].Group, structure.Rows[row].Group);
+        bool StartsColumnGroup(int column) => column == 0 || !ReferenceEquals(columnParts[column - 1]?.Group, columnParts[column]?.Group);
         var outer = new float[4];
         // the candidates for the four lines of a cell, cleared for each cell
         var top = new List<(float Width, BorderStyleKind Style, RenderColor Color)>();
@@ -558,6 +583,87 @@ public sealed partial class HtmlRenderer
                 if (lastColumn == columnCount)
                 {
                     right.Add((rowBoxes[row].BorderWidth.Right, rowBoxes[row].BorderStyle.Right, rowBoxes[row].BorderColor.Right));
+                }
+            }
+
+            if (StartsGroup(cell.Row))
+            {
+                AddSide(top, groupBoxes[cell.Row], 0);
+
+                if (cell.Row > 0)
+                {
+                    AddSide(top, groupBoxes[cell.Row - 1], 2);
+                }
+            }
+
+            if (lastRow == rowCount || StartsGroup(lastRow))
+            {
+                AddSide(bottom, groupBoxes[lastRow - 1], 2);
+
+                if (lastRow < rowCount)
+                {
+                    AddSide(bottom, groupBoxes[lastRow], 0);
+                }
+            }
+
+            for (var row = cell.Row; row < lastRow; row++)
+            {
+                if (cell.Column == 0)
+                {
+                    AddSide(left, groupBoxes[row], 3);
+                }
+
+                if (lastColumn == columnCount)
+                {
+                    AddSide(right, groupBoxes[row], 1);
+                }
+            }
+
+            AddSide(left, columnBoxes[cell.Column], 3);
+            AddSide(right, columnBoxes[lastColumn - 1], 1);
+
+            if (cell.Column > 0)
+            {
+                AddSide(left, columnBoxes[cell.Column - 1], 1);
+            }
+
+            if (lastColumn < columnCount)
+            {
+                AddSide(right, columnBoxes[lastColumn], 3);
+            }
+
+            if (StartsColumnGroup(cell.Column))
+            {
+                AddSide(left, columnGroupBoxes[cell.Column], 3);
+
+                if (cell.Column > 0)
+                {
+                    AddSide(left, columnGroupBoxes[cell.Column - 1], 1);
+                }
+            }
+
+            if (lastColumn == columnCount || StartsColumnGroup(lastColumn))
+            {
+                AddSide(right, columnGroupBoxes[lastColumn - 1], 1);
+
+                if (lastColumn < columnCount)
+                {
+                    AddSide(right, columnGroupBoxes[lastColumn], 3);
+                }
+            }
+
+            for (var column = cell.Column; column < lastColumn; column++)
+            {
+                if (cell.Row == 0)
+                {
+                    AddSide(top, columnBoxes[column], 0);
+                    AddSide(top, columnGroupBoxes[column], 0);
+                }
+
+                if (lastRow == rowCount)
+                {
+                    AddSide(bottom, columnBoxes[column], 2);
+                    AddSide(bottom, columnGroupBoxes[column], 2);
                 }
             }
 

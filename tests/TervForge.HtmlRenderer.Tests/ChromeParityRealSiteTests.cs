@@ -389,6 +389,62 @@ public sealed class ChromeParityRealSiteTests
         Assert.Equal(height, painted.Height, 0.05);
     }
 
+    [Fact]
+    public async Task TheBordersOfRowGroupsAndColumnsTakePartInCollapsedTables()
+    {
+        // Tailwind's `divide-y` on a table puts the line under the header on the thead
+        var (document, harness) = await ParseAsync(
+            "<!doctype html><body><table id='rows' style='border-collapse: collapse'><thead style='border-bottom: 3px solid blue'><tr><td style='padding: 0; height: 20px'>a</td></tr></thead><tbody><tr><td style='padding: 0; height: 20px'>b</td></tr></tbody></table>" +
+            "<table id='columns' style='border-collapse: collapse'><col style='border-right: 4px solid red'><tr><td style='padding: 0; width: 20px'>a</td><td style='padding: 0; width: 20px'>b</td></tr></table></body>");
+        harness.PrepareFrame();
+
+        Assert.Equal(43, document.GetElementById("rows")!.GetBoundingClientRect().Height, 0.05);
+        Assert.Equal(44, document.GetElementById("columns")!.GetBoundingClientRect().Width, 0.05);
+    }
+
+    [Fact]
+    public async Task BalancedColumnsKeepTheOrphansAndWidowsOfAParagraphTogether()
+    {
+        // Tailwind's `columns-3` with a two-line paragraph: Chrome makes the columns two lines
+        // tall rather than leaving one line of it in each column
+        const string line = "<span style='display: inline-block; width: 100px; height: 10px'></span>";
+        var (document, harness) = await ParseAsync(
+            $"<!doctype html><body><div id='columns' style='columns: 3; column-gap: 0; width: 300px; font: 10px/20px sans-serif'><p id='first' style='margin: 0'>{line}{line}</p><p style='margin: 0'>{line}</p></div></body>");
+        harness.PrepareFrame();
+
+        Assert.Equal(40, document.GetElementById("columns")!.GetBoundingClientRect().Height, 0.05);
+        Assert.Equal(100, document.GetElementById("first")!.GetBoundingClientRect().Width, 0.05);
+    }
+
+    [Fact]
+    public async Task ANormalLineHeightPutsTheBaselineAtTheRoundedAscent()
+    {
+        // 11px DejaVu Sans: ascent 10.21 and descent 2.59 make a line of 13 with its baseline at
+        // 10; the line height 13 / 11 * 11 is 12.99999, which used to put the baseline at 9
+        var (document, harness) = await ParseAsync("<!doctype html><body style='margin: 0'><div style='font: 11px sans-serif'>A</div></body>");
+        var text = harness.PrepareFrame().DisplayList.Commands.OfType<DrawTextCommand>().Single(command => command.Text == "A");
+
+        Assert.Equal(10, text.Y, 0.05);
+    }
+
+    [Fact]
+    public async Task ADashedBorderStartsAndEndsWithADashLikeChromes()
+    {
+        // 6px dashes are 12 long and the gaps are stretched from 6 so 7 dashes fill 122px
+        var (_, harness) = await ParseAsync(
+            "<!doctype html><body style='margin: 0'><div style='width: 122px; height: 20px; border: 6px dashed rgb(0, 102, 204); border-bottom: 0; border-left: 0; border-right: 0'></div></body>");
+        var dashes = harness.PrepareFrame().DisplayList.Commands.OfType<FillRectCommand>()
+            .Where(command => command.Rect.Height == 6 && command.Color == new RenderColor(0, 102, 204))
+            .Select(command => command.Rect)
+            .OrderBy(rect => rect.X)
+            .ToList();
+
+        Assert.Equal(7, dashes.Count);
+        Assert.All(dashes, dash => Assert.Equal(12, dash.Width, 0.01));
+        Assert.Equal(0, dashes[0].X, 0.01);
+        Assert.Equal(122, dashes[^1].X + dashes[^1].Width, 0.01);
+    }
+
     private static async Task<(IDocument Document, IDomHarness Harness)> ParseAsync(string html)
     {
         var context = BrowsingContext.New(Configuration.Default

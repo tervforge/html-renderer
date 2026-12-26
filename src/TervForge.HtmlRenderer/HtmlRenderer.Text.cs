@@ -385,8 +385,9 @@ public sealed partial class HtmlRenderer
         return features.Count == 0 ? null : string.Join(',', features);
     }
 
+    // Blink scales the font for synthesized small capitals to a whole pixel size (lroundf)
     private static RenderTextStyle WithSmallCapsSize(RenderTextStyle style) =>
-        style with { FontSize = style.FontSize * SmallCapsScale, VariantCaps = FontVariantCapsMode.Normal };
+        style with { FontSize = MathF.Round(style.FontSize * SmallCapsScale, MidpointRounding.AwayFromZero), VariantCaps = FontVariantCapsMode.Normal };
 
     private static string StripSoftHyphens(string text) =>
         text.Contains(SoftHyphen) ? text.Replace(SoftHyphen.ToString(), string.Empty) : text;

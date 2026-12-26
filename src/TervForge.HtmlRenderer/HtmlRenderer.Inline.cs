@@ -2257,7 +2257,8 @@ public sealed partial class HtmlRenderer
     /// </summary>
     private static (float Above, float Below) ResolveLineHeightBox(RenderTextStyle style, LayoutContext context)
     {
-        var lineHeight = style.FontSize * style.LineHeightMultiplier;
+        // in layout units of 1/64 px as in Blink, so `normal` (spacing / size * size) is not 12.99999
+        var lineHeight = MathF.Round(style.FontSize * style.LineHeightMultiplier * 64f) / 64f;
         var (ascent, descent) = ResolveFontHeights(style, context);
         var above = ascent + MathF.Floor((lineHeight - ascent - descent) / 2f);
         return (above, lineHeight - above);

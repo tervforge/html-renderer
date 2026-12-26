@@ -8935,7 +8935,7 @@ public sealed class HtmlRendererTests
         var capital = SingleText(displayList, "H");
         var reduced = SingleText(displayList, "ELLO");
         Assert.Equal(16f, capital.FontSize);
-        Assert.Equal(16f * 0.7f, reduced.FontSize, 0.01f);
+        Assert.Equal(11f, reduced.FontSize, 0.01f); // 16px * 0.7 rounded to whole pixels, as in Blink
         Assert.Equal(capital.Y, reduced.Y);
         Assert.True(reduced.X > capital.X);
     }
