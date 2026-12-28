@@ -11,6 +11,44 @@ namespace TervForge.HtmlRenderer.Tests;
 public sealed class HtmlRendererTests
 {
     [Fact]
+    public async Task BuildDisplayList_ButtonBackgroundStaysWithinItsPositionedBox()
+    {
+        var document = await ParseAsync("""
+            <body style="margin:0">
+              <button style="position:relative; display:block; width:96px; height:36px; border:0; padding:0">
+                <span style="position:absolute; inset:0; background:#d02020"></span>
+                <span style="display:block; position:relative; z-index:1; height:20px; background:#2030d0"></span>
+              </button>
+            </body>
+            """);
+
+        var commands = BuildDisplayList(document).Commands;
+        var background = new RenderColor(208, 32, 32);
+        var content = new RenderColor(32, 48, 208);
+        var fills = new List<(RenderColor Color, float Y)>();
+        var offsets = new Stack<float>();
+        var offset = 0f;
+        foreach (var command in commands)
+        {
+            switch (command)
+            {
+                case PushTransformCommand push:
+                    offsets.Push(offset);
+                    offset += push.Transform.F;
+                    break;
+                case PopTransformCommand:
+                    offset = offsets.Pop();
+                    break;
+                case FillRectCommand fill when fill.Color == background || fill.Color == content:
+                    fills.Add((fill.Color, fill.Rect.Y + offset));
+                    break;
+            }
+        }
+
+        Assert.Equal([(background, 0f), (content, 8f)], fills);
+    }
+
+    [Fact]
     public async Task BuildDisplayList_PositionedHeaderDropdownPaintsAbovePageContent()
     {
         var document = await ParseAsync("""

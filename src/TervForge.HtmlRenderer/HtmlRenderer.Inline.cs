@@ -190,6 +190,11 @@ public sealed partial class HtmlRenderer
                 (flowBlocks ??= []).Add((paintedBeforeChild, floats.Painted.Count, paintsOver ? displayList.Commands[childRangeStart] : null, blockTop, Math.Max(blockTop, cursorY)));
             }
 
+            if (classification == FlowChildKind.OutOfFlow && child is ElementRenderNode positioned)
+            {
+                PreserveButtonInsetPosition(positioned, positionedContainingX, positionedContainingY, context, displayList, childRangeStart);
+            }
+
             negativeLayer.Track(child, displayList, childRangeStart, context);
             paintOrder.Track(child, displayList, childRangeStart, context);
 
@@ -2597,9 +2602,32 @@ public sealed partial class HtmlRenderer
                 positionedContainingY: blockY,
                 positionedContainingWidth: blockWidth,
                 positionedContainingHeight: blockHeight);
+            PreserveButtonInsetPosition(piece.Element!, blockX, blockY, context, displayList, rangeStart);
             negativeLayer.Track(piece.Element!, displayList, rangeStart, context);
             paintOrder.Track(piece.Element!, displayList, rangeStart, context);
         }
+    }
+
+    private static void PreserveButtonInsetPosition(ElementRenderNode node, float containingX, float containingY, LayoutContext context, DisplayList displayList, int rangeStart)
+    {
+        if (displayList.Commands.Count == rangeStart ||
+            FindContainingBlockScope(containingX, containingY, context)?.ButtonInsetTransforms is not { } transforms)
+        {
+            return;
+        }
+
+        var style = GetOrCreateStyleMap(context, node.Ref, node.ComputedStyle);
+        if (!string.Equals(GetPosition(style), "absolute", StringComparison.OrdinalIgnoreCase) ||
+            (IsAutoOffset(style, "top") && IsAutoOffset(style, "bottom")))
+        {
+            return;
+        }
+
+        // Keep the child's paint order while cancelling the button's centering for this box.
+        var transform = new PushTransformCommand(RenderTransform2D.Identity);
+        displayList.InsertRange(rangeStart, [transform]);
+        displayList.PopTransform();
+        transforms.Add(transform);
     }
 
     /// <summary>

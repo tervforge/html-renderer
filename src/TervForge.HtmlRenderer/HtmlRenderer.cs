@@ -728,6 +728,7 @@ public sealed partial class HtmlRenderer
     private sealed record PositionedScope(ElementRenderNode? Container, float PaddingBoxX = float.NaN, float PaddingBoxY = float.NaN, bool IsBarrier = false, bool IsPage = false)
     {
         public List<DeferredPositionedBox> Boxes { get; } = [];
+        public List<PushTransformCommand>? ButtonInsetTransforms { get; init; }
     }
 
     /// <summary>
@@ -2546,7 +2547,14 @@ public sealed partial class HtmlRenderer
                     childPositionedContainingX, childPositionedContainingY, childPositionedContainingWidth, childPositionedContainingHeight, IsFlow: true);
             }
 
-            context.PositionedScopes.Push(actsAsContainingBlock ? new PositionedScope(node, childPositionedContainingX, childPositionedContainingY) : new PositionedScope(node));
+            var centerButtonContent = !float.IsNaN(resolvedContentHeight) && IsButtonWithContent(element, formControlKind) && !IsItemContainer(styleMap);
+            var flowScope = actsAsContainingBlock
+                ? new PositionedScope(node, childPositionedContainingX, childPositionedContainingY)
+                {
+                    ButtonInsetTransforms = centerButtonContent ? [] : null,
+                }
+                : new PositionedScope(node);
+            context.PositionedScopes.Push(flowScope);
 
             if (renderedLegend is not null)
             {
@@ -2587,13 +2595,28 @@ public sealed partial class HtmlRenderer
             // A button centers its content vertically in a box taller than the content (e.g. an
             // icon button stretched by `inset`), as browsers lay out a button's contents in an
             // anonymous box centered in it; a flex or grid button aligns its items itself.
-            if (!float.IsNaN(resolvedContentHeight) && IsButtonWithContent(element, formControlKind) && !IsItemContainer(styleMap))
+            if (centerButtonContent)
             {
                 var freeSpace = resolvedContentHeight - (childCursorY - contentY - contentOffsetY);
 
                 if (freeSpace > 0.5f)
                 {
-                    displayList.InsertRange(flowStart, [new PushTransformCommand(RenderTransform2D.Translate(0f, freeSpace / 2f))]);
+                    var offset = freeSpace / 2f;
+                    if (flowScope.ButtonInsetTransforms is { } insetTransforms)
+                    {
+                        foreach (var transform in insetTransforms)
+                        {
+                            displayList.ReplaceCommand(transform, new PushTransformCommand(RenderTransform2D.Translate(0f, -offset)));
+                        }
+                    }
+
+                    displayList.InsertRange(flowStart, [new PushTransformCommand(RenderTransform2D.Translate(0f, offset))]);
+                    for (var index = 0; index < negativeZIndexRanges.Count; index++)
+                    {
+                        var (start, count) = negativeZIndexRanges[index];
+                        negativeZIndexRanges[index] = (start + 1, count);
+                    }
+
                     displayList.PopTransform();
                 }
             }
