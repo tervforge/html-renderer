@@ -23,6 +23,11 @@ namespace TervForge.HtmlRenderer.CssParser.Parser
 
         private readonly CssParserOptions _options;
         private readonly IBrowsingContext _context;
+        // the declarations of a style attribute by its text (and quirks mode), as Blink shares the
+        // parsed inline style of elements with the same attributes: pages repeat the same few
+        private readonly Dictionary<(Boolean, String), ICssProperty[]> _inline = new();
+        private const Int32 MaxInlineEntries = 256;
+        private const Int32 MaxInlineLength = 256;
 
         #endregion
 
@@ -189,6 +194,55 @@ namespace TervForge.HtmlRenderer.CssParser.Parser
         #endregion
 
         #region Internal Methods
+
+        /// <summary>
+        /// Parses the text of a style attribute into declarations of its own, a copy of those of
+        /// the same text parsed before where there are any.
+        /// </summary>
+        internal ICssProperty[]? ParseInlineDeclarations(String text)
+        {
+            if (text.Length > MaxInlineLength || HasEventListener(EventNames.Error))
+            {
+                return ParseDeclaration(text)?.ToArray();
+            }
+
+            var key = (PresentationalHints.IsQuirksMode(_context.Active), text);
+            ICssProperty[]? parsed;
+
+            lock (_inline)
+            {
+                _inline.TryGetValue(key, out parsed);
+            }
+
+            if (parsed is null)
+            {
+                parsed = ParseDeclaration(text)?.ToArray();
+
+                if (parsed is null)
+                {
+                    return null;
+                }
+
+                lock (_inline)
+                {
+                    if (_inline.Count >= MaxInlineEntries)
+                    {
+                        _inline.Clear();
+                    }
+
+                    _inline[key] = parsed;
+                }
+            }
+
+            var copy = new ICssProperty[parsed.Length];
+
+            for (var i = 0; i < copy.Length; i++)
+            {
+                copy[i] = parsed[i] is CssProperty property ? property.Copy() : parsed[i];
+            }
+
+            return copy;
+        }
 
         internal ICssProperty? ParseProperty(String propertyText)
         {

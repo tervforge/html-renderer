@@ -119,6 +119,11 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
 
         #region Methods
 
+        /// <summary>
+        /// Gets a declaration of the same name and value of its own, e.g. for another element.
+        /// </summary>
+        internal CssProperty Copy() => new CssProperty(_name, _converter, _flags, _value, _important);
+
         private void SetValue(ICssValue value)
         {
             _value = value;

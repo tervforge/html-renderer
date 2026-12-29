@@ -212,7 +212,7 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
                 if (!String.IsNullOrEmpty(value))
                 {
                     var parser = _context.GetService<ICssParser>();
-                    var decl = parser?.ParseDeclaration(value);
+                    IEnumerable<ICssProperty> decl = parser is Parser.CssParser own ? own.ParseInlineDeclarations(value) : parser?.ParseDeclaration(value);
 
                     if (decl != null)
                     {

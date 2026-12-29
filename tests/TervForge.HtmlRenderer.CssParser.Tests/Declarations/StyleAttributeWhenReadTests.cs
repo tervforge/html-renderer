@@ -3,6 +3,7 @@ namespace TervForge.HtmlRenderer.CssParser.Tests.Declarations
 {
     using System.Linq;
     using TervForge.HtmlRenderer.CssParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser;
     using TervForge.HtmlRenderer.HtmlParser.Dom;
     using NUnit.Framework;
     using static CssConstructionFunctions;
@@ -74,6 +75,36 @@ namespace TervForge.HtmlRenderer.CssParser.Tests.Declarations
             Assert.AreEqual("width: 1px", records[0].PreviousValue);
             Assert.AreEqual("width: 2px", records[1].PreviousValue);
             Assert.AreEqual("width: 3px", box.GetAttribute("style"));
+        }
+
+        [Test]
+        public void ElementsWithTheSameStyleTextHaveDeclarationsOfTheirOwn()
+        {
+            var document = ParseDocument("<!DOCTYPE html><div id=a style='width: 1px; display: block'></div><div id=b style='width: 1px; display: block'></div>");
+            var a = document.GetElementById("a");
+            var b = document.GetElementById("b");
+
+            ((CssStyleDeclaration)a.GetStyle()).SetPropertyPriority("width", "important");
+            a.GetStyle().SetProperty("display", "flex");
+
+            Assert.AreEqual("important", a.GetStyle().GetPropertyPriority("width"));
+            Assert.AreEqual(string.Empty, b.GetStyle().GetPropertyPriority("width"));
+            Assert.AreEqual("block", b.GetStyle().GetPropertyValue("display"));
+            Assert.AreEqual("width: 1px; display: block", b.GetAttribute("style"));
+        }
+
+        [Test]
+        public async System.Threading.Tasks.Task TheSameStyleTextIsReadByTheModeOfTheDocument()
+        {
+            // one context, hence one parser and what it remembers, for both documents
+            var context = BrowsingContext.New(Configuration.Default.WithCss());
+            var quirks = await context.OpenAsync(r => r.Content("<div id=box style='width: 10'></div>"));
+            var inQuirks = quirks.GetElementById("box").GetStyle().GetPropertyValue("width");
+            var standards = await context.OpenAsync(r => r.Content("<!DOCTYPE html><div id=box style='width: 10'></div>"));
+            var inStandards = standards.GetElementById("box").GetStyle().GetPropertyValue("width");
+
+            Assert.AreEqual("10px", inQuirks);
+            Assert.AreEqual(string.Empty, inStandards);
         }
     }
 }
