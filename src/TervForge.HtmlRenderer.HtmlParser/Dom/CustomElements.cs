@@ -213,7 +213,7 @@ namespace TervForge.HtmlRenderer.HtmlParser.Dom
 
         private static CustomElementState GetState(Element element) => GetData(element)?.State ?? CustomElementState.Undefined;
 
-        private static CustomElementDefinition? GetDefinition(Element element) => GetData(element)?.Definition;
+        internal static CustomElementDefinition? GetDefinition(Element element) => GetData(element)?.Definition;
 
         internal static String? GetIsValue(Element element) => GetData(element)?.IsValue;
 

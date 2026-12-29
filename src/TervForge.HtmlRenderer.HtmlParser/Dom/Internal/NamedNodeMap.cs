@@ -186,6 +186,30 @@ namespace TervForge.HtmlRenderer.HtmlParser.Dom
             }
         }
 
+        /// <summary>
+        /// Sets the attribute with the given qualified name to a value that is only worked out when
+        /// something reads it, as a browser does with the style attribute that script changes
+        /// through element.style. Nobody is told: the caller is the one who keeps the value and
+        /// sees to it that no mutation observer or custom element waits on the change.
+        /// </summary>
+        internal void SetValueWhenRead(String qualifiedName, Func<String> value)
+        {
+            if (Find(qualifiedName) is not { } attr)
+            {
+                attr = new Attr(qualifiedName, String.Empty) { Container = this };
+                Add(attr);
+            }
+
+            attr.ChangeValueWhenRead(value);
+            _owner.Owner?.MarkMutated();
+        }
+
+        /// <summary>
+        /// Forgets the value of the attribute with the given qualified name that is still to be
+        /// worked out, if any, so the next change reports the value that was read last as the old one.
+        /// </summary>
+        internal void DropPendingValue(String qualifiedName) => Find(qualifiedName)?.DropPendingValue();
+
         private void ChangeValue(Attr attr, String value, Boolean suppressMutationObservers)
         {
             var oldValue = attr.Value;

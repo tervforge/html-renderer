@@ -13,7 +13,7 @@ namespace TervForge.HtmlRenderer.CssParser.Parser
     /// <summary>
     /// See http://dev.w3.org/csswg/css-syntax/#parsing for details.
     /// </summary>
-    sealed class CssBuilder
+    sealed partial class CssBuilder
     {
         #region Fields
 
@@ -993,14 +993,14 @@ namespace TervForge.HtmlRenderer.CssParser.Parser
         /// </summary>
         private String ApplyQuirks(String name, String value)
         {
-            var isNumbers = Regex.IsMatch(value, @"^\s*[+-]?(\d+\.?\d*|\.\d+)(\s+[+-]?(\d+\.?\d*|\.\d+))*\s*$");
-            var isHexColor = Regex.IsMatch(value, @"^\s*([0-9a-fA-F]{3}|[0-9a-fA-F]{6})\s*$");
+            var isNumbers = QuirkNumbers().IsMatch(value);
+            var isHexColor = QuirkHexColor().IsMatch(value);
 
             if ((isNumbers || isHexColor) && _context.CreateProperty(name) is CssProperty property)
             {
                 if (isNumbers && property.CanBeUnitless)
                 {
-                    return Regex.Replace(value, @"[+-]?(\d+\.?\d*|\.\d+)", "$0px");
+                    return QuirkNumber().Replace(value, "$0px");
                 }
 
                 if (isHexColor && property.CanBeHashless)
@@ -1011,6 +1011,16 @@ namespace TervForge.HtmlRenderer.CssParser.Parser
 
             return value;
         }
+
+        // generated, as every inline style of a page in quirks mode asks them
+        [GeneratedRegex(@"^\s*[+-]?(\d+\.?\d*|\.\d+)(\s+[+-]?(\d+\.?\d*|\.\d+))*\s*$")]
+        private static partial Regex QuirkNumbers();
+
+        [GeneratedRegex(@"^\s*([0-9a-fA-F]{3}|[0-9a-fA-F]{6})\s*$")]
+        private static partial Regex QuirkHexColor();
+
+        [GeneratedRegex(@"[+-]?(\d+\.?\d*|\.\d+)")]
+        private static partial Regex QuirkNumber();
 
         private void JumpToEnd(ref CssToken current)
         {

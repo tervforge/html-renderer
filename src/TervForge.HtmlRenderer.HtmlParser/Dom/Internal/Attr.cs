@@ -18,6 +18,8 @@ namespace TervForge.HtmlRenderer.HtmlParser.Dom
         private readonly String? _prefix;
         private readonly String? _namespace;
         private String _value;
+        // what works out the value when it is first read, see NamedNodeMap.SetValueWhenRead
+        private Func<String>? _pending;
 
         #endregion
 
@@ -95,7 +97,7 @@ namespace TervForge.HtmlRenderer.HtmlParser.Dom
         /// <summary>
         /// Gets if the value is given or not.
         /// </summary>
-        public Boolean Specified => !String.IsNullOrEmpty(_value);
+        public Boolean Specified => !String.IsNullOrEmpty(Value);
 
         /// <summary>
         /// Gets the attribute's fully qualified name.
@@ -115,10 +117,19 @@ namespace TervForge.HtmlRenderer.HtmlParser.Dom
         /// </summary>
         public String Value
         {
-            get => _value;
+            get
+            {
+                if (_pending is { } pending)
+                {
+                    _pending = null;
+                    _value = pending();
+                }
+
+                return _value;
+            }
             set
             {
-                var oldValue = _value;
+                var oldValue = Value;
                 _value = value;
                 Container?.RaiseChangedEvent(this, value, oldValue);
             }
@@ -203,7 +214,21 @@ namespace TervForge.HtmlRenderer.HtmlParser.Dom
         /// <summary>
         /// Sets the value without notifying; the map that calls this does its own bookkeeping.
         /// </summary>
-        internal void ChangeValue(String value) => _value = value;
+        internal void ChangeValue(String value)
+        {
+            _pending = null;
+            _value = value;
+        }
+
+        /// <summary>
+        /// Lets the value be worked out when it is first read, until it is set otherwise.
+        /// </summary>
+        internal void ChangeValueWhenRead(Func<String> value) => _pending = value;
+
+        /// <summary>
+        /// Forgets a value that is still to be worked out, keeping the one that was read last.
+        /// </summary>
+        internal void DropPendingValue() => _pending = null;
 
         /// <summary>
         /// Checks if the attribute equals another attribute.
@@ -222,7 +247,7 @@ namespace TervForge.HtmlRenderer.HtmlParser.Dom
             var result = 1;
 
             result = result * prime + _localName.GetHashCode();
-            result = result * prime + (_value ?? String.Empty).GetHashCode();
+            result = result * prime + (Value ?? String.Empty).GetHashCode();
             result = result * prime + (_namespace ?? String.Empty).GetHashCode();
 
             return result;
@@ -232,7 +257,7 @@ namespace TervForge.HtmlRenderer.HtmlParser.Dom
 
         #region INode Implementation
 
-        INode INode.Clone(Boolean deep) => new Attr(_prefix, _localName, _value, _namespace);
+        INode INode.Clone(Boolean deep) => new Attr(_prefix, _localName, Value, _namespace);
 
         Boolean INode.Equals(INode otherNode) => otherNode is IAttr attr && Equals(attr);
 

@@ -1520,6 +1520,36 @@ namespace TervForge.HtmlRenderer.HtmlParser.Dom
         }
 
         /// <summary>
+        /// Sets an attribute to a value that is only worked out when something reads it, as a
+        /// browser does with the style attribute after script changes element.style: a page that
+        /// writes styles in a loop then pays for the text once, when it is read, instead of on every
+        /// write. Sets the value at once instead when someone has to be told of the change now, i.e.
+        /// a mutation observer or a custom element, and for an element of another implementation.
+        /// </summary>
+        /// <param name="element">The element to host the attribute.</param>
+        /// <param name="name">The qualified name of the attribute, e.g. style.</param>
+        /// <param name="value">Gives the value when it is read; called at most once per change.</param>
+        public static void SetAttributeWhenRead(this IElement element, String name, Func<String> value)
+        {
+            // shortcut: host attribute observers are not told either; none watches style today
+            if (element is Element own && own.Owner is { } owner && !owner.HasMutationObservers && CustomElementRegistry.GetDefinition(own) is null)
+            {
+                own.Attributes.SetValueWhenRead(name, value);
+            }
+            else
+            {
+                if (element is Element known)
+                {
+                    // shortcut: the old value an observer sees is the one read last, not the text
+                    // between later unread writes; exact would need the text before each write
+                    known.Attributes.DropPendingValue(name);
+                }
+
+                element.SetAttribute(name, value());
+            }
+        }
+
+        /// <summary>
         /// Faster way of setting the (known) attribute.
         /// </summary>
         /// <param name="element">The element to host the attribute.</param>

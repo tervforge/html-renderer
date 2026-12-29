@@ -46,6 +46,12 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
 
         public event Action<String> Changed;
 
+        /// <summary>
+        /// Tells the element whose style attribute this declaration is of a change, without the
+        /// text: the element works that out only when the attribute is read.
+        /// </summary>
+        internal Action AttributeChanged;
+
         #endregion
 
         #region ctor
@@ -1491,6 +1497,7 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
             if (!_updating)
             {
                 _updating = true;
+                AttributeChanged?.Invoke();
                 Changed?.Invoke(CssText);
                 _updating = false;
             }

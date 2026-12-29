@@ -3371,6 +3371,12 @@ namespace TervForge.HtmlRenderer.CssParser
         };
 
         /// <summary>
+        /// Gets the names of the registered properties, e.g. for the attributes a script sees
+        /// on a CSSStyleDeclaration.
+        /// </summary>
+        public IEnumerable<String> KnownPropertyNames => _declarations.Keys;
+
+        /// <summary>
         /// Registers a new declaration for the given name. Throws an exception if another
         /// declaration for the given property name is already added.
         /// </summary>

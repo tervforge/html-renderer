@@ -55,7 +55,8 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
             {
                 var style = new CssStyleDeclaration(context);
                 style.Update(source ?? element.GetAttribute(AttributeNames.Style));
-                style.Changed += value => element.SetAttribute(AttributeNames.Style, value);
+                Func<String> text = () => style.CssText;
+                style.AttributeChanged = () => element.SetAttributeWhenRead(AttributeNames.Style, text);
                 return style;
             }
 

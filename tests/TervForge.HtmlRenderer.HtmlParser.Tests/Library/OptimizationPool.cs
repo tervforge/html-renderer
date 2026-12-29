@@ -89,6 +89,25 @@ namespace TervForge.HtmlRenderer.HtmlParser.Tests.Library
         }
 
         [Test]
+        public void FourBuildersObtainedAtOnceAreAllReused()
+        {
+            var first = new[] { StringBuilderPool.Obtain(), StringBuilderPool.Obtain(), StringBuilderPool.Obtain(), StringBuilderPool.Obtain() };
+
+            foreach (var sb in first)
+            {
+                sb.ToPool();
+            }
+
+            var second = new[] { StringBuilderPool.Obtain(), StringBuilderPool.Obtain(), StringBuilderPool.Obtain(), StringBuilderPool.Obtain() };
+
+            foreach (var sb in second)
+            {
+                Assert.Contains(sb, first);
+                sb.ToPool();
+            }
+        }
+
+        [Test]
         public void DiscardLargeStringBuilderInstances()
         {
             var newLimit = _defaultLimit / 2;
@@ -145,7 +164,7 @@ namespace TervForge.HtmlRenderer.HtmlParser.Tests.Library
         }
 
         [Test]
-        public void StringBuilderDoesNotAddSmallerInstances()
+        public void StringBuilderKeepsSmallerInstancesWhileThereIsRoom()
         {
             StringBuilderPool.MaxCount = 4;
             var sb1 = StringBuilderPool.Obtain();
@@ -160,6 +179,7 @@ namespace TervForge.HtmlRenderer.HtmlParser.Tests.Library
             sb3.ToPool();
             sb4.Capacity = 4096;
             sb4.ToPool();
+            Assert.AreEqual(4096, StringBuilderPool.Obtain().Capacity);
             Assert.AreEqual(8192, StringBuilderPool.Obtain().Capacity);
             Assert.AreEqual(2048, StringBuilderPool.Obtain().Capacity);
             Assert.AreEqual(1024, StringBuilderPool.Obtain().Capacity);

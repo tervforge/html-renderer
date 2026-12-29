@@ -301,7 +301,8 @@ namespace TervForge.HtmlRenderer.CssParser.Parser
 
         private T? Parse<T>(String source, Func<CssBuilder, CssToken, T> create)
         {
-            var tokenizer = CreateTokenizer(source);
+            // the tokens are strings of their own, so its pooled buffers can go back right after
+            using var tokenizer = CreateTokenizer(source);
             var token = tokenizer.Get();
             var builder = new CssBuilder(_options, tokenizer, _context);
             T? rule;
@@ -316,7 +317,7 @@ namespace TervForge.HtmlRenderer.CssParser.Parser
 
         private T? Parse<T>(String source, Func<CssBuilder, CssToken, Tuple<T, CssToken>> create)
         {
-            var tokenizer = CreateTokenizer(source);
+            using var tokenizer = CreateTokenizer(source);
             var token = tokenizer.Get();
             var builder = new CssBuilder(_options, tokenizer, _context);
             Tuple<T, CssToken> pair;

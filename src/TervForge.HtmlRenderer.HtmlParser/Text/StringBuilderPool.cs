@@ -114,8 +114,10 @@ namespace TervForge.HtmlRenderer.HtmlParser.Text
                     {
                         DropMinimum(sb);
                     }
-                    else if (current < Math.Min(2, _count) || _builder.Peek().Capacity < sb.Capacity)
+                    else
                     {
+                        // Kept whatever its size while there is room: a parse holds three or four at once,
+                        // and dropping the third as no larger than the top made every parse allocate one.
                         _builder.Push(sb);
                     }
                 }
