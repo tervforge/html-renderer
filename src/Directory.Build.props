@@ -1,5 +1,8 @@
 <Project>
   <PropertyGroup>
+    <!-- In Debug builds too: laying out a large page takes about twice as long without. Pass
+         -p:Optimize=false to step through the renderer. -->
+    <Optimize Condition="'$(Optimize)' == ''">true</Optimize>
     <!-- Keep the package version aligned with docs/CHANGELOG.md. -->
     <Version>0.11.8-preview.2</Version>
     <Authors>TervForge</Authors>

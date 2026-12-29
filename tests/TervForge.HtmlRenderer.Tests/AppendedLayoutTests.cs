@@ -170,6 +170,105 @@ public sealed class AppendedLayoutTests
         }
     }
 
+    // pages append blocks to measure them, and remove them again
+    [Theory]
+    [InlineData("<div class=\"out\">first</div>", "<div class=\"box\">measured</div>", true)]
+    [InlineData("<div class=\"out\">first</div>", "<div></div>", true)]
+    [InlineData("<div class=\"out\">first</div>", "<div class=\"box\">one</div>\n<div></div><p>two</p>", true)]
+    // a rule for the last child that matches neither the blocks that stay
+    [InlineData("<style>p b:last-child, .box:last-child, div:not(:last-child).x, .box > :last-child, p :nth-last-child(2n + 1) { color: red }</style><div class=\"out\">first</div>", "<div class=\"box\">measured</div>", true)]
+    // nor may it match them, before or after
+    [InlineData("<style>.out:last-child { color: red }</style><div class=\"out\">first</div>", "<div class=\"box\">measured</div>", false)]
+    [InlineData("<style>.out:not(.x:last-child b) { color: red }</style><div class=\"out\">first</div>", "<div class=\"box\">measured</div>", false)]
+    // the boxes after a removed one move
+    [InlineData("<div class=\"out\">first</div>", "<div class=\"box\" id=\"gone\">one</div><p>stays</p>", false)]
+    [InlineData("<div class=\"out\">first</div>", "<div id=\"gone\"></div><p>stays</p>", true)]
+    public async Task RemovedBlocksLeaveThePageAsLaidOut(string start, string added, bool isKept)
+    {
+        var (document, device) = await OpenAsync(start);
+        var state = State(document);
+        _ = document.DocumentElement!.GetScrollWidth();
+        var layout = state.GetLayoutSnapshot(document);
+        var count = document.Body!.ChildNodes.Length;
+
+        for (var round = 0; round < 3; round++)
+        {
+            Append(document, added);
+            await AssertLaidOutAsync(document, device, state.TakeFullPageLayout(document));
+            Remove(document, count);
+            await AssertLaidOutAsync(document, device, state.TakeFullPageLayout(document));
+
+            while (document.Body.ChildNodes.Length > count)
+            {
+                document.Body.LastChild!.RemoveFromParent();
+            }
+
+            await AssertLaidOutAsync(document, device, state.TakeFullPageLayout(document));
+        }
+
+        Assert.Equal(isKept, ReferenceEquals(layout, state.GetLayoutSnapshot(document)));
+    }
+
+    // shown for a frame in between, or never
+    [Theory]
+    [InlineData(true, "<div class=\"out\">first</div>")]
+    [InlineData(false, "<div class=\"out\">first</div>")]
+    // the only blocks of the flow, as in an app whose root is positioned
+    [InlineData(true, "<style>body { margin: 0 !important }</style><div class=\"raised\" style=\"position: absolute; top: 100px\">app</div>")]
+    [InlineData(false, "<style>body { margin: 0 !important }</style><div class=\"raised\" style=\"position: absolute; top: 100px\">app</div>")]
+    public async Task AFrameShowsTheBlocksLeft(bool isShown, string start)
+    {
+        var (document, _) = await OpenAsync(start);
+        var harness = document.Context.GetDomHarness();
+        harness.PrepareFrame();
+        var count = document.Body!.ChildNodes.Length;
+
+        foreach (var added in new[] { "<div style=\"background: red\">one</div><div></div>", "<div style=\"height: 400px\"></div>", "<div class=\"out\">two</div>" })
+        {
+            Append(document, added);
+            await AssertShownAsync(isShown);
+            document.Body.LastChild!.RemoveFromParent();
+            await AssertShownAsync(isShown);
+            Append(document, "<div>three</div>");
+            await AssertShownAsync(isShown);
+
+            while (document.Body.ChildNodes.Length > count)
+            {
+                document.Body.LastChild!.RemoveFromParent();
+                _ = document.Body.GetBoundingClientRect();
+            }
+
+            await AssertShownAsync(true);
+        }
+
+        async Task AssertShownAsync(bool isFrame)
+        {
+            var (expected, _) = await OpenAsync(document.Body!.InnerHtml);
+            Assert.Equal(Boxes(expected), Boxes(document));
+
+            if (isFrame)
+            {
+                var updated = harness.UpdateFrame();
+                Assert.NotNull(updated);
+                Assert.Equal(expected.Context.GetDomHarness().PrepareFrame().Rasterize().Data, updated.Rasterize().Data);
+            }
+        }
+    }
+
+    private static void Remove(IDocument document, int count)
+    {
+        var gone = document.GetElementById("gone");
+
+        if (gone is not null)
+        {
+            gone.RemoveFromParent();
+        }
+        else if (document.Body!.ChildNodes.Length > count)
+        {
+            document.Body.LastChild!.RemoveFromParent();
+        }
+    }
+
     private static async Task AssertLaidOutAsync(IDocument document, DefaultRenderDevice device, (Rendering.DisplayList DisplayList, double ContentHeight)? appended)
     {
         var (expected, expectedDevice) = await OpenAsync(document.Body!.InnerHtml, document.Context.GetDomHarness().IsTextSelectionEnabled);

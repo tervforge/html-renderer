@@ -241,7 +241,8 @@ public sealed partial class HtmlRenderer
         float PositionedContainingWidth,
         float PositionedContainingHeight,
         float PaddingBoxHeight = float.NaN,
-        bool IsFlow = false);
+        bool IsFlow = false,
+        bool SuppressesFirstTopMargin = false);
 
     private static void RecordLayoutEntry(
         LayoutCapture capture,
@@ -449,13 +450,13 @@ public sealed partial class HtmlRenderer
         /// Gets if all that changed since the frame is painted again only (see TryRepaint), which
         /// leaves the boxes and what can be hit where they are.
         /// </summary>
-        public bool IsRepaintOnly => _relayouts.Count == 0 && _appended.Count == 0 && !_repaintsChangeHitTesting && _rendered.Count == 0;
+        public bool IsRepaintOnly => _relayouts.Count == 0 && _appended.Count == 0 && !_repaintsChangeHitTesting && _rendered.Count == 0 && !_flowEndChanged;
 
         /// <summary>
         /// Gets if the boxes are where the frame has them (all that changed since is painted again
         /// only, maybe under another transform), which leaves the height of the page as it was.
         /// </summary>
-        public bool KeepsBoxes => _relayouts.Count == 0 && _appended.Count == 0 && _rendered.Count == 0 && _moves.Count == 0 && _grown.Count == 0;
+        public bool KeepsBoxes => _relayouts.Count == 0 && _appended.Count == 0 && _rendered.Count == 0 && _moves.Count == 0 && _grown.Count == 0 && !_flowEndChanged;
 
         /// <summary>
         /// Gets if a box painted again since the frame only changed its transform, opacity or filter
@@ -484,6 +485,9 @@ public sealed partial class HtmlRenderer
         // the commands of the children appended to the body since the frame (see TryPatch)
         private readonly List<RenderCommand> _appended = [];
         private readonly List<RaisedChild> _appendedRelative = [];
+        // if children appended to the body or removed from its end since the frame changed how tall the
+        // page is, or what it shows or can be hit
+        private bool _flowEndChanged;
 
         /// <summary>
         /// Gets the display list of the whole page and its height, as laid out to read geometry
@@ -516,8 +520,9 @@ public sealed partial class HtmlRenderer
             _metrics = metrics as Dictionary<IElement, ElementLayoutMetrics> ?? new Dictionary<IElement, ElementLayoutMetrics>(metrics, ReferenceEqualityComparer.Instance);
             _pageMetrics = layoutScrollY == 0f ? _metrics : new Dictionary<IElement, ElementLayoutMetrics>(_metrics.Count, ReferenceEqualityComparer.Instance);
             // a partial layout is never updated (see TryUpdate), which compares them
+            _followingMatches = pass.IsCutOff || pass.BuiltNodes is not null ? null : MatchFollowingSiblings();
             _relationalMatches = pass.IsCutOff || pass.BuiltNodes is not null ? [] : GetSiblingSelectors().RelationalCompounds
-                .Select(compound => TryMatchAll(document, compound))
+                .Select(compound => TryMatchAll(document, compound, document.All))
                 .ToList();
 
             if (!ReferenceEquals(_pageMetrics, _metrics))
@@ -536,7 +541,7 @@ public sealed partial class HtmlRenderer
         /// Gets if this is a frame's layout that still looks the same: all boxes laid out again
         /// since were not rendered in the frame and are not now.
         /// </summary>
-        public bool IsUnchangedSinceFrame => _isFrameLayout && _appended.Count == 0 && _repaints.Count == 0 && _recolors.Count == 0 && _effects.Count == 0 && _rendered.Values.All(rendered => !rendered.Before && !rendered.Now);
+        public bool IsUnchangedSinceFrame => _isFrameLayout && _appended.Count == 0 && !_flowEndChanged && _repaints.Count == 0 && _recolors.Count == 0 && _effects.Count == 0 && _rendered.Values.All(rendered => !rendered.Before && !rendered.Now);
 
         /// <summary>Gets if this is a frame's layout (see <see cref="TryPatch"/>).</summary>
         public bool IsFrameLayout => _isFrameLayout;
@@ -568,7 +573,7 @@ public sealed partial class HtmlRenderer
                 return false;
             }
 
-            if (_appended.Count > 0)
+            if (_appended.Count > 0 || _flowEndChanged)
             {
                 if (!TryInsertAppended(displayList, _appended))
                 {
@@ -576,6 +581,7 @@ public sealed partial class HtmlRenderer
                 }
 
                 _appended.Clear();
+                _flowEndChanged = false;
             }
 
             for (var index = 0; index < _relayouts.Count; index++)
@@ -592,6 +598,11 @@ public sealed partial class HtmlRenderer
                     if (IndexOf(displayList, range.First) is not (>= 0 and var start) || start + range.Count > displayList.Commands.Count)
                     {
                         return false;
+                    }
+
+                    if (after.Count == 0)
+                    {
+                        KeepFlowEnd(displayList, start, range.Count);
                     }
 
                     displayList.ReplaceRange(start, range.Count, after);
@@ -1738,9 +1749,19 @@ public sealed partial class HtmlRenderer
                 return false;
             }
 
-            if (restyled is not { Count: > 0 } && TryAppend(window, records, fullPage))
+            if (records.Any(record => record.Type == "childList" && record.Target == _document.Body))
             {
-                return true;
+                if (!TryUpdateFlowEnd(window, records, restyled is { Count: > 0 } ? null : fullPage, out var others))
+                {
+                    return false;
+                }
+
+                if (others.Count == 0 && restyled is not { Count: > 0 })
+                {
+                    return true;
+                }
+
+                records = others;
             }
 
             var roots = new List<IElement>();
@@ -1900,34 +1921,68 @@ public sealed partial class HtmlRenderer
                 s_layoutPass.Value = previousPass;
             }
 
-            return true;
+            // the boxes of the frame are moved before those appended since are painted (see TryPatch)
+            return !_isFrameLayout || (_moves.Count == 0 && _grown.Count == 0) || (_appended.Count == 0 && !_flowEndChanged);
         }
 
-        // the structural pseudo-classes that look at the siblings after an element
-        private static readonly string[] s_followingSiblingPseudoClasses =
-            [":last-child", ":only-child", ":nth-last-child", ":last-of-type", ":only-of-type", ":nth-last-of-type"];
+        // the children of the body each selector looking at the siblings after an element matched as laid
+        // out (null if it cannot be matched), which one appended or removed changes
+        private List<(ISelector? Compound, HashSet<IElement>? Matches)>? _followingMatches;
 
-        // if a rule styles an element by the siblings after it, which an appended one changes
-        private bool? _refersToFollowingSiblings;
+        private List<(ISelector? Compound, HashSet<IElement>? Matches)> MatchFollowingSiblings() =>
+            GetSiblingSelectors().FollowingSiblingSelectors
+                .Select(selector => NestsSelectors(selector) ? (null, null) : TryMatchAll(_document, selector, _document.Body?.Children.AsEnumerable() ?? []))
+                .ToList();
 
-        private static bool RefersToFollowingSiblings(IEnumerable<ICssRule> rules) => rules.Any(rule => rule switch
+        // the formulas of `:nth-child()` and the like, whose plus is no combinator
+        private static readonly Regex s_nthFormulas = new(@":nth-[a-z-]+\([^()]*\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        // if a selector has another one with a combinator inside (e.g. `:not(li:last-child a)`), so that
+        // what it matches among the children of the body does not tell what it matches in them
+        private static bool NestsSelectors(string selector)
         {
-            ICssStyleRule style => s_followingSiblingPseudoClasses.Any(pseudoClass => style.SelectorText?.Contains(pseudoClass, StringComparison.OrdinalIgnoreCase) == true) ||
-                RefersToFollowingSiblings(style.Rules),
-            ICssGroupingRule group => RefersToFollowingSiblings(group.Rules),
-            ICssImportRule { Sheet: { } sheet } => RefersToFollowingSiblings(sheet.Rules),
-            _ => false,
-        });
+            if (selector.Contains('&') || selector.Contains(" of ", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            var depth = 0;
+            var previous = '(';
+            var hasGap = false;
+
+            foreach (var c in s_nthFormulas.Replace(selector, string.Empty))
+            {
+                if (char.IsWhiteSpace(c))
+                {
+                    hasGap = true;
+                    continue;
+                }
+
+                if (depth > 0 && (c is '>' or '+' or '~' || (hasGap && previous is not (',' or '(') && c is not (',' or ')'))))
+                {
+                    return true;
+                }
+
+                depth += c is '(' ? 1 : c is ')' ? -1 : 0;
+                previous = c;
+                hasGap = false;
+            }
+
+            return false;
+        }
 
         /// <summary>
         /// Lays out blocks appended to the end of the body on their own, from where the flow of the
-        /// body ended (a log or the output of a script grows that way): the boxes before them stay,
-        /// and the body, the root element and the canvas grow by what they add. Only for blocks of
-        /// an ordinary flow, in a body (and root) whose height and paint follow its content.
+        /// body ended (a log or the output of a script grows that way), after taking away those
+        /// removed from it (pages append blocks to measure them): the boxes before them stay,
+        /// and the body, the root element and the canvas change by what they add or leave. Only for
+        /// blocks of an ordinary flow, in a body (and root) whose height and paint follow its content.
         /// </summary>
         /// <param name="fullPage">The display list of the whole page to add their commands to, if one is kept.</param>
-        private bool TryAppend(IWindow window, IReadOnlyList<IMutationRecord> records, (DisplayList List, Dictionary<IElement, ElementLayoutMetrics> Captured)? fullPage)
+        /// <param name="others">The records of changes elsewhere in the page, which are not taken in.</param>
+        private bool TryUpdateFlowEnd(IWindow window, IReadOnlyList<IMutationRecord> records, (DisplayList List, Dictionary<IElement, ElementLayoutMetrics> Captured)? fullPage, out List<IMutationRecord> others)
         {
+            others = [];
             var body = _document.Body;
             var root = _document.DocumentElement;
 
@@ -1936,8 +1991,7 @@ public sealed partial class HtmlRenderer
                 container.TextStyle.WritingMode != WritingModeKind.HorizontalTb || container.TextStyle.FlowMode != WritingModeKind.HorizontalTb ||
                 !_metrics.TryGetValue(root, out var rootBox) || rootBox.OwnBox is not { } rootOwnBox || _stickies.Count > 0 ||
                 !_context.StyleMapCache.TryGetValue(body, out var bodyStyle) || !_context.StyleMapCache.TryGetValue(root, out var rootStyle) ||
-                !FollowsContent(bodyStyle) || !FollowsContent(rootStyle) || !KeepsRelationalMatches(body) ||
-                (_refersToFollowingSiblings ??= RefersToFollowingSiblings(_document.StyleSheets.OfType<ICssStyleSheet>().SelectMany(sheet => sheet.Rules))))
+                !FollowsContent(bodyStyle) || !FollowsContent(rootStyle) || !KeepsRelationalMatches(body) || _followingMatches is null)
             {
                 return false;
             }
@@ -1947,32 +2001,51 @@ public sealed partial class HtmlRenderer
             // records change the body's children, and FindLayoutRoot never lays out the body on its own, so the
             // layout is dropped and the page laid out anew. Keep it so when changing either.
             var added = new HashSet<INode>(ReferenceEqualityComparer.Instance);
+            var removed = new HashSet<INode>(ReferenceEqualityComparer.Instance);
 
             foreach (var record in records)
             {
-                if (ChangesStyleSheets(record) || (record.Target == body && record.Type != "childList"))
+                if (record.Target != body)
+                {
+                    continue;
+                }
+
+                if (ChangesStyleSheets(record) || record.Type != "childList")
                 {
                     return false;
                 }
 
-                if (record.Type == "childList" && record.Target == body)
+                foreach (var node in record.Added)
                 {
-                    if (record.Removed.Length > 0)
+                    added.Add(node);
+                }
+
+                foreach (var node in record.Removed)
+                {
+                    removed.Add(node);
+
+                    // boxes after it that stay would move, unless it left no trace (see TryRemoveFromFlowEnd)
+                    if (!IsNeutral(node) && FollowingSiblings(record.NextSibling).Any(next => next is IElement element && next.Parent == body && _metrics.ContainsKey(element)))
                     {
                         return false;
-                    }
-
-                    foreach (var node in record.Added)
-                    {
-                        added.Add(node);
                     }
                 }
             }
 
+            added.RemoveWhere(node => node.Parent != body);
+
             // what changed inside the appended children since is laid out with them
-            foreach (var record in records)
+            others = records.Where(record => record.Target != body && !record.Target.GetAncestors().Prepend(record.Target).Any(added.Contains)).ToList();
+
+            if (others.Count > 0)
             {
-                if (record.Target != body && !record.Target.GetAncestors().Prepend(record.Target).Any(added.Contains))
+                fullPage = null;
+            }
+
+            // the children that stay are styled as they were
+            foreach (var (compound, matches) in _followingMatches)
+            {
+                if (matches is null || body.Children.Any(child => !added.Contains(child) && compound!.Match(child, child) != matches.Contains(child)))
                 {
                     return false;
                 }
@@ -1987,7 +2060,7 @@ public sealed partial class HtmlRenderer
                 first--;
             }
 
-            if (added.Count != children.Length - first || first == 0)
+            if (added.Count != children.Length - first)
             {
                 return false;
             }
@@ -2019,7 +2092,8 @@ public sealed partial class HtmlRenderer
                     case IElement element when _entries.TryGetValue(element, out var entry) && entry.IsInFlow && entry.Result is { LeftNoFloats: true } result:
                         end = result;
                         break;
-                    case IElement element when !_metrics.ContainsKey(element):
+                    // out of the flow, or without a box
+                    case IElement element when _entries.TryGetValue(element, out var entry) ? !entry.IsInFlow : !_metrics.ContainsKey(element):
                         break;
                     case IText text when string.IsNullOrWhiteSpace(text.Data):
                     case IComment:
@@ -2030,6 +2104,25 @@ public sealed partial class HtmlRenderer
             }
 
             if (end is null)
+            {
+                // nothing is left in the flow: it is where it started, in a body no margin collapses through
+                if (ParseLength(bodyStyle, "margin-top", container.ContentWidth, 0f, allowAuto: false) != 0f || ParseLength(bodyStyle, "margin-bottom", container.ContentWidth, 0f, allowAuto: false) != 0f)
+                {
+                    return false;
+                }
+
+                end = new FlowResult(container.ContentY, 0f, container.SuppressesFirstTopMargin, TextIndentConsumed: false, LeftNoFloats: true);
+            }
+
+            // the list may be shown by the host
+            if (fullPage is { List: var shown } && removed.Count > 0)
+            {
+                var copy = new DisplayList { Fonts = shown.Fonts };
+                copy.InsertRange(0, shown.Commands);
+                fullPage = (copy, fullPage.Value.Captured);
+            }
+
+            if (!TryRemoveFromFlowEnd(removed.OfType<IElement>(), end, fullPage, out var endBefore))
             {
                 return false;
             }
@@ -2064,7 +2157,9 @@ public sealed partial class HtmlRenderer
                     var styleMap = GetOrCreateStyleMap(_context, element, node.ComputedStyle);
 
                     if (IsOutOfFlowPositioned(styleMap) || IsFloated(styleMap) || IsStickyPositioned(styleMap) || HasExplicitZIndex(styleMap) ||
-                        ClassifyFlowChild(node, _context) != FlowChildKind.Block || ReachesOutOfItsSubtree(node))
+                        ClassifyFlowChild(node, _context) != FlowChildKind.Block || ReachesOutOfItsSubtree(node) ||
+                        // the body takes the top margin of its first block, and moves by it
+                        (suppressNextBlockTopMargin && GetCollapsedTopMargin(node, container.ContentWidth, _context) != 0f))
                     {
                         return false;
                     }
@@ -2106,9 +2201,9 @@ public sealed partial class HtmlRenderer
             var collapsesThrough = bodyBox.BorderBottom <= 0f && bodyBox.PaddingBottom <= 0f &&
                 !EstablishesBlockFormattingContext(bodyStyle, false, false, false, false);
             var bodyMarginBottom = ParseLength(bodyStyle, "margin-bottom", container.ContentWidth, 0f, allowAuto: false);
-            var bodyGrowth = cursorY - end.CursorY + (collapsesThrough ? 0f : previousBlockMarginBottom - end.PreviousBlockMarginBottom);
+            var bodyGrowth = cursorY - endBefore.CursorY + (collapsesThrough ? 0f : previousBlockMarginBottom - endBefore.PreviousBlockMarginBottom);
             var rootGrowth = bodyGrowth + (collapsesThrough
-                ? CollapseMargins(bodyMarginBottom, previousBlockMarginBottom) - CollapseMargins(bodyMarginBottom, end.PreviousBlockMarginBottom)
+                ? CollapseMargins(bodyMarginBottom, previousBlockMarginBottom) - CollapseMargins(bodyMarginBottom, endBefore.PreviousBlockMarginBottom)
                 : 0f);
 
             var laidOut = AddHitTestLayers(capture.Snapshot(), _context);
@@ -2142,6 +2237,8 @@ public sealed partial class HtmlRenderer
             }
 
             _canvas = _canvas is { } canvas ? canvas with { ContentBottom = canvas.ContentBottom + rootGrowth } : null;
+            _followingMatches = MatchFollowingSiblings();
+            _flowEndChanged |= _isFrameLayout && (bodyGrowth != 0f || rootGrowth != 0f || laidOut.Values.Any(HasArea));
 
             if (fullPage is var (list, capturedMetrics))
             {
@@ -2154,7 +2251,7 @@ public sealed partial class HtmlRenderer
                 }
 
                 _fullPage = (patched, capturedMetrics);
-                _fullPageHeight = _fullPageHeight is { } height
+                _fullPageHeight = _fullPageHeight is { } height && removed.Count == 0
                     ? Math.Max(height, GetIntrinsicContentHeight(_document, capturedMetrics, _context.StyleMapCache, laidOut.Keys.Append(body).Where(capturedMetrics.ContainsKey)))
                     : null;
             }
@@ -2164,6 +2261,146 @@ public sealed partial class HtmlRenderer
             }
 
             return true;
+        }
+
+        private static bool HasArea(ElementLayoutMetrics metrics) => metrics is { BorderBoxWidth: > 0f, BorderBoxHeight: > 0f };
+
+        private static IEnumerable<INode> FollowingSiblings(INode? node)
+        {
+            for (; node is not null; node = node.NextSibling)
+            {
+                yield return node;
+            }
+        }
+
+        // a removed node the flow went on after as if it had not been there
+        private bool IsNeutral(INode node) => node switch
+        {
+            IElement element => _entries.TryGetValue(element, out var entry)
+                ? !entry.IsInFlow || (entry.Result is { } result && IsAt(entry, result))
+                : !_metrics.ContainsKey(element),
+            IText text => string.IsNullOrWhiteSpace(text.Data),
+            _ => true,
+        };
+
+        // if the flow was there before the block was laid out (blocks don't pass on if a text indent is taken)
+        private static bool IsAt(LayoutEntry entry, FlowResult state) => entry.CursorY == state.CursorY &&
+            entry.PreviousBlockMarginBottom == state.PreviousBlockMarginBottom && entry.SuppressNextBlockTopMargin == state.SuppressNextBlockTopMargin;
+
+        /// <summary>
+        /// Takes the boxes of children removed from the body away, if they were the last ones of its flow.
+        /// </summary>
+        /// <param name="removed">The removed children.</param>
+        /// <param name="end">Where the flow ends without them.</param>
+        /// <param name="fullPage">The display list of the whole page to take their commands from, if one is kept.</param>
+        /// <param name="endBefore">Where the flow ended with them.</param>
+        private bool TryRemoveFromFlowEnd(IEnumerable<IElement> removed, FlowResult end, (DisplayList List, Dictionary<IElement, ElementLayoutMetrics> Captured)? fullPage, out FlowResult endBefore)
+        {
+            endBefore = end;
+            var inFlow = new List<LayoutEntry>();
+
+            foreach (var element in removed)
+            {
+                if (!_entries.TryGetValue(element, out var entry))
+                {
+                    // laid out along with the others (e.g. a float or a line of text), or not at all
+                    if (_metrics.ContainsKey(element))
+                    {
+                        return false;
+                    }
+
+                    continue;
+                }
+
+                if (!entry.HasBox)
+                {
+                    Drop(element, entry);
+                    continue;
+                }
+
+                // shortcut: a removed box out of the flow (e.g. a closed popup) takes a full layout; take its
+                // commands out as well when pages do this often
+                if (!entry.IsInFlow || entry.Result is not { LeftNoFloats: true } || ReachesOutOfItsSubtree(entry.Node) ||
+                    (entry.SuppressNextBlockTopMargin && entry.AbsorbedTopMargin != 0f) ||
+                    _bodyFlow!.Raised.Concat(_appendedRelative).Any(raised => raised.Element == element))
+                {
+                    return false;
+                }
+
+                inFlow.Add(entry);
+            }
+
+            // those that left no trace, wherever they were, then one after the other from the new end to the old one
+            while (inFlow.Count > 0)
+            {
+                var state = endBefore;
+                var neutral = inFlow.Find(entry => IsAt(entry, entry.Result!));
+                var next = neutral ?? inFlow.Find(entry => IsAt(entry, state));
+
+                if (next is null)
+                {
+                    return false;
+                }
+
+                inFlow.Remove(next);
+                endBefore = neutral is null ? next.Result! : state;
+                var element = next.Node.Ref;
+
+                if (_ranges.TryGetValue(element, out var range) && range.Count > 0)
+                {
+                    if (fullPage is { List: var list })
+                    {
+                        if (IndexOf(list, range.First) is not (>= 0 and var start) || start + range.Count > list.Commands.Count)
+                        {
+                            return false;
+                        }
+
+                        KeepFlowEnd(list, start, range.Count);
+                        list.ReplaceRange(start, range.Count, []);
+                    }
+                    else if (_isFrameLayout)
+                    {
+                        // never shown, or taken out of the frame
+                        if (_appended.FindIndex(command => ReferenceEquals(command, range.First)) is >= 0 and var appended)
+                        {
+                            _appended.RemoveRange(appended, range.Count);
+                        }
+                        else
+                        {
+                            _relayouts.Add((element, range, []));
+                        }
+
+                        _flowEndChanged = true;
+                    }
+                }
+
+                _flowEndChanged |= _isFrameLayout && element.DescendantsAndSelf<IElement>().Any(inside => _metrics.TryGetValue(inside, out var metrics) && HasArea(metrics));
+                Drop(element, next);
+            }
+
+            return true;
+
+            void Drop(IElement element, LayoutEntry entry)
+            {
+                foreach (var inside in element.DescendantsAndSelf<IElement>())
+                {
+                    fullPage?.Captured.Remove(inside);
+                }
+
+                Forget(entry.Node);
+                _entries.Remove(element);
+                _layers.Remove(element);
+                _links.Remove(element);
+            }
+        }
+
+        // the flow of the body ends before the commands about to be removed, if it ended in them
+        private void KeepFlowEnd(DisplayList displayList, int start, int count)
+        {
+            if (_bodyFlow is { } flow && IndexOf(displayList, flow.End) is var end && end >= start && end < start + count)
+            {
+                _bodyFlow = start > 0 ? flow with { End = displayList.Commands[start - 1] } : null;
+            }
         }
 
         // a height (and the paint of the box) that is only what its content makes it
@@ -2191,7 +2428,11 @@ public sealed partial class HtmlRenderer
         /// </summary>
         private bool TryInsertAppended(DisplayList displayList, IReadOnlyList<RenderCommand> commands)
         {
-            var flow = _bodyFlow!;
+            if (_bodyFlow is not { } flow)
+            {
+                return false;
+            }
+
             var position = flow.Raised.Count > 0
                 ? IndexOf(displayList, flow.Raised[0].First)
                 : IndexOf(displayList, flow.End) is >= 0 and var last ? last + 1 : -1;
@@ -2470,10 +2711,10 @@ public sealed partial class HtmlRenderer
             }
         }
 
-        private static (ISelector? Compound, HashSet<IElement>? Matches) TryMatchAll(IDocument document, string compound)
+        private static (ISelector? Compound, HashSet<IElement>? Matches) TryMatchAll(IDocument document, string compound, IEnumerable<IElement> elements)
         {
             var selector = document.Context.GetService<ICssSelectorParser>()?.ParseSelector(compound);
-            return (selector, selector is null ? null : new HashSet<IElement>(document.All.Where(element => selector.Match(element, element)), ReferenceEqualityComparer.Instance));
+            return (selector, selector is null ? null : new HashSet<IElement>(elements.Where(element => selector.Match(element, element)), ReferenceEqualityComparer.Instance));
         }
 
         // the nearest element whose layout started in the last full layout (out of the flow, not
@@ -3023,6 +3264,16 @@ public sealed partial class HtmlRenderer
         /// <summary>Gets the compound selectors with <c>:has()</c> (without pseudo-elements), whose matches a change may flip.</summary>
         public List<string> RelationalCompounds { get; } = [];
 
+        /// <summary>
+        /// Gets the selectors with a compound looking at the siblings after an element, each up to
+        /// that compound (e.g. <c>ul > li:last-child</c> of <c>ul > li:last-child a</c>).
+        /// </summary>
+        public HashSet<string> FollowingSiblingSelectors { get; } = new(StringComparer.Ordinal);
+
+        // the structural pseudo-classes that do
+        private static readonly string[] s_followingSiblingPseudoClasses =
+            [":last-child", ":only-child", ":nth-last-child", ":last-of-type", ":only-of-type", ":nth-last-of-type"];
+
         /// <summary>Gets if a selector with <c>::first-line</c> or <c>::first-letter</c> exists, which styles the first line of a descendant.</summary>
         public bool HasFirstFormatted { get; private set; }
 
@@ -3042,7 +3293,8 @@ public sealed partial class HtmlRenderer
 
         // the compounds of a selector list, split at the combinators outside of any parentheses,
         // brackets or strings; a pseudo-element is left out (it is matched by its originating element)
-        private static IEnumerable<string> SplitCompounds(string selector)
+        // (with ancestors, each comes with all that is before it in its selector)
+        private static IEnumerable<string> SplitCompounds(string selector, bool withAncestors = false)
         {
             var depth = 0;
             var quote = '\0';
@@ -3075,7 +3327,7 @@ public sealed partial class HtmlRenderer
                         yield return compound;
                     }
 
-                    start = index + 1;
+                    start = withAncestors && c != ',' ? start : index + 1;
                 }
             }
 
@@ -3127,7 +3379,8 @@ public sealed partial class HtmlRenderer
         /// <param name="FirstFormatted">If it has <c>::first-line</c> or <c>::first-letter</c>.</param>
         /// <param name="Text">The selector, if it has <c>:has()</c> or sibling combinators, else null.</param>
         /// <param name="States">The compounds with a pseudo-class of an element's state (e.g. <c>:hover</c>), if any.</param>
-        private sealed record SelectorKind(bool FirstFormatted, string? Text, List<StateCompound>? States = null);
+        /// <param name="FollowingSiblings">The selectors up to a compound looking at the siblings after an element, if any.</param>
+        private sealed record SelectorKind(bool FirstFormatted, string? Text, List<StateCompound>? States = null, List<string>? FollowingSiblings = null);
 
         // the compounds of each pseudo-class of state, by a key an element needs to match them
         private readonly Dictionary<string, StateCompoundIndex> _states = new(StringComparer.Ordinal);
@@ -3193,6 +3446,8 @@ public sealed partial class HtmlRenderer
                 Add(text);
             }
 
+            FollowingSiblingSelectors.UnionWith(kind.FollowingSiblings ?? []);
+
             if (kind.States is { } states)
             {
                 foreach (var state in states)
@@ -3218,7 +3473,10 @@ public sealed partial class HtmlRenderer
 
             // a '+' in an argument (e.g. :nth-child(2n+1)) is taken for a combinator, which only costs a full layout
             var isRelevant = selector.Contains(":has(", StringComparison.OrdinalIgnoreCase) || selector.Contains('+') || selector.Contains('~');
-            return new SelectorKind(isFirstFormatted, isRelevant ? selector : null, StateCompound.Find(selector, rule));
+            var followingSiblings = LooksAtFollowingSiblings(selector) ? SplitCompounds(selector, withAncestors: true).Where(LooksAtFollowingSiblings).ToList() : null;
+            return new SelectorKind(isFirstFormatted, isRelevant ? selector : null, StateCompound.Find(selector, rule), followingSiblings);
+
+            static bool LooksAtFollowingSiblings(string text) => s_followingSiblingPseudoClasses.Any(pseudoClass => text.Contains(pseudoClass, StringComparison.OrdinalIgnoreCase));
         }
 
         private void Add(string selector)

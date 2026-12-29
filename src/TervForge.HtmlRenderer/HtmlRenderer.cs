@@ -2564,7 +2564,8 @@ public sealed partial class HtmlRenderer
             if (s_layoutCapture.Value is { Containers: { } containers })
             {
                 containers[element] = new ContainerEntry(node, contentX, contentY + contentOffsetY, contentWidth, currentTextStyle, maxY, resolvedContentHeight,
-                    childPositionedContainingX, childPositionedContainingY, childPositionedContainingWidth, childPositionedContainingHeight, IsFlow: true);
+                    childPositionedContainingX, childPositionedContainingY, childPositionedContainingWidth, childPositionedContainingHeight, IsFlow: true,
+                    SuppressesFirstTopMargin: childSuppressNextBlockTopMargin);
             }
 
             var centerButtonContent = !float.IsNaN(resolvedContentHeight) && IsButtonWithContent(element, formControlKind) && !IsItemContainer(styleMap);
