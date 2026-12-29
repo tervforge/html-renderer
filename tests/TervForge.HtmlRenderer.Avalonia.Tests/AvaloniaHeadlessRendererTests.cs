@@ -1,5 +1,7 @@
 using TervForge.HtmlRenderer.HtmlParser;
 using TervForge.HtmlRenderer.CssParser;
+using TervForge.HtmlRenderer.HtmlParser.Dom;
+using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
 using TervForge.HtmlRenderer.HtmlParser.Io;
 using Avalonia;
 using Avalonia.Controls;
@@ -120,6 +122,70 @@ public sealed partial class AvaloniaHeadlessRendererTests
         Assert.Equal([true, false, false, false], sheets);
     }
 
+    [Theory]
+    [InlineData("detached", "load")]
+    [InlineData("markup", "load")]
+    [InlineData("template", "load")]
+    [InlineData("slow", "load")]
+    [InlineData("missing", "error")]
+    public async Task LoadHtmlWithProgressiveInitialization_ImageMadeByScript_FiresItsEvent(string kind, string expected)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var session = HeadlessUnitTestSession.StartNew(typeof(HeadlessTestApplication));
+        var images = new HeldImageRequester();
+        var result = await session.Dispatch<string>(async () =>
+        {
+            var renderer = new AvaloniaHtmlRenderer { ResourceRequester = images, IsScriptingEnabled = true };
+            var fired = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var window = new Window { Width = 400, Height = 300, Content = new ScrollViewer { Content = renderer } };
+            window.Show();
+            try
+            {
+                renderer.LoadHtmlWithProgressiveInitialization(
+                    "<div></div><template><img src='https://cdn.test/held.svg'></template>", "https://example.test/", (document, _, _) =>
+                    {
+                        var host = document.QuerySelector("div")!;
+                        IElement image;
+                        if (kind == "markup")
+                        {
+                            host.InnerHtml = "<img style='visibility:hidden' src='https://cdn.test/held.svg'>";
+                            image = host.FirstElementChild!;
+                        }
+                        else if (kind == "template")
+                        {
+                            host.AppendChild(document.Import(((IHtmlTemplateElement)document.QuerySelector("template")!).Content));
+                            image = host.FirstElementChild!;
+                        }
+                        else
+                        {
+                            image = document.CreateElement("img");
+                            image.SetAttribute("src", $"https://cdn.test/{(kind == "detached" ? "held" : kind)}.svg");
+
+                            if (kind == "slow")
+                            {
+                                // a layout must leave the response alone while the element reads it
+                                host.AppendChild(image);
+                            }
+                        }
+
+                        void Report(object sender, TervForge.HtmlRenderer.HtmlParser.Dom.Events.Event e) =>
+                            fired.TrySetResult(e.Type);
+                        image.AddEventListener("load", Report);
+                        image.AddEventListener("error", Report);
+                        images.Release();
+                        return ValueTask.CompletedTask;
+                    });
+                return await fired.Task.WaitAsync(timeout.Token);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, timeout.Token);
+
+        Assert.Equal(expected, result);
+    }
+
     // slow.css answers at once with a body that takes a while, failed.css gets no response
     private sealed class SlowStylesheetRequester(IRequester images) : BaseRequester
     {
@@ -149,10 +215,18 @@ public sealed partial class AvaloniaHeadlessRendererTests
             await Task.Delay(200, cancellationToken);
             return Read(buffer, offset, count);
         }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(200, cancellationToken);
+            return Read(buffer.Span);
+        }
     }
 
     private sealed class HeldImageRequester : BaseRequester
     {
+        private static readonly byte[] Svg =
+            "<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'><rect width='10' height='10'/></svg>"u8.ToArray();
         private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public void Release() => _released.TrySetResult();
@@ -166,10 +240,9 @@ public sealed partial class AvaloniaHeadlessRendererTests
             {
                 Address = request.Address,
                 StatusCode = System.Net.HttpStatusCode.OK,
-                Content = new System.IO.MemoryStream(
-                    "<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'><rect width='10' height='10'/></svg>"u8.ToArray()),
+                Content = request.Address.Path == "slow.svg" ? new SlowStream(Svg) : new System.IO.MemoryStream(Svg),
             };
-            response.Headers["Content-Type"] = "image/svg+xml";
+            response.Headers["Content-Type"] = request.Address.Path == "missing.svg" ? "text/html" : "image/svg+xml";
             return response;
         }
     }

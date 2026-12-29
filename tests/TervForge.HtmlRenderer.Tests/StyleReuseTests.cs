@@ -116,6 +116,43 @@ public sealed class StyleReuseTests
         AssertStylesAsLaidOutAnew(document, device, Frame(state, document));
     }
 
+    // a site only mentioning the states (as YouTube does) still has its styles taken
+    [Theory]
+    [InlineData("popover", "")]
+    [InlineData("popover", "show")]
+    [InlineData("dialog", "show")]
+    [InlineData("box", "fullscreen")]
+    [InlineData("box", "popover-open")]
+    public async Task AnElementOpenedIsStyledAnew(string id, string change)
+    {
+        var (document, device, state) = await OpenAsync(
+            ":popover-open, :modal { color: rgb(1, 2, 3) } :popover-open + p, :modal ~ ul, :fullscreen ~ ul { color: rgb(4, 5, 6) } #popover:popover-open { display: block }",
+            "<div id='popover' popover>Popover</div><p>After</p><dialog id='dialog'>Dialog</dialog><ul><li>x</li></ul>");
+        state.PrepareFrame();
+        var element = (IHtmlElement)document.GetElementById(id)!;
+
+        for (var step = 0; step < 2; step++)
+        {
+            switch (change)
+            {
+                case "show" when element is IHtmlDialogElement dialog:
+                    if (step == 0) dialog.ShowModal(); else dialog.Close();
+                    break;
+                case "show":
+                    element.TogglePopover();
+                    break;
+                case not "":
+                    element.SetPseudoClass(change, step == 0);
+                    break;
+            }
+
+            var layout = Frame(state, document);
+
+            Assert.Equal(change.Length == 0, layout.StylesTaken > 0);
+            AssertStylesAsLaidOutAnew(document, device, layout);
+        }
+    }
+
     [Fact]
     public async Task AChangedStyleSheetTakesNoStyles()
     {
@@ -190,11 +227,11 @@ public sealed class StyleReuseTests
 
     private static string Describe(Rendering.DisplayList list) => string.Join('\n', list.Commands.Select(command => command.ToString()));
 
-    private static async Task<(IDocument Document, DefaultRenderDevice Device, InteractiveHtmlRendererState State)> OpenAsync(string extraRules = "")
+    private static async Task<(IDocument Document, DefaultRenderDevice Device, InteractiveHtmlRendererState State)> OpenAsync(string extraRules = "", string extraContent = "")
     {
         var device = new DefaultRenderDevice { ViewPortWidth = 500, ViewPortHeight = 300, FontSize = 16 };
         var context = BrowsingContext.New(Configuration.Default.WithCss().WithRenderDevice(device));
-        var document = await context.OpenAsync(request => request.Content($"<html><head><style>{extraRules}</style></head><body>{Page}</body></html>"));
+        var document = await context.OpenAsync(request => request.Content($"<html><head><style>{extraRules}</style></head><body>{Page}{extraContent}</body></html>"));
         var state = (InteractiveHtmlRendererState)context.GetDomHarness();
         state.IsTextSelectionEnabled = false;
         return (document, device, state);

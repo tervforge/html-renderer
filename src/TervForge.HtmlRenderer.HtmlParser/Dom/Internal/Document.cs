@@ -554,6 +554,11 @@ namespace TervForge.HtmlRenderer.HtmlParser.Dom
         public IEventLoop? Loop => _loop;
 
         /// <summary>
+        /// Gets or sets what finds the media of an URL that only exists in the document.
+        /// </summary>
+        internal Func<IHtmlMediaElement, Url, Media.IMediaInfo?>? LocalMedia { get; set; }
+
+        /// <summary>
         /// Gets the gate a script holds from running until its load event, so that no
         /// other script runs in between (as with an event loop these are separate tasks).
         /// </summary>

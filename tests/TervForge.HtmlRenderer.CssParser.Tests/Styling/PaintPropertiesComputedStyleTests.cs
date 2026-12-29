@@ -70,6 +70,37 @@ namespace TervForge.HtmlRenderer.CssParser.Tests.Styling
             Assert.AreEqual("no-repeat, space", ComputedStyle("mask-image: none, none; mask-repeat: no-repeat, space").GetPropertyValue("mask-repeat"));
         }
 
+        [TestCase("url(a.svg) no-repeat center / cover", "url(\"a.svg\")", "cover", "no-repeat", "border-box")]
+        [TestCase("linear-gradient(red, blue) 0 0 / 10px 20px, none content-box", "linear-gradient(rgba(255, 0, 0, 1), rgba(0, 0, 255, 1)), none", "10px 20px, auto", "repeat", "border-box, content-box")]
+        [TestCase("none", "none", "auto", "repeat", "border-box")]
+        public void MaskShorthandSetsItsLonghands(string mask, string image, string size, string repeat, string clip)
+        {
+            var style = ComputedStyle($"mask-size: 1px; mask: {mask}");
+
+            Assert.AreEqual(size, style.GetPropertyValue("mask-size"));
+            Assert.AreEqual(repeat, style.GetPropertyValue("mask-repeat"));
+            Assert.AreEqual(clip, style.GetPropertyValue("mask-clip"));
+            Assert.That(style.GetPropertyValue("mask-image"), Is.EqualTo(image));
+        }
+
+        [TestCase("url(a.svg) bogus")]
+        [TestCase("url(a.svg) center /")]
+        [TestCase("url(a.svg),")]
+        public void AnInvalidMaskShorthandIsDropped(string mask)
+        {
+            Assert.AreEqual("1px", ComputedStyle($"mask-size: 1px; mask: {mask}").GetPropertyValue("mask-size"));
+        }
+
+        [Test]
+        public void MaskShorthandSerializesWhatItWasGiven()
+        {
+            var document = BrowsingContext.New(Configuration.Default.WithCss()).GetService<IHtmlParser>()
+                .ParseDocument("<div id=target style=\"mask: url(a.svg) center / cover no-repeat\"></div>");
+            var style = document.GetElementById("target").GetStyle();
+
+            Assert.AreEqual("url(\"a.svg\") center / cover no-repeat", style.GetPropertyValue("mask"));
+        }
+
         [Test]
         public void MaskPositionPercentagesAreNotResolvedAgainstTheViewport()
         {

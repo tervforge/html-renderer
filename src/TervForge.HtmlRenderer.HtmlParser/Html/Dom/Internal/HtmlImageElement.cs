@@ -31,6 +31,8 @@ namespace TervForge.HtmlRenderer.HtmlParser.Html.Dom
 
         public IDownload? CurrentDownload => _request?.Download;
 
+        internal Task? CurrentLoad => _request?.Finishing;
+
         public String ActualSource => _request is { IsReady: true } request ? request.Source : String.Empty;
 
         public String? SourceSet
@@ -129,6 +131,19 @@ namespace TervForge.HtmlRenderer.HtmlParser.Html.Dom
             if (!ReferenceEquals(oldDocument.Context, Owner.Context))
             {
                 _request = null;
+            }
+
+            // the new document updates the data of the image (HTML 4.8.4.3): what loads its images
+            // gets to know this one, e.g. from innerHTML, which is parsed in a document of its own
+            foreach (var name in new[] { AttributeNames.Src, AttributeNames.SrcSet })
+            {
+                if (this.GetOwnAttribute(name) is { } value)
+                {
+                    foreach (var observer in Owner.AttributeObservers)
+                    {
+                        observer.NotifyChange(this, name, value);
+                    }
+                }
             }
         }
 

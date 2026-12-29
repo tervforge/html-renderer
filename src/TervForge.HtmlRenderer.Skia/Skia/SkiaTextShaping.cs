@@ -200,12 +200,9 @@ internal static class SkiaTextShaping
         }
 
         // A declared face takes precedence over an installed font of the same name.
-        foreach (var face in faces.Match(normalized, requestedWeight, isItalic))
+        if (TryResolveDeclaredTypeface(faces, normalized, fontStyle, requestedWeight, isItalic, out typeface))
         {
-            if (TryResolveFaceTypeface(face, fontStyle, out typeface))
-            {
-                return true;
-            }
+            return true;
         }
 
         return TryResolveSystemTypeface(normalized, fontStyle, out typeface);
@@ -264,9 +261,8 @@ internal static class SkiaTextShaping
 
             foreach (var family in font.FontFamily.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
-                if (faces.Match(family.Trim('\'', '"', ' '), font.FontWeight, font.IsItalic)
-                    .Select(face => TryResolveFaceTypeface(face, fontStyle, out var resolved) ? resolved : null)
-                    .FirstOrDefault(resolved => resolved is not null) is { } declared && HasGlyph(declared, codepoint))
+                if (TryResolveDeclaredTypeface(faces, family.Trim('\'', '"', ' '), fontStyle, font.FontWeight, font.IsItalic, out var declared) &&
+                    HasGlyph(declared, codepoint))
                 {
                     return declared;
                 }
@@ -476,10 +472,35 @@ internal static class SkiaTextShaping
     }
 
     /// <summary>
+    /// The typeface of the best declared face of a family that can be used. None while its file is
+    /// still downloading: the faces after it are only for when it fails, and not worth a download.
+    /// </summary>
+    private static bool TryResolveDeclaredTypeface(FontFaceSet faces, string family, SKFontStyle fontStyle, float weight, bool isItalic, out SKTypeface typeface)
+    {
+        foreach (var face in faces.Match(family, weight, isItalic))
+        {
+            if (TryResolveFaceTypeface(face, fontStyle, out typeface, out var isPending))
+            {
+                return true;
+            }
+
+            if (isPending)
+            {
+                break;
+            }
+        }
+
+        typeface = null!;
+        return false;
+    }
+
+    /// <summary>
     /// Walks the sources of a face in declaration order and returns the first usable one.
     /// </summary>
-    private static bool TryResolveFaceTypeface(FontFace face, SKFontStyle fontStyle, out SKTypeface typeface)
+    private static bool TryResolveFaceTypeface(FontFace face, SKFontStyle fontStyle, out SKTypeface typeface, out bool isPending)
     {
+        isPending = false;
+
         foreach (var source in face.Sources)
         {
             if (source.LocalFamily is not null)
@@ -490,6 +511,12 @@ internal static class SkiaTextShaping
                 }
 
                 continue;
+            }
+
+            if (source.IsPending)
+            {
+                isPending = true;
+                break;
             }
 
             if (source.Data is not null && TryDecodeTypeface(source.Data) is { } decoded)

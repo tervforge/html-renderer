@@ -72,5 +72,14 @@
 
             return img is HtmlImageElement element ? element.LoadAsync(source, density) : Task.CompletedTask;
         }
+
+        /// <summary>
+        /// Waits for the image the element is loading, if any, to be downloaded and processed. Until
+        /// then the response of its download is being read, and must not be read by anyone else.
+        /// </summary>
+        /// <param name="img">The image to wait for.</param>
+        /// <returns>The task completing once the image has been loaded and processed.</returns>
+        public static Task WaitForLoadAsync(this IHtmlImageElement img) =>
+            (img as HtmlImageElement)?.CurrentLoad ?? Task.CompletedTask;
     }
 }

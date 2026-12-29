@@ -860,7 +860,13 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
         if (metrics is null || _metricsViewport != viewport)
         {
             _hasTimeAdvanced = false;
-            metrics = _renderer.CaptureLayout(document, RenderDevice, TakeStyleReuse(document), keepsStyleMaps: true);
+
+            // every property of every animated element asks for its keyframes
+            using (_animationTracker.CacheLookups())
+            {
+                metrics = _renderer.CaptureLayout(document, RenderDevice, TakeStyleReuse(document), keepsStyleMaps: true);
+            }
+
             _metricsViewport = viewport;
             isNew = true;
         }
@@ -1114,6 +1120,45 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
                 _pendingRestyles.Clear();
             }
         }
+    }
+
+    /// <summary>
+    /// Lays the element out again at the next chance, now that its image is there (see
+    /// <see cref="HtmlRenderer.SkipPendingImageDownloads"/>).
+    /// </summary>
+    internal void NotifyImageArrived(IElement element)
+    {
+        lock (_pageLock)
+        {
+            KeepMutations([new ImageArrival(element)]);
+            OnPaintInvalidated(keepsMetrics: true);
+        }
+    }
+
+    /// <summary>
+    /// Lays the document out again at the next chance, now that a web font is there (see
+    /// <see cref="FontFaceLoader.SkipPendingDownloads"/>).
+    /// </summary>
+    internal void NotifyFontArrived()
+    {
+        lock (_pageLock)
+        {
+            OnPaintInvalidated();
+        }
+    }
+
+    // to the layout an image arriving is what setting its source again would be
+    private sealed record ImageArrival(IElement Element) : IMutationRecord
+    {
+        public string Type => "attributes";
+        public INode Target => Element;
+        public INodeList Added => null!;
+        public INodeList Removed => null!;
+        public INode? PreviousSibling => null;
+        public INode? NextSibling => null;
+        public string? AttributeName => "src";
+        public string? AttributeNamespace => null;
+        public string? PreviousValue => Element.GetAttribute("src");
     }
 
     // the page scrolls in the viewport, other scroll containers move their content in the layout

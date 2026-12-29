@@ -8,6 +8,7 @@ using TervForge.HtmlRenderer.HtmlParser.Dom;
 using TervForge.HtmlRenderer.HtmlParser.Io;
 using System.Net;
 using System.Text;
+using TervForge.HtmlRenderer.Skia;
 using TervForge.HtmlRenderer.Rendering;
 using SkiaSharp;
 
@@ -156,6 +157,71 @@ public sealed class FontFaceTests
             return (new SkiaTextMeasurer().MeasureWidth(command.Text,
                 new RenderFont(command.FontFamily, command.FontSize, command.FontWeight, command.IsItalic, command.LetterSpacing, displayList.Fonts)),
                 requester.Addresses);
+        }
+    }
+
+    // a page on screen reading its geometry does not wait for a font: its text is laid out with the
+    // next one of the list, and again once the font is there or failed. Only the best face is fetched.
+    [Theory]
+    [InlineData("'Late', monospace", true)]
+    [InlineData("'Missing', monospace", false)]
+    public async Task SkipPendingDownloads_FontStillDownloading_IsSwappedInOnceItArrives(string family, bool isFound)
+    {
+        var requester = new HeldFontRequester();
+        var configuration = Configuration.Default.WithCss().WithRendering().WithRenderDevice(Device())
+            .WithDefaultLoader(new LoaderOptions { IsResourceLoadingEnabled = true })
+            .Without<IRequester>()
+            .With(requester);
+        using var context = BrowsingContext.New(configuration);
+        var document = await context.OpenAsync(request => request.Content($$"""
+            <html><head><style>
+            @font-face { font-family: Late; src: url(https://fonts.example/late.ttf) }
+            @font-face { font-family: Late; font-weight: 700; src: url(https://fonts.example/bold.ttf) }
+            @font-face { font-family: Missing; src: url(https://fonts.example/missing.ttf) }
+            span { font-size: 20px; float: left; clear: left; white-space: nowrap }
+            </style></head><body><span id="text" style="font-family: monospace">{{Sample}}</span>
+            <span id="serif" style="font-family: serif">{{Sample}}</span></body></html>
+            """));
+        var arrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        FontFaceLoader.SkipPendingDownloads(document, arrived.SetResult);
+        var state = (InteractiveHtmlRendererState)context.GetDomHarness();
+        var text = document.GetElementById("text")!;
+        var mono = text.GetBoundingClientRect().Width;
+        var serif = document.GetElementById("serif")!.GetBoundingClientRect().Width;
+        Assert.NotEqual(serif, mono);
+
+        text.SetAttribute("style", $"font-family: {family}");
+        Assert.Equal(mono, text.GetBoundingClientRect().Width, tolerance: 0.01);
+        requester.Release();
+        await arrived.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        state.NotifyFontArrived();
+
+        Assert.Equal(isFound ? serif : mono, text.GetBoundingClientRect().Width, tolerance: 0.01);
+        Assert.Equal([isFound ? "https://fonts.example/late.ttf" : "https://fonts.example/missing.ttf"], requester.Addresses);
+    }
+
+    private sealed class HeldFontRequester : BaseRequester
+    {
+        private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public System.Collections.Concurrent.ConcurrentQueue<string> Addresses { get; } = [];
+
+        public void Release() => _released.SetResult();
+
+        public override bool SupportsProtocol(string protocol) => protocol == "https";
+
+        protected override async Task<IResponse?> PerformRequestAsync(Request request, CancellationToken cancellationToken)
+        {
+            Addresses.Enqueue(request.Address.Href);
+            // a layout waiting for the font fails the test instead of hanging it
+            await _released.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+            var isFound = request.Address.Path != "missing.ttf";
+            return new DefaultResponse
+            {
+                Address = request.Address,
+                StatusCode = isFound ? HttpStatusCode.OK : HttpStatusCode.NotFound,
+                Content = new MemoryStream(isFound ? Convert.FromBase64String(SerifDataUri[(SerifDataUri.IndexOf(',') + 1)..]) : []),
+            };
         }
     }
 

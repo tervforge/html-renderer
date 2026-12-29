@@ -8,6 +8,7 @@ using System.Text.RegularExpressions;
 using TervForge.HtmlRenderer.CssParser;
 using TervForge.HtmlRenderer.CssParser.Dom;
 using TervForge.HtmlRenderer.CssParser.RenderTree;
+using TervForge.HtmlRenderer.CssParser.Parser;
 using TervForge.HtmlRenderer.HtmlParser.Dom;
 using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
 using TervForge.HtmlRenderer.Rendering;
@@ -31,6 +32,13 @@ public sealed partial class HtmlRenderer
     private static readonly Regex s_attributeSelectors = new(@"\[\s*([\w-]+)\s*(?:([~|^$*]?=)\s*(?:""([^""]*)""|'([^']*)'|([^\s\]]*))\s*([iIsS])?\s*)?\]", RegexOptions.CultureInvariant);
 
     // the pseudo-classes depending on attributes (e.g. input:checked + label)
+    // the attributes the pseudo-classes below look at; any other (e.g. aria-label) changes none of them
+    private static readonly HashSet<string> s_stateAttributes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "checked", "contenteditable", "dir", "disabled", "form", "href", "lang", "max", "maxlength", "min", "minlength",
+        "multiple", "name", "open", "pattern", "placeholder", "readonly", "required", "selected", "step", "type", "value", "xml:lang",
+    };
+
     private static readonly HashSet<string> s_attributeStatePseudoClasses = new(StringComparer.OrdinalIgnoreCase)
     {
         ":checked", ":disabled", ":enabled", ":required", ":optional", ":read-only", ":read-write", ":placeholder-shown",
@@ -119,7 +127,7 @@ public sealed partial class HtmlRenderer
     /// starts next.
     /// </summary>
     private static void RecordItemEntry(ElementRenderNode node, float x, float y, float width, RenderTextStyle textStyle, float maxY,
-        float positionedX, float positionedY, float positionedWidth, float positionedHeight, ItemLayout item, LayoutContext context)
+        float positionedX, float positionedY, float positionedWidth, float positionedHeight, ItemLayout item, LayoutContext context, float containingHeight)
     {
         if (s_layoutCapture.Value is { Entries: not null, Links: { } links } capture)
         {
@@ -129,7 +137,7 @@ public sealed partial class HtmlRenderer
             }
 
             capture.NextItem = links.Contains(node.Ref)
-                ? new LayoutEntry(node, x, y, width, y, false, textStyle, maxY, float.NaN, positionedX, positionedY, positionedWidth, positionedHeight, null, HasBox: true, Item: item)
+                ? new LayoutEntry(node, x, y, width, y, false, textStyle, maxY, containingHeight, positionedX, positionedY, positionedWidth, positionedHeight, null, HasBox: true, Item: item)
                 : null;
         }
     }
@@ -261,10 +269,11 @@ public sealed partial class HtmlRenderer
 
         var isInFlow = hasBox && !IsOutOfFlowPositioned(styleMap);
 
-        // a float or sticky box of a chained block passes the entries on to its content, as an item does (see RecordLink)
-        if (hasBox && capture.Links is { } links && (IsFloated(styleMap) || IsStickyPositioned(styleMap)))
+        // a float or sticky box of a chained block passes the entries on to its content, as an item does (see
+        // RecordLink), and so does a box out of the flow (e.g. the whole app of a page), which has an entry anywhere
+        if (hasBox && capture.Links is { } links && (!isInFlow || IsFloated(styleMap) || IsStickyPositioned(styleMap)))
         {
-            if (isPlain && node.Parent is ElementRenderNode floatParent && IsChained(capture, floatParent))
+            if (isPlain && (!isInFlow || (node.Parent is ElementRenderNode floatParent && IsChained(capture, floatParent))))
             {
                 links.Add(node.Ref);
             }
@@ -281,7 +290,7 @@ public sealed partial class HtmlRenderer
 
             // a block formatting context of a chained block beside floats (e.g. a main column next to a
             // floated sidebar) passes the entries on to its content, which the floats outside don't reach
-            if (hasBox && capture.Links is { } contextLinks && !IsFloated(styleMap) && !IsStickyPositioned(styleMap))
+            if (isInFlow && capture.Links is { } contextLinks && !IsFloated(styleMap) && !IsStickyPositioned(styleMap))
             {
                 if (isPlain && isInFlow && !floats.IsEmpty && node.Parent is ElementRenderNode contextParent && IsChained(capture, contextParent) &&
                     EstablishesBlockFormattingContext(styleMap, false, false, false, false))
@@ -458,8 +467,12 @@ public sealed partial class HtmlRenderer
         // style map and if their text has no decorations of an ancestor's (which may change as well)
         private readonly Dictionary<IElement, (Dictionary<string, string> StyleMap, bool HasOwnDecorationsOnly)> _recolors = new(ReferenceEqualityComparer.Instance);
         private SiblingSelectors? _siblingSelectors;
-        // the elements each compound with `:has()` matched as laid out (null if it cannot be matched)
-        private readonly List<(string Compound, HashSet<IElement>? Matches)> _relationalMatches;
+        // the elements each compound with `:has()` matched as laid out (null if it cannot be matched),
+        // parsed once: they are matched against every ancestor of every change
+        private readonly List<(ISelector? Compound, HashSet<IElement>? Matches)> _relationalMatches;
+        // the elements found to be matched as laid out like all of their ancestors, by the changes
+        // looked at together (see GetRelationallyChanged)
+        private readonly HashSet<IElement> _relationallyKept = new(ReferenceEqualityComparer.Instance);
         // the page as this layout painted it, until something changes it other than children
         // appended to the body (see TakeFullPage and TryAppend)
         private (DisplayList List, Dictionary<IElement, ElementLayoutMetrics> Captured)? _fullPage;
@@ -504,7 +517,7 @@ public sealed partial class HtmlRenderer
             _pageMetrics = layoutScrollY == 0f ? _metrics : new Dictionary<IElement, ElementLayoutMetrics>(_metrics.Count, ReferenceEqualityComparer.Instance);
             // a partial layout is never updated (see TryUpdate), which compares them
             _relationalMatches = pass.IsCutOff || pass.BuiltNodes is not null ? [] : GetSiblingSelectors().RelationalCompounds
-                .Select(compound => (compound, TryQuerySelectorAll(document, compound)))
+                .Select(compound => TryMatchAll(document, compound))
                 .ToList();
 
             if (!ReferenceEquals(_pageMetrics, _metrics))
@@ -1375,15 +1388,22 @@ public sealed partial class HtmlRenderer
                 !string.Equals(_document.Url, states.Url, StringComparison.Ordinal) ||
                 !string.Equals(GetDeviceKey(renderDevice), states.Device, StringComparison.Ordinal) ||
                 !GetStyleSheetKey(_document).SequenceEqual(states.StyleSheets) ||
-                s_untrackedStates.Any(state => MentionsState(_document, state, partsOnly: false)))
+                !GetOpened().SequenceEqual(states.Opened) ||
+                DocumentRules.Of(_document).MentionsUntrackedStates(() => s_untrackedStates.Any(state => MentionsState(_document, state, partsOnly: false))))
             {
                 return null;
             }
 
             var subtrees = new HashSet<IElement>(ReferenceEqualityComparer.Instance);
+            _relationallyKept.Clear();
 
             foreach (var record in records)
             {
+                if (IsOutsideOfTheDocument(record.Target) && !ChangesStyleSheets(record))
+                {
+                    continue;
+                }
+
                 if (GetChangedSubtree(record) is not { } changed)
                 {
                     return null;
@@ -1416,7 +1436,7 @@ public sealed partial class HtmlRenderer
 
         // the pseudo-classes of states that change with no change of the DOM and are not looked at
         // for a reuse of style maps (see CreateStyleReuse), whose mention takes none
-        private static readonly string[] s_untrackedStates = ["defined", "modal", "popover-open", "fullscreen", "playing", "paused"];
+        private static readonly string[] s_untrackedStates = ["defined", "playing", "paused"];
 
         // the pseudo-classes of an element's own state that change with no change of the DOM
         private static readonly string[] s_ownStates =
@@ -1426,7 +1446,7 @@ public sealed partial class HtmlRenderer
         ];
 
         // the states the styles of this layout were created in (see CreateStyleReuse)
-        private (string Url, string Device, List<object> StyleSheets, IElement? Focused, Dictionary<IElement, ControlState> Controls)? _styleStates;
+        private (string Url, string Device, List<object> StyleSheets, IElement? Focused, Dictionary<IElement, ControlState> Controls, List<(IElement, bool, bool, bool)> Opened)? _styleStates;
 
         // what the media queries of the styles look at
         private static string GetDeviceKey(IRenderDevice device)
@@ -1507,8 +1527,17 @@ public sealed partial class HtmlRenderer
                 }
             }
 
-            _styleStates = (_document.Url, GetDeviceKey(renderDevice), GetStyleSheetKey(_document), _document.ActiveElement, controls);
+            _styleStates = (_document.Url, GetDeviceKey(renderDevice), GetStyleSheetKey(_document), _document.ActiveElement, controls, GetOpened());
         }
+
+        // the popovers, modal dialogs and fullscreen elements shown, which also have styles of
+        // their own by the default style sheet (a host may force the states without opening them)
+        private List<(IElement, bool, bool, bool)> GetOpened() => _document.All
+            .Select(element => (element,
+                element.GetPseudoClass("popover-open") ?? (element is IHtmlElement html && html.IsPopoverOpen()),
+                element.GetPseudoClass("modal") ?? (element is IHtmlDialogElement dialog && dialog.Open && dialog.GetIsModal()),
+                element.GetPseudoClass("fullscreen") ?? false))
+            .Where(static entry => entry.Item2 || entry.Item3 || entry.Item4).ToList();
 
         // takes the change of the element's own state into the subtrees styled anew, as far as the
         // selectors of the document tell (see GetStateEffect); false if anything may change
@@ -1623,6 +1652,7 @@ public sealed partial class HtmlRenderer
             // the elements laid out again are styled alike as in a full layout, with kinds taken
             // from the document as it is now and dropped after (see StyleSharing)
             var sharing = _context.StyleSharing;
+            _relationallyKept.Clear();
             ReadRules();
             _context.StyleSharing = _relayoutSharing?.Renew();
 
@@ -1652,14 +1682,44 @@ public sealed partial class HtmlRenderer
             {
                 _rulesVersion = version;
                 _relayoutSharing = StyleSharing.Create(_document);
-                _unstyledAttributes = UnstyledAttributes.Of(_document);
+                _unstyledAttributes = DocumentRules.Of(_document).UnstyledAttributes;
             }
+        }
+
+        // What reading all rules of a document gives, kept from one layout to the next while they
+        // stay the same: a page of many rules spent a third of its layouts on reading them again.
+        private sealed class DocumentRules(int version, List<object> styleSheets, UnstyledAttributes unstyledAttributes)
+        {
+            private static readonly ConditionalWeakTable<IDocument, DocumentRules> s_documents = new();
+
+            private bool? _mentionsUntrackedStates;
+
+            public UnstyledAttributes UnstyledAttributes => unstyledAttributes;
+
+            public bool MentionsUntrackedStates(Func<bool> read) => _mentionsUntrackedStates ??= read();
+
+            public static DocumentRules Of(IDocument document)
+            {
+                var version = document.GetStyleSheetsVersion();
+                var styleSheets = GetStyleSheetKey(document);
+
+                if (!s_documents.TryGetValue(document, out var rules) || !rules.IsOf(version, styleSheets))
+                {
+                    rules = new DocumentRules(version, styleSheets, UnstyledAttributes.Of(document));
+                    s_documents.AddOrUpdate(document, rules);
+                }
+
+                return rules;
+            }
+
+            private bool IsOf(int otherVersion, List<object> otherStyleSheets) => version == otherVersion && styleSheets.SequenceEqual(otherStyleSheets);
         }
 
         private bool TryUpdateCore(IReadOnlyList<IMutationRecord> records, IReadOnlyDictionary<IElement, bool>? restyled)
         {
             // how many enclosing roots a change may be laid out with, before a full layout is cheaper
-            const int MaxEscalations = 3;
+            // (their sizes are limited as well, see below: an icon in a few flex containers is small)
+            const int MaxEscalations = 8;
             // how many elements are not worth a full layout, whatever the size of the document
             const int MinElementsLaidOutAnyway = 200;
 
@@ -1689,7 +1749,9 @@ public sealed partial class HtmlRenderer
 
             foreach (var record in records)
             {
-                if (_unstyledAttributes!.IsUnstyled(record))
+                // what happened to an element that is not in the document (anymore) shows nowhere: the
+                // one it was taken out of has a record of its own, unless style sheets went before
+                if (_unstyledAttributes!.IsUnstyled(record) || (IsOutsideOfTheDocument(record.Target) && !ChangesStyleSheets(record)))
                 {
                     continue;
                 }
@@ -1699,7 +1761,7 @@ public sealed partial class HtmlRenderer
                     return false;
                 }
 
-                if (record.Type == "attributes" && record.AttributeName is "class" or "style")
+                if (record.Type == "attributes" && record.AttributeName is "class" or "style" && changed == record.Target)
                 {
                     // a class may be the one of a descendant's selector, an inline style is the element's own
                     restyledByAttributes ??= new Dictionary<IElement, bool>(ReferenceEqualityComparer.Instance);
@@ -1784,6 +1846,10 @@ public sealed partial class HtmlRenderer
             try
             {
                 var laidOut = new List<IElement>();
+                // the elements laid out so far, by all attempts of all roots: they are laid out for
+                // nothing as soon as one root needs a full layout
+                var attempted = 0;
+                var total = _document.DocumentElement.DescendantsAndSelf<IElement>().Count();
 
                 foreach (var root in roots)
                 {
@@ -1795,15 +1861,12 @@ public sealed partial class HtmlRenderer
 
                     // a root holding most of the document is laid out faster with the rest of it, whose
                     // full layout reuses the styles of the elements that did not change
-                    var size = root.DescendantsAndSelf<IElement>().Count();
-
-                    if (size > MinElementsLaidOutAnyway && size * 2 > _document.DocumentElement.DescendantsAndSelf<IElement>().Count())
+                    if (!IsWorthwhile(root))
                     {
                         return false;
                     }
 
                     var current = root;
-                    var attempted = 0;
 
                     for (var attempt = 0; !TryLayOutAgain(window, current, out var escalates); attempt++)
                     {
@@ -1813,11 +1876,7 @@ public sealed partial class HtmlRenderer
                             return false;
                         }
 
-                        // the attempts must not cost more than the full layout they try to avoid
-                        attempted += current.DescendantsAndSelf<IElement>().Count();
-                        var next = attempted + enclosing.DescendantsAndSelf<IElement>().Count();
-
-                        if (next > MinElementsLaidOutAnyway && next * 2 > _document.DocumentElement.DescendantsAndSelf<IElement>().Count())
+                        if (!IsWorthwhile(enclosing))
                         {
                             return false;
                         }
@@ -1827,6 +1886,13 @@ public sealed partial class HtmlRenderer
 
                     laidOut.Add(current);
                     UpdateRelationalMatches(current);
+                }
+
+                // the attempts must not cost more than the full layout they try to avoid
+                bool IsWorthwhile(IElement next)
+                {
+                    attempted += next.DescendantsAndSelf<IElement>().Count();
+                    return attempted <= MinElementsLaidOutAnyway || attempted * 2 <= total;
                 }
             }
             finally
@@ -2193,18 +2259,33 @@ public sealed partial class HtmlRenderer
             switch (record.Type)
             {
                 case "attributes" when record.Target is IElement element && record.AttributeName is { } name:
-                    return IsConfinedAttributeChange(element, name, record.PreviousValue) ? element : null;
+                    if (IsConfinedAttributeChange(element, name, record.PreviousValue))
+                    {
+                        return element;
+                    }
+
+                    // its siblings may be styled by it, too: all of them are what the parent holds
+                    return element.ParentElement is { } holder ? GetRelationallyChanged(holder) : null;
                 case "childList" when record.Target is IElement parent:
-                    return KeepsRelationalMatches(parent) ? parent : null;
+                    return GetRelationallyChanged(parent);
                 case "characterData" when record.Target.Parent is IElement parent:
-                    return KeepsRelationalMatches(parent) ? parent : null;
+                    return GetRelationallyChanged(parent);
                 default:
                     return null;
             }
         }
 
+        // a shadow tree is left to the full layout, wherever its host is
+        private bool IsOutsideOfTheDocument(INode node) => node.GetRoot() is var root && root != _document && root is not IShadowRoot;
+
         private static bool ChangesStyleSheets(IMutationRecord record)
         {
+            // how the element itself is styled is no matter of its sheet
+            if (record.Type == "attributes" && record.AttributeName is "class" or "style" or "id")
+            {
+                return false;
+            }
+
             return IsSheetOwner(record.Target as IElement) || IsSheetOwner(record.Target.Parent as IElement) ||
                 ContainsSheetOwner(record.Added) || ContainsSheetOwner(record.Removed);
 
@@ -2241,7 +2322,7 @@ public sealed partial class HtmlRenderer
                     return !s_valueStatePseudoClasses.Any(selectors.Refers) &&
                         (string.IsNullOrEmpty(previousValue) == string.IsNullOrEmpty(value) || !selectors.Refers(":placeholder-shown"));
                 default:
-                    return !selectors.RefersToAttributeState;
+                    return !selectors.RefersToAttributeState || !s_stateAttributes.Contains(name);
             }
         }
 
@@ -2326,28 +2407,49 @@ public sealed partial class HtmlRenderer
         public ICssStyleDeclaration? ComputeStyle(IElement element, ICssStyleDeclaration parentStyle) =>
             _context.GetStyleCollection(element) is { } styles ? styles.ComputeDeclarationsWithParent(element, parentStyle) : null;
 
-        // If the content of the element changed without changing which elements a `:has()`
-        // matches outside of it: the element and its ancestors, whose `:has()` looks into it.
-        private bool KeepsRelationalMatches(IElement element)
+        // What a change of the content of the element restyles: the element, or, where a `:has()`
+        // looking into it from the outside (or from itself) matches differently now, all that the
+        // parent of the outermost such element holds, as its siblings may be styled by it as well.
+        private IElement? GetRelationallyChanged(IElement element)
         {
-            foreach (var (compound, matches) in _relationalMatches)
+            var kept = new List<IElement>();
+            var changed = element;
+
+            for (var current = element; current is not null && !_relationallyKept.Contains(current); current = current.ParentElement)
             {
-                if (matches is null)
+                foreach (var (compound, matches) in _relationalMatches)
                 {
-                    return false;
+                    if (matches is null)
+                    {
+                        return null;
+                    }
+
+                    if (compound!.Match(current, current) != matches.Contains(current))
+                    {
+                        if (current.ParentElement is not { } holder)
+                        {
+                            return null;
+                        }
+
+                        changed = holder;
+                        kept.Clear();
+                        break;
+                    }
                 }
 
-                for (var current = element; current is not null; current = current.ParentElement)
+                if (changed != current.ParentElement)
                 {
-                    if (TryMatches(current, compound) is not { } isMatch || isMatch != matches.Contains(current))
-                    {
-                        return false;
-                    }
+                    kept.Add(current);
                 }
             }
 
-            return true;
+            _relationallyKept.UnionWith(kept);
+            return changed;
         }
+
+        // If the content of the element changed without changing which elements a `:has()`
+        // matches outside of it: the element and its ancestors, whose `:has()` looks into it.
+        private bool KeepsRelationalMatches(IElement element) => GetRelationallyChanged(element) == element;
 
         // the content of a root laid out again may match differently now
         private void UpdateRelationalMatches(IElement root)
@@ -2356,7 +2458,7 @@ public sealed partial class HtmlRenderer
             {
                 foreach (var element in root.DescendantsAndSelf<IElement>())
                 {
-                    if (TryMatches(element, compound) == true)
+                    if (compound!.Match(element, element))
                     {
                         matches!.Add(element);
                     }
@@ -2368,28 +2470,10 @@ public sealed partial class HtmlRenderer
             }
         }
 
-        private static HashSet<IElement>? TryQuerySelectorAll(IDocument document, string selector)
+        private static (ISelector? Compound, HashSet<IElement>? Matches) TryMatchAll(IDocument document, string compound)
         {
-            try
-            {
-                return new HashSet<IElement>(document.QuerySelectorAll(selector), ReferenceEqualityComparer.Instance);
-            }
-            catch (DomException)
-            {
-                return null;
-            }
-        }
-
-        private static bool? TryMatches(IElement element, string selector)
-        {
-            try
-            {
-                return element.Matches(selector);
-            }
-            catch (DomException)
-            {
-                return null;
-            }
+            var selector = document.Context.GetService<ICssSelectorParser>()?.ParseSelector(compound);
+            return (selector, selector is null ? null : new HashSet<IElement>(document.All.Where(element => selector.Match(element, element)), ReferenceEqualityComparer.Instance));
         }
 
         // the nearest element whose layout started in the last full layout (out of the flow, not
@@ -2775,7 +2859,7 @@ public sealed partial class HtmlRenderer
         }
 
         // What a subtree lays out beyond itself: sticky boxes (stuck by an ancestor), content with
-        // a negative z-index (painted below the in-flow content of its stacking context), counters
+        // a negative z-index (painted below the in-flow content of its stacking context, if that is outside), counters
         // (counted through the whole document), and absolutely positioned boxes placed against an
         // ancestor outside of it (which may wait for the height of that one).
         /// <summary>
@@ -2809,9 +2893,9 @@ public sealed partial class HtmlRenderer
             return false;
         }
 
-        private bool ReachesOutOfItsSubtree(IRenderNode node) => ReachesOutOfItsSubtree(node, hasContainingBlock: false);
+        private bool ReachesOutOfItsSubtree(IRenderNode node) => ReachesOutOfItsSubtree(node, hasContainingBlock: false, hasStackingContext: false);
 
-        private bool ReachesOutOfItsSubtree(IRenderNode node, bool hasContainingBlock)
+        private bool ReachesOutOfItsSubtree(IRenderNode node, bool hasContainingBlock, bool hasStackingContext)
         {
             if (node is ElementRenderNode element)
             {
@@ -2824,12 +2908,14 @@ public sealed partial class HtmlRenderer
 
                 hasContainingBlock |= ActsAsContainingBlock(styleMap, 0f);
 
-                if (IsStickyPositioned(styleMap) || (HasExplicitZIndex(styleMap) && ParseZIndex(styleMap) < 0) ||
+                if (IsStickyPositioned(styleMap) || (!hasStackingContext && HasExplicitZIndex(styleMap) && ParseZIndex(styleMap) < 0) ||
                     IsCounting("counter-increment") || IsCounting("counter-reset") || IsCounting("counter-set") ||
                     (element.Ref is IPseudoElement && element.ComputedStyle.GetPropertyValue("content")?.Contains("counter", StringComparison.OrdinalIgnoreCase) == true))
                 {
                     return true;
                 }
+
+                hasStackingContext |= HasExplicitZIndex(styleMap) || IsStackingContextInFlow(styleMap);
 
                 bool IsCounting(string property) => styleMap.TryGetValue(property, out var value) && !string.IsNullOrWhiteSpace(value) &&
                     !string.Equals(value.Trim(), "none", StringComparison.OrdinalIgnoreCase);
@@ -2837,7 +2923,7 @@ public sealed partial class HtmlRenderer
 
             foreach (var child in node.Children)
             {
-                if (ReachesOutOfItsSubtree(child, hasContainingBlock))
+                if (ReachesOutOfItsSubtree(child, hasContainingBlock, hasStackingContext))
                 {
                     return true;
                 }

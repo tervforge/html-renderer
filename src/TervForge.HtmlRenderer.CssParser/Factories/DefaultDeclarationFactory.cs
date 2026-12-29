@@ -505,7 +505,8 @@ namespace TervForge.HtmlRenderer.CssParser
                     name: MaskDeclaration.Name,
                     converter: MaskDeclaration.Converter,
                     initialValue: MaskDeclaration.InitialValue,
-                    flags: MaskDeclaration.Flags)
+                    flags: MaskDeclaration.Flags,
+                    longhands: MaskDeclaration.Longhands)
             },
             {
                 FillRuleDeclaration.Name, new DeclarationInfo(

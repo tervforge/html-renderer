@@ -36,6 +36,9 @@ namespace TervForge.HtmlRenderer.HtmlParser.Io.Processors
         /// </summary>
         public Boolean IsAvailable => _loader != null;
 
+        // the current download together with its processing
+        internal Task? Finishing => _finishing;
+
         /// <summary>
         /// Gets the associated download.
         /// </summary>

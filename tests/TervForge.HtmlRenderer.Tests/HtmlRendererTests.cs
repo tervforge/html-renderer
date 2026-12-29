@@ -540,6 +540,25 @@ public sealed class HtmlRendererTests
         Assert.Equal(4, requester.MaxConcurrent);
     }
 
+    // icons of YouTube, whose logo starts with a comment
+    [Theory]
+    [InlineData("%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Crect width='24' height='12'/%3E%3C/svg%3E", true)]
+    [InlineData("%3C!-- logo --%3E%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Crect width='24' height='12'/%3E%3C/svg%3E", true)]
+    [InlineData("missing", false)]
+    public async Task BuildDisplayList_MaskShorthand_MasksTheBox(string image, bool isImage)
+    {
+        var document = await ParseAsync($$"""
+            <html><body><div style="width: 24px; height: 24px; mask: url(&quot;data:image/svg+xml,{{image}}&quot;) no-repeat center / cover; color: red; background-color: currentcolor"></div></body></html>
+            """);
+
+        var displayList = new HtmlRenderer().BuildDisplayList(document, new DefaultRenderDevice { ViewPortWidth = 240, ViewPortHeight = 160 });
+
+        Assert.Single(displayList.Commands.OfType<FillRectCommand>(), command => command.Rect is { Width: 24f, Height: 24f });
+        var mask = Assert.Single(Assert.Single(displayList.Commands.OfType<PushMaskCommand>()).Layers);
+        Assert.Equal(isImage, mask.Paint is RenderImagePaint);
+        Assert.Equal(!isImage, mask.Paint is RenderColorPaint { Color.A: 0 });
+    }
+
     private sealed class SlowImageRequester(byte[] imageData) : BaseRequester
     {
         private int _active;

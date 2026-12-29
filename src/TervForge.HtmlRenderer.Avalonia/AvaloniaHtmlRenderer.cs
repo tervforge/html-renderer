@@ -935,6 +935,19 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         {
             _parsedDocument = document;
             ApplyPageLayout(document, layout);
+            // the images and fonts a page adds from here on appear as they arrive
+            TervForge.HtmlRenderer.HtmlRenderer.SkipPendingImageDownloads(document, element => Refresh(state => state.NotifyImageArrived(element)));
+            TervForge.HtmlRenderer.FontFaceLoader.SkipPendingDownloads(document, () => Refresh(state => state.NotifyFontArrived()));
+
+            void Refresh(Action<InteractiveHtmlRendererState> notify) => Dispatcher.UIThread.Post(() =>
+            {
+                if (ReferenceEquals(_parsedDocument, document) && _interaction is InteractiveHtmlRendererState state)
+                {
+                    notify(state);
+                    QueueDocumentRefresh();
+                }
+            });
+
             DocumentRendered?.Invoke(this, EventArgs.Empty);
         }
     }
@@ -992,6 +1005,7 @@ public sealed partial class AvaloniaHtmlRenderer : Control
     {
         var baseStylesheetAdded = 0;
         var pageParsing = 0;
+        var scriptImages = new ScriptImageLoader(device);
         void AddBaseStylesheet(IDocument document)
         {
             if (baseStylesheet is { Length: > 0 } css && document.QuerySelector("head") is { } head &&
@@ -1030,13 +1044,9 @@ public sealed partial class AvaloniaHtmlRenderer : Control
                             {
                                 if (cancellationToken.IsCancellationRequested)
                                     break;
-
-                                if (!string.Equals(image.GetAttribute("loading"), "lazy", StringComparison.OrdinalIgnoreCase) &&
-                                    TervForge.HtmlRenderer.ResponsiveImageSourceSelector.Select(image, device.ViewPortWidth, 1d) is { } url)
-                                {
-                                    _ = image.LoadAsync(new Url(parsed.BaseUrl, url));
-                                }
+                                LoadEagerImage(image, parsed, device);
                             }
+                            scriptImages.Page = parsed;
 
                             Task.WhenAll(parsed.WaitForReadyAsync(), stylesheetsSettled()).ContinueWith(ready =>
                             {
@@ -1054,6 +1064,8 @@ public sealed partial class AvaloniaHtmlRenderer : Control
             configuration = configuration.WithOnly<IDocumentFactory>(_ => documentFactory);
         if (customElementHost is not null)
             configuration = configuration.With(customElementHost);
+        if (device.IsScripting)
+            configuration = configuration.With(scriptImages);
         configuration = configuration.WithDefaultLoader(new LoaderOptions { IsResourceLoadingEnabled = true });
         var context = BrowsingContext.New(configuration);
 
@@ -1077,6 +1089,41 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         {
             context.Dispose();
             throw;
+        }
+    }
+
+    // shortcut: a lazy image is fetched by the layout that paints it and gets no load event;
+    // load it here when it nears the viewport once a page waits for that event.
+    private static void LoadEagerImage(IHtmlImageElement image, IDocument document, DefaultRenderDevice device)
+    {
+        if (!string.Equals(image.GetAttribute("loading"), "lazy", StringComparison.OrdinalIgnoreCase) &&
+            TervForge.HtmlRenderer.ResponsiveImageSourceSelector.Select(image, device.ViewPortWidth, 1d) is { } url)
+        {
+            _ = image.LoadAsync(new Url(document.BaseUrl, url));
+        }
+    }
+
+    /// <summary>
+    /// Loads the images scripts make once they have a source, in the document or not, so that their
+    /// load event comes: a page may keep an image hidden, and unpainted, until then.
+    /// </summary>
+    /// <remarks>
+    /// shortcut: images of data: and blob: addresses get no event, as nothing requests those;
+    /// give them a requester once a page waits for one.
+    /// </remarks>
+    private sealed class ScriptImageLoader(DefaultRenderDevice device) : IAttributeObserver
+    {
+        /// <summary>The parsed page; until it is set, the images belong to the parser.</summary>
+        public IDocument? Page { get; set; }
+
+        public void NotifyChange(IElement host, string name, string? value)
+        {
+            if (name is "src" or "srcset" && value is not null && host is IHtmlImageElement image &&
+                Page is { } page && ReferenceEquals(host.Owner, page) &&
+                !(name is "src" && (value.StartsWith("data:", StringComparison.OrdinalIgnoreCase) || value.StartsWith("blob:", StringComparison.OrdinalIgnoreCase))))
+            {
+                LoadEagerImage(image, page, device);
+            }
         }
     }
 

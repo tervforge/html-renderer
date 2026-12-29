@@ -1136,6 +1136,12 @@ sealed partial class SkiaRenderBackend : IPixelRenderBackend, ITextMeasurer, IFo
             return;
         }
 
+        if (command.Image.VectorImage is SkiaLiveImage liveImage)
+        {
+            liveImage.Draw(canvas, rect);
+            return;
+        }
+
         var image = DecodeImage(command.Image);
         if (image is null)
         {

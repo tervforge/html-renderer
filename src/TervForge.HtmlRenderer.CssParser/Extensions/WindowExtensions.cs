@@ -127,6 +127,34 @@ namespace TervForge.HtmlRenderer.HtmlParser.Dom
         }
 
         /// <summary>
+        /// Gets a reader of computed styles for many elements of a document that does not change
+        /// meanwhile (e.g. to collect its text): each element is styled once, from the style of
+        /// its parent, instead of with all its ancestors again.
+        /// </summary>
+        /// <param name="window">The window to extend with the functionality.</param>
+        /// <returns>The reader, to be dropped before the document or its style sheets change.</returns>
+        public static Func<IElement, ICssStyleDeclaration> CreateComputedStyleReader(this IWindow window)
+        {
+            var styles = ComputedStyleCollections.Get(window.Document, window.GetStyleCollection(window.GetRenderDevice()));
+            var computed = new Dictionary<IElement, ICssStyleDeclaration>();
+            return Read;
+
+            ICssStyleDeclaration Read(IElement element)
+            {
+                if (!computed.TryGetValue(element, out var style))
+                {
+                    // a shadow host also takes the :host rules of its tree, which the full computation knows
+                    style = element.ParentElement is { } parent && element.ShadowRoot is null && element.GetRoot() is not IShadowRoot
+                        ? styles.ComputeDeclarationsWithParent(element, Read(parent))
+                        : window.GetComputedStyle(element);
+                    computed.Add(element, style);
+                }
+
+                return style;
+            }
+        }
+
+        /// <summary>
         /// An element of a shadow tree is styled by the sheets of its shadow root and inherits
         /// from the elements of its tree up to the host (CSS Scoping 1, 2.4).
         /// </summary>

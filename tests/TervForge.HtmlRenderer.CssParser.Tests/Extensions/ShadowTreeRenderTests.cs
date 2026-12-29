@@ -48,6 +48,21 @@ namespace TervForge.HtmlRenderer.CssParser.Tests.Extensions
         private static ElementRenderNode Host(ElementRenderNode root) => Flatten(root).First(m => m.Ref.Id == "host");
 
         [Test]
+        public void ComputedStyleReaderGivesTheComputedStyleOfEveryElement()
+        {
+            var document = CreateHost("<span style='font-size: 2em'>Light<b>bold</b></span>", "<style>:host { display: flex; color: blue } b { color: green }</style><p><b>Shadow</b><slot></slot></p>");
+            var elements = document.All.Concat(document.GetElementById("host").ShadowRoot.QuerySelectorAll("*")).ToList();
+
+            var read = document.DefaultView.CreateComputedStyleReader();
+
+            // from the innermost, so that what is read for an ancestor on the way is looked at, too
+            foreach (var element in Enumerable.Reverse(elements))
+            {
+                Assert.AreEqual(element.ComputeCurrentStyle().CssText, read(element).CssText, element.OuterHtml);
+            }
+        }
+
+        [Test]
         public void HostRendersItsShadowTreeInsteadOfItsChildren()
         {
             var document = CreateHost("<p>Light</p>", "<b>Shadow</b>");

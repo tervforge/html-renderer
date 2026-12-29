@@ -26,7 +26,67 @@ internal static class FontFaceLoader
 
     // The fonts of a document are fetched and decoded once, not for every frame painted. The
     // stable payloads also let the backend keep the typefaces it creates from them.
-    private static readonly ConditionalWeakTable<IDocument, Dictionary<string, Lazy<byte[]?>>> s_fontDataByDocument = new();
+    private static readonly ConditionalWeakTable<IDocument, DocumentFontData> s_fontDataByDocument = new();
+
+    internal sealed class DocumentFontData
+    {
+        public Dictionary<string, FontData> Entries { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Told of a skipped font that arrived; while set, layouts do not wait for downloads.</summary>
+        public volatile Action? Arrived;
+    }
+
+    /// <summary>The file of a font, fetched once by the first who reads it.</summary>
+    internal sealed class FontData
+    {
+        private readonly DocumentFontData _owner;
+        private readonly Lazy<byte[]?> _data;
+        private int _awaited;
+
+        public FontData(DocumentFontData owner, Func<byte[]?> fetch)
+        {
+            _owner = owner;
+            _data = new Lazy<byte[]?>(fetch);
+        }
+
+        /// <summary>Gets the font file, waiting for its download (null if it cannot be loaded).</summary>
+        public byte[]? Value => _data.Value;
+
+        /// <summary>Gets if the font is to be skipped for now, and has it downloaded in the background.</summary>
+        public bool IsPending()
+        {
+            if (_data.IsValueCreated || _owner.Arrived is null)
+            {
+                return false;
+            }
+
+            if (Interlocked.Exchange(ref _awaited, 1) == 0)
+            {
+                // told of a font that failed as well: the next source of its face is due then
+                _ = Task.Run(() =>
+                {
+                    _ = _data.Value;
+                    _owner.Arrived?.Invoke();
+                });
+            }
+
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Makes the layouts of a document on screen use the next font of the list while a web font
+    /// downloads: a page reading its geometry must not wait for the network. The document is to be
+    /// laid out again once the font is there.
+    /// </summary>
+    /// <remarks>
+    /// shortcut: every font is swapped in like this, whatever its font-display says; hide the text for
+    /// the block period, or give up on late optional fonts, if a page is seen to depend on it.
+    /// </remarks>
+    /// <param name="document">The document.</param>
+    /// <param name="arrived">Called on any thread, for each font that arrived.</param>
+    internal static void SkipPendingDownloads(IDocument document, Action arrived) =>
+        s_fontDataByDocument.GetValue(document, static _ => new DocumentFontData()).Arrived = arrived;
 
     public static FontFaceSet Load(IDocument document)
     {
@@ -306,9 +366,10 @@ internal static class FontFaceLoader
         return cached is not null;
     }
 
-    private static Lazy<byte[]?> GetFontData(IDocument document, string url)
+    private static FontData GetFontData(IDocument document, string url)
     {
-        var cache = s_fontDataByDocument.GetValue(document, static _ => new Dictionary<string, Lazy<byte[]?>>(StringComparer.Ordinal));
+        var fonts = s_fontDataByDocument.GetValue(document, static _ => new DocumentFontData());
+        var cache = fonts.Entries;
 
         // The lock only guards the dictionary: the fetch runs outside it, so a slow font does not
         // hold up the other fonts of the document. Lazy makes the layouts that ask for the same
@@ -317,7 +378,7 @@ internal static class FontFaceLoader
         {
             if (!cache.TryGetValue(url, out var entry))
             {
-                entry = new Lazy<byte[]?>(() => FetchFontData(document, url, out var fetched) ? fetched : null);
+                entry = new FontData(fonts, () => FetchFontData(document, url, out var fetched) ? fetched : null);
                 cache[url] = entry;
             }
 

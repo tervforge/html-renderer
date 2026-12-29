@@ -48,6 +48,174 @@ public sealed class IncrementalLayoutTests
         Assert.True(document.GetElementById("dropdown")!.GetBoundingClientRect().Height > 0);
     }
 
+    [Theory]
+    // an attribute no selector tells apart by its state
+    [InlineData("input:checked + p { color: red; }", "data-count", "2")]
+    // one a selector of the siblings after it refers to
+    [InlineData("#first[hidden] + div { margin-top: 30px; }", "hidden", "")]
+    [InlineData("#first[data-count='2'] ~ div { margin-top: 30px; }", "data-count", "2")]
+    // one the block around them is styled by
+    [InlineData("#list:has([data-count='2']) { padding: 9px; }", "data-count", "2")]
+    [InlineData("#first:disabled + div { margin-top: 30px; }", "disabled", "")]
+    public async Task AnAttributeGivesTheGeometryOfAFullLayout(string rule, string name, string value)
+    {
+        var (document, harness) = await ParseAsync($$"""
+            <html><head><style>body { margin: 0 } {{rule}}</style></head><body><div id="list"><button id="first" data-count="1">First</button><div id="second">Second</div><div id="third">Third</div></div><div id="after">After</div></body></html>
+            """);
+        _ = document.GetElementById("after")!.GetBoundingClientRect();
+
+        document.GetElementById("first")!.SetAttribute(name, value);
+
+        AssertSameAsFullLayout(document, harness, "list", "first", "second", "third", "after");
+    }
+
+    [Theory]
+    [InlineData("position: absolute; inset: 0")]
+    [InlineData("position: absolute; top: 0; left: 0; width: 100%; height: 100%")]
+    [InlineData("position: static")]
+    [InlineData("display: none")]
+    public async Task ABoxHeldOpenByItsPaddingGivesItsParentAHeight(string player)
+    {
+        var (document, harness) = await ParseAsync($$"""
+            <html><body style="margin: 0"><div id="player" style="position: relative"><div id="outer"><div id="inner" style="position: relative; padding-top: 75%"><div id="box" style="{{player}}"><b id="movie">x</b></div></div></div></div><div id="title">Title</div></body></html>
+            """);
+        var outer = document.GetElementById("outer")!.GetBoundingClientRect();
+
+        Assert.Equal(document.GetElementById("inner")!.GetBoundingClientRect().Height, outer.Height);
+        Assert.Equal(outer.Bottom, document.GetElementById("title")!.GetBoundingClientRect().Top);
+
+        document.GetElementById("inner")!.SetAttribute("style", "position: relative; padding-top: 50%");
+        AssertSameAsFullLayout(document, harness, "outer", "inner", "title", "box");
+        document.GetElementById("movie")!.TextContent = "y";
+        AssertSameAsFullLayout(document, harness, "outer", "inner", "title", "box");
+    }
+
+    // the thumbnail of a recommendation on YouTube
+    [Fact]
+    public async Task AFlexItemHeldOpenByPercentPaddingGivesItsLineAHeight()
+    {
+        var (document, _) = await ParseAsync("""
+            <!DOCTYPE html><html><body style="margin: 0; width: 320px">
+            <div id="card" style="display: flex; position: relative">
+              <a id="link" style="display: flex; flex: none; width: 200px; padding-right: 12px"><div id="thumb" style="position: relative; width: 100%; height: 0; padding-top: 56.25%; overflow: hidden"><div style="position: absolute; top: 0; width: 100%; height: 100%"></div></div></a>
+              <div id="text" style="flex: 1; min-width: 0">Text</div>
+            </div><div id="next">Next</div></body></html>
+            """);
+        float Height(string id) => (float)document.GetElementById(id)!.GetBoundingClientRect().Height;
+
+        Assert.Equal(112.5f, Height("thumb"), 0.01f);
+        Assert.Equal(112.5f, Height("link"), 0.01f);
+        Assert.Equal(112.5f, Height("card"), 0.01f);
+    }
+
+    // YouTube has its whole app in an absolutely positioned box
+    [Theory]
+    [InlineData("position: absolute")]
+    [InlineData("position: absolute; left: 0; right: 0")]
+    [InlineData("position: absolute; bottom: 0; right: 0")]
+    [InlineData("position: fixed; top: 0; bottom: 0; width: 300px")]
+    [InlineData("position: absolute; display: flex; width: 300px")]
+    public async Task ABlockInAPositionedBoxIsLaidOutOnItsOwn(string app)
+    {
+        var filler = string.Concat(Enumerable.Repeat("<p>Text</p>", 300));
+        var (document, harness) = await ParseAsync($$"""
+            <!DOCTYPE html><html><body style="margin: 0"><div id="app" style="{{app}}"><div id="content"><div id="columns" style="display: flex"><div id="primary" style="flex: 1"><div id="title" style="height: 30px"><b id="text">Title</b></div><div id="after">After</div></div><div id="secondary" style="width: 100px">{{filler}}</div></div></div></div></body></html>
+            """);
+        string[] ids = ["app", "content", "columns", "primary", "title", "text", "after", "secondary"];
+
+        document.GetElementById("title")!.InnerHtml = "<i id='text'>Another one</i>";
+        AssertSameAsFullLayout(document, harness, ids);
+        // it grows, and the boxes around it with it
+        document.GetElementById("title")!.SetAttribute("style", "height: 9000px; width: 280px");
+        AssertSameAsFullLayout(document, harness, ids);
+        document.GetElementById("after")!.TextContent = "What comes after it";
+        AssertSameAsFullLayout(document, harness, ids);
+    }
+
+    [Fact]
+    public async Task ChangesOfElementsOutsideTheDocumentLeaveItAsItIs()
+    {
+        var (document, harness) = await ParseAsync("""
+            <!DOCTYPE html><html><head><style>p { margin: 0 }</style></head><body style="margin: 0"><div id="outer"><div id="gone"><style>#text { height: 50px }</style><b>x</b></div><p id="text">Text</p></div><div id="end">End</div></body></html>
+            """);
+        string[] ids = ["outer", "text", "end"];
+        AssertSameAsFullLayout(document, harness, ids);
+
+        var loose = document.CreateElement("div");
+        loose.InnerHtml = "<i>loose</i>";
+        loose.FirstElementChild!.SetAttribute("style", "height: 10px");
+        document.GetElementById("text")!.SetAttribute("style", "padding: 1px");
+        AssertSameAsFullLayout(document, harness, ids);
+
+        // taken out piece by piece, the sheet first
+        var gone = document.GetElementById("gone")!;
+        gone.RemoveChild(gone.FirstChild!);
+        gone.TextContent = "gone";
+        gone.Parent!.RemoveChild(gone);
+        AssertSameAsFullLayout(document, harness, ids);
+        Assert.True(document.GetElementById("text")!.GetBoundingClientRect().Height < 40);
+    }
+
+    // the title of the player on YouTube
+    [Theory]
+    [InlineData("position: relative; z-index: 0", true)]
+    [InlineData("opacity: 0.5", true)]
+    // painted below the text of the box around it
+    [InlineData("position: relative", false)]
+    public async Task ABoxWithANegativeLayerShowsWhatALaidOutFrameShows(string style, bool isConfined)
+    {
+        var filler = string.Concat(Enumerable.Repeat("<p>Text</p>", 300));
+        var (document, harness) = await ParseAsync($$"""
+            <!DOCTYPE html><html><body style="margin: 0; background: white"><div style="position: relative; z-index: 0; background: silver">Before<div id="box" style="{{style}}; height: 90px"><div style="position: absolute; z-index: -1; left: 0; top: 0; width: 60px; height: 60px; background: red"></div><b id="text" style="display: block; width: 30px; height: 30px; background: blue"></b></div>{{filler}}</div></body></html>
+            """);
+        harness.PrepareFrame();
+        document.GetElementById("box")!.AppendChild(document.CreateTextNode("More"));
+        var patched = harness.UpdateFrame();
+
+        Assert.Equal(isConfined, patched is not null);
+        Assert.Equal(harness.PrepareFrame().Rasterize().Data, (patched ?? harness.PrepareFrame()).Rasterize().Data);
+    }
+
+    [Fact]
+    public async Task AnElementMatchedByHasDifferentlyIsStyledWithItsSiblings()
+    {
+        var (document, harness) = await ParseAsync("""
+            <!DOCTYPE html><html><head><style>.icon:has(> b) { display: block; height: 40px } .icon:has(> b) + p { height: 70px } .list:has(u) { padding-top: 5px }</style></head>
+            <body style="margin: 0"><div id="outer"><div id="list" class="list"><div id="icon" class="icon"></div><p id="next">Next</p></div><div id="end">End</div></div></body></html>
+            """);
+        string[] ids = ["outer", "list", "icon", "next", "end"];
+
+        foreach (var html in new[] { "<b>x</b>", "<u>x</u>", "<b><u>x</u></b>", "" })
+        {
+            document.GetElementById("icon")!.InnerHtml = html;
+            AssertSameAsFullLayout(document, harness, ids);
+        }
+    }
+
+    // an icon on YouTube
+    [Theory]
+    [InlineData("display: inline-flex; width: 24px; height: 24px", "display: flex; align-items: center")]
+    [InlineData("display: inline-flex; width: 24px; height: 24px", "display: flex")]
+    [InlineData("display: inline-flex; width: 24px; height: 24px", "display: block")]
+    [InlineData("display: flex; width: 24px; height: 24px", "display: flex; align-items: center")]
+    [InlineData("display: inline-flex; align-items: center; position: relative; width: 24px; height: 24px", "display: flex; align-items: center; justify-content: center")]
+    [InlineData("display: inline-flex; flex-direction: column; width: 24px; height: 24px", "display: flex; align-items: center")]
+    [InlineData("display: block; width: 24px; height: 24px", "display: flex; align-items: center")]
+    [InlineData("display: grid; width: 24px; height: 24px", "display: flex; align-items: center")]
+    public async Task APercentHeightGoesThroughNestedFlexContainers(string outer, string inner)
+    {
+        var (document, harness) = await ParseAsync($$"""
+            <!DOCTYPE html><html><body style="margin: 0"><div id="outer" style="{{outer}}"><span id="inner" style="width: 100%; height: 100%; {{inner}}"><div id="icon" style="width: 100%; height: 100%; display: block"></div></span></div></body></html>
+            """);
+
+        Assert.Equal(24d, document.GetElementById("inner")!.GetBoundingClientRect().Height);
+        Assert.Equal(24d, document.GetElementById("icon")!.GetBoundingClientRect().Height);
+
+        document.GetElementById("inner")!.InnerHtml = "<div id='icon' style='height: 50%'></div>";
+        AssertSameAsFullLayout(document, harness, "outer", "inner", "icon");
+        Assert.Equal(12d, document.GetElementById("icon")!.GetBoundingClientRect().Height);
+    }
+
     [Fact]
     public async Task MeasuringDropdownsInARowGivesTheGeometryOfFullLayouts()
     {
@@ -691,9 +859,9 @@ public sealed class IncrementalLayoutTests
     // a state not depending on the value: as long as nothing else changed, the field is patched
     [InlineData("input:checked + p { color: red; }", true)]
     // a state depending on the value, which changes the paragraph next to the field
-    [InlineData("input:valid + p { margin-top: 30px; }", false)]
+    [InlineData("input:valid + p { margin-top: 30px; }", true)]
     // the placeholder goes with the first character
-    [InlineData("input:placeholder-shown + p { margin-top: 30px; }", false)]
+    [InlineData("input:placeholder-shown + p { margin-top: 30px; }", true)]
     public async Task TypingIntoATextFieldOnlyLaysOutMoreIfAStateOfItsValueIsUsed(string rule, bool isPatched)
     {
         var (document, harness) = await ParseAsync($$"""

@@ -274,6 +274,40 @@ public sealed class ResponsiveImageSelectionTests
         Assert.Equal(1, requester.Requests["http://localhost/held.png"]);
     }
 
+    [Fact]
+    public async Task SkipPendingImageDownloads_ImageAddedByScript_IsNotWaitedForAndLaidOutOnceItArrives()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requester = new PngUrlRequester(new Dictionary<string, byte[]>
+        {
+            ["http://localhost/held.png"] = Png(10, 20, SKColors.Red),
+        }, release.Task);
+        var context = BrowsingContext.New(Configuration.Default
+            .WithCss()
+            .WithRendering()
+            .WithRenderDevice(CreateDevice(400))
+            .WithDefaultLoader(new LoaderOptions { IsResourceLoadingEnabled = true })
+            .With(requester));
+        var document = await context.OpenAsync(request => request.Content("""
+            <html><body style="margin:0"><div><img id="image" style="display:block"></div><p id="after">After</p></body></html>
+            """));
+        var arrived = new TaskCompletionSource<IElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+        HtmlRenderer.SkipPendingImageDownloads(document, arrived.SetResult);
+        var state = (InteractiveHtmlRendererState)context.GetDomHarness();
+        var image = document.GetElementById("image")!;
+        _ = image.GetBoundingClientRect();
+
+        image.SetAttribute("src", "http://localhost/held.png");
+        var before = image.GetBoundingClientRect().Height;
+        release.SetResult();
+        state.NotifyImageArrived(await arrived.Task.WaitAsync(TimeSpan.FromSeconds(20)));
+
+        Assert.NotEqual(20, before);
+        Assert.Same(image, await arrived.Task);
+        Assert.Equal(20, image.GetBoundingClientRect().Height);
+        Assert.Equal(1, requester.Requests["http://localhost/held.png"]);
+    }
+
     private static DrawImageCommand SingleDrawnImage(IDocument document, DefaultRenderDevice device)
     {
         var displayList = new HtmlRenderer().BuildDisplayList(document, device);

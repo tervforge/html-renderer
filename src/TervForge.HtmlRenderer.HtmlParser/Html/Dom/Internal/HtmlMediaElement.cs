@@ -79,11 +79,7 @@ namespace TervForge.HtmlRenderer.HtmlParser.Html.Dom
 
         public MediaReadyState ReadyState => _controller?.ReadyState ?? MediaReadyState.Nothing;
 
-        public Boolean IsSeeking
-        {
-            get;
-            protected set;
-        }
+        public Boolean IsSeeking => _controller is IStreamingMediaController { IsSeeking: true };
 
         public String? CurrentSource
         {
@@ -128,8 +124,13 @@ namespace TervForge.HtmlRenderer.HtmlParser.Html.Dom
                 }
 
                 QueueEvent(EventNames.Seeking);
-                QueueEvent(EventNames.TimeUpdate);
-                QueueEvent(EventNames.Seeked);
+
+                //  a streaming controller tells when it got there
+                if (controller is not IStreamingMediaController)
+                {
+                    QueueEvent(EventNames.TimeUpdate);
+                    QueueEvent(EventNames.Seeked);
+                }
             }
         }
 
@@ -299,6 +300,11 @@ namespace TervForge.HtmlRenderer.HtmlParser.Html.Dom
             }
             else
             {
+                if (source is null && media != null)
+                {
+                    Unload();
+                }
+
                 UpdateSource(source);
             }
         }
@@ -315,25 +321,26 @@ namespace TervForge.HtmlRenderer.HtmlParser.Html.Dom
                 return FromException(new DomException(DomError.NotSupported));
             }
 
-            var controller = _controller;
-
-            if (controller != null && _paused)
+            if (_paused)
             {
+                //  before the controller starts, as it may tell that it plays at once
+                _paused = false;
+                _playing = false;
+
                 try
                 {
-                    StartController(controller);
+                    if (_controller is { } controller)
+                    {
+                        StartController(controller);
+                    }
                 }
                 catch (DomException ex)
                 {
                     //  e.g. a NotAllowedError of an autoplay policy
+                    _paused = true;
                     return FromException(ex);
                 }
-            }
 
-            if (_paused)
-            {
-                _paused = false;
-                _playing = false;
                 QueueEvent(EventNames.Play);
             }
             else if (_playing)
@@ -438,14 +445,21 @@ namespace TervForge.HtmlRenderer.HtmlParser.Html.Dom
         {
             if (value != null && Owner is not { IsFragmentParsing: true } && this.HyperReference(value) is { } url)
             {
-                if (_controller != null && Media is { } media && !url.Equals(media.Source))
+                if (Media is { } media && !url.Equals(media.Source))
                 {
                     //  another resource: the current one stops
                     StopPlaying();
-                    Detach();
+                    Unload();
                 }
 
-                this.Process(_request, url);
+                if (Owner?.LocalMedia?.Invoke(this, url) is TResource local)
+                {
+                    _request.Use(local);
+                }
+                else
+                {
+                    this.Process(_request, url);
+                }
             }
         }
 
@@ -606,6 +620,8 @@ namespace TervForge.HtmlRenderer.HtmlParser.Html.Dom
             var timeUpdated = Relay(EventNames.TimeUpdate);
             var paused = Relay(EventNames.Pause);
             var playing = Relay(EventNames.Playing);
+            var seeked = Relay(EventNames.Seeked);
+            var resized = Relay(EventNames.Resize);
 
             controller.Emptied += emptied;
             controller.LoadedMetadata += loadedMetadata;
@@ -619,8 +635,20 @@ namespace TervForge.HtmlRenderer.HtmlParser.Html.Dom
             controller.Paused += paused;
             controller.Playing += playing;
 
+            if (controller is IStreamingMediaController streaming)
+            {
+                streaming.Seeked += seeked;
+                streaming.Resized += resized;
+            }
+
             _detach = () =>
             {
+                if (controller is IStreamingMediaController streaming)
+                {
+                    streaming.Seeked -= seeked;
+                    streaming.Resized -= resized;
+                }
+
                 controller.Emptied -= emptied;
                 controller.LoadedMetadata -= loadedMetadata;
                 controller.LoadedData -= loadedData;
@@ -643,6 +671,15 @@ namespace TervForge.HtmlRenderer.HtmlParser.Html.Dom
             _controller = null;
             _playing = false;
             controller?.Pause();
+        }
+
+        private void Unload()
+        {
+            var controller = Media?.Controller;
+            Detach();
+            _request.Use(null);
+            (controller as IDisposable)?.Dispose();
+            QueueEvent(EventNames.Emptied);
         }
 
         private void OnControllerEvent(String name)

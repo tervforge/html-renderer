@@ -38,6 +38,8 @@ internal readonly record struct CssTransitionEventRecord(IElement Target, string
 internal sealed class CssTransitionTracker
 {
     private readonly Dictionary<(IElement Element, string Property), CssTransitionRun> _activeRuns = [];
+    // the elements of the runs, and maybe of some removed since the events were taken last
+    private readonly HashSet<IElement> _elementsWithRuns = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<(IElement Element, string Property), string> _lastKnownValues = [];
     private readonly HashSet<IElement> _observedElements = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<IElement> _knownElements = new(ReferenceEqualityComparer.Instance);
@@ -79,11 +81,10 @@ internal sealed class CssTransitionTracker
     public void AdvanceTime(TimeSpan delta) => _clockMs += delta.TotalMilliseconds;
 
     /// <summary>
-    /// Gets if a transition has not reached its end yet. Runs are only pruned when they are
-    /// asked for, so this looks at the clock instead (an element removed mid-transition is never
-    /// asked for again).
+    /// Gets if the element may have a transition, one that is over included until its end is told
+    /// (see <see cref="TakeEvents"/>).
     /// </summary>
-    internal bool HasRuns => _activeRuns.Count > 0;
+    internal bool MayHaveRuns(IElement element) => _elementsWithRuns.Contains(element);
 
     /// <summary>
     /// Gets if an element with a transition was seen, whose next change may start one.
@@ -415,6 +416,9 @@ internal sealed class CssTransitionTracker
                     _pendingEvents.Add(new(key.Element, "transitionend", key.Property, run.Spec.DurationMs / 1000d));
                 }
             }
+
+            _elementsWithRuns.Clear();
+            _elementsWithRuns.UnionWith(_activeRuns.Keys.Select(static key => key.Element));
         }
 
         var events = _pendingEvents;
@@ -429,6 +433,7 @@ internal sealed class CssTransitionTracker
         CancelRun(key);
         var run = new CssTransitionRun(from, to, _clockMs, spec) { IsEventOnly = isEventOnly, HasStarted = spec.DelayMs <= 0d };
         _activeRuns[key] = run;
+        _elementsWithRuns.Add(key.Element);
         _pendingEvents.Add(new(key.Element, "transitionrun", key.Property, Math.Max(0d, -spec.DelayMs) / 1000d));
 
         if (run.HasStarted)

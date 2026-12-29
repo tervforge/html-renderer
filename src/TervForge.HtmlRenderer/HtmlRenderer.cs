@@ -144,6 +144,26 @@ public sealed partial class HtmlRenderer
 
         /// <summary>While set, layout skips images whose download is still running instead of waiting for them.</summary>
         public volatile bool SkipsPendingDownloads;
+
+        /// <summary>Told of an element whose skipped image arrived.</summary>
+        public Action<IElement>? Arrived { get; set; }
+
+        /// <summary>The skipped images to tell of; guarded by the lock on <see cref="Resources"/>.</summary>
+        public HashSet<(IElement Element, string Key)> Awaited { get; } = [];
+    }
+
+    /// <summary>
+    /// Makes the layouts of a document on screen skip the images still downloading for good: a page
+    /// changing its images and reading its geometry must not wait for the network. Each element is
+    /// to be laid out again once its image is there.
+    /// </summary>
+    /// <param name="document">The document.</param>
+    /// <param name="arrived">Called on any thread, with the element whose image arrived.</param>
+    internal static void SkipPendingImageDownloads(IDocument document, Action<IElement> arrived)
+    {
+        var cache = s_imageCacheByDocument.GetValue(document, static _ => new DocumentImageCache());
+        cache.Arrived = arrived;
+        cache.SkipsPendingDownloads = true;
     }
 
     /// <summary>
@@ -3455,6 +3475,13 @@ public sealed partial class HtmlRenderer
             string.Equals(justifyContent, "space-evenly", StringComparison.OrdinalIgnoreCase);
         // percentage heights of the items refer to the container's height, if it is definite (else they are auto)
         var definiteContentHeight = ResolveAuthoredDimension(styleMap, "height", containingHeight, float.NaN, borderTop + borderBottom + paddingTop + paddingBottom);
+
+        if (!float.IsNaN(definiteContentHeight) && usedContentHeight is { } used)
+        {
+            // e.g. what an item with a height of its own was flexed to
+            definiteContentHeight = used;
+        }
+
         var children = FlattenDisplayContents(node.Children, context).ToList();
         // absolutely positioned children do not take part in the flex layout
         var outOfFlowChildren = children
@@ -3873,7 +3900,7 @@ public sealed partial class HtmlRenderer
                     }
                     else if (item.Node is ElementRenderNode elementChild)
                     {
-                        var childBox = ResolveBoxStyle(item.Style, elementChild.Ref);
+                        var childBox = ResolveBoxStyle(item.Style, elementChild.Ref, containingWidth);
                         var childHorizontalExtras = childBox.BorderWidth.Left + childBox.BorderWidth.Right + childBox.Padding.Left + childBox.Padding.Right;
                         var childVerticalExtras = childBox.BorderWidth.Top + childBox.BorderWidth.Bottom + childBox.Padding.Top + childBox.Padding.Bottom;
                         var childContentWidth = Math.Max(0f, childWidth - childHorizontalExtras);
@@ -3898,7 +3925,7 @@ public sealed partial class HtmlRenderer
                             {
                                 Flex = new FlexItemContribution(item with { Node = null!, Style = null! }, containingWidth, definiteContentHeight, item.HasDeferredMainSize ? alignItems : null,
                                     finalMainSize, item.HasDefiniteCrossSize ? float.NaN : estimatedCrossSize, ColumnCrossAvailable(item)),
-                            }, context);
+                            }, context, definiteContentHeight);
 
                         s_stretchedItemBox = stretchedRequest;
 
@@ -3922,6 +3949,7 @@ public sealed partial class HtmlRenderer
                                 isRowDirection: isRowDirection,
                                 flexMainSize: flexMain,
                                 flexCrossSize: flexCross,
+                                containingHeight: definiteContentHeight,
                                 positionedContainingX: itemContainingX,
                                 positionedContainingY: itemContainingY,
                                 positionedContainingWidth: itemContainingWidth,
@@ -4808,7 +4836,7 @@ public sealed partial class HtmlRenderer
             var cellWidth = GetGridTrackSpanSize(columnSizes, effectivePlacementColumn.LineIndex, effectivePlacementColumn.Span, resolvedColumnGap + columnAlignment.Spacing, containingWidth);
             var cellHeight = GetGridTrackSpanSize(rowSizes, effectivePlacementRow.LineIndex, effectivePlacementRow.Span, resolvedRowGap + rowAlignment.Spacing, containingWidth);
             var childStyleMap = GetOrCreateStyleMap(context, elementChild.Ref, elementChild.ComputedStyle);
-            var childBox = ResolveBoxStyle(childStyleMap, elementChild.Ref);
+            var childBox = ResolveBoxStyle(childStyleMap, elementChild.Ref, cellWidth);
             var childHorizontalExtras = childBox.BorderWidth.Left + childBox.BorderWidth.Right + childBox.Padding.Left + childBox.Padding.Right;
             var childVerticalExtras = childBox.BorderWidth.Top + childBox.BorderWidth.Bottom + childBox.Padding.Top + childBox.Padding.Bottom;
 
@@ -4899,7 +4927,7 @@ public sealed partial class HtmlRenderer
                     new ItemLayout(true, resolvedChildContentWidth, resolvedChildContentHeight, CrossMarginsPlaced: false, usedMargins)
                     {
                         Grid = CreateGridItemContribution(elementChild, childStyleMap, cellWidth, maxY, context),
-                    }, context);
+                    }, context, cellHeight);
             }
 
             LayoutNode(
@@ -4920,6 +4948,7 @@ public sealed partial class HtmlRenderer
                 isRowDirection: true,
                 flexMainSize: resolvedChildContentWidth,
                 flexCrossSize: resolvedChildContentHeight,
+                containingHeight: cellHeight,
                 positionedContainingX: itemContainingX,
                 positionedContainingY: itemContainingY,
                 positionedContainingWidth: itemContainingWidth,
@@ -6968,7 +6997,7 @@ public sealed partial class HtmlRenderer
         // ResolveAuthoredDimension's remarks). The resulting BaseMainSize/CrossSize therefore
         // already represent content-box sizes, so LayoutElement's own isFlexItem branch in
         // ResolveFlexibleContentDimension must not (and does not) adjust them a second time.
-        var childBox = ResolveBoxStyle(childStyle, elementChild.Ref);
+        var childBox = ResolveBoxStyle(childStyle, elementChild.Ref, float.IsFinite(relativeTo) ? relativeTo : 0f);
         var horizontalBorderAndPadding = childBox.BorderWidth.Left + childBox.BorderWidth.Right + childBox.Padding.Left + childBox.Padding.Right;
         var verticalBorderAndPadding = childBox.BorderWidth.Top + childBox.BorderWidth.Bottom + childBox.Padding.Top + childBox.Padding.Bottom;
         var mainBorderAndPadding = isRowDirection ? horizontalBorderAndPadding : verticalBorderAndPadding;
@@ -9480,8 +9509,9 @@ public sealed partial class HtmlRenderer
             observer.ObserveTransitions(element, style, map.GetValueOrDefault("transform"));
         }
 
-        // nothing to look up for each property of every element, which most frames have
-        if (!isAnimated && harness is InteractiveHtmlRendererState { MayOverrideComputedStyles: false })
+        // nothing to look up for each property of the element, as for most: a page may always have a
+        // transition running somewhere (e.g. the controls of a video player)
+        if (!isAnimated && harness is InteractiveHtmlRendererState overrides && !overrides.MayOverrideComputedStyle(element))
         {
             return;
         }
@@ -9825,10 +9855,11 @@ public sealed partial class HtmlRenderer
 
         var box = ResolveBoxStyle(styleMap, element.Ref);
 
+        // whatever the width, a padding in percent (e.g. the one keeping the ratio of a video) is one
         if (EstablishesBlockFormattingContext(styleMap, IsFloated(styleMap), IsOutOfFlowPositioned(styleMap), isAtomicInline: false, isFlexItem: false) ||
             box.BorderWidth.Top > 0f || box.BorderWidth.Bottom > 0f ||
-            ParseLength(styleMap, "padding-top", 0f, box.Padding.Top, allowAuto: false) > 0f ||
-            ParseLength(styleMap, "padding-bottom", 0f, box.Padding.Bottom, allowAuto: false) > 0f ||
+            ParseLength(styleMap, "padding-top", 1f, box.Padding.Top, allowAuto: false) > 0f ||
+            ParseLength(styleMap, "padding-bottom", 1f, box.Padding.Bottom, allowAuto: false) > 0f ||
             ResolveAuthoredDimension(styleMap, "height", 0f, 0f, 0f) > 0f ||
             ResolveAuthoredDimension(styleMap, "min-height", 0f, 0f, 0f) > 0f)
         {
@@ -10257,7 +10288,10 @@ public sealed partial class HtmlRenderer
             : 0;
     }
 
-    private static BoxStyle ResolveBoxStyle(Dictionary<string, string> styleMap, IElement element)
+    /// <param name="styleMap">The styles of the box.</param>
+    /// <param name="element">The element of the box.</param>
+    /// <param name="paddingBase">The width paddings in percent (all four of them) refer to.</param>
+    private static BoxStyle ResolveBoxStyle(Dictionary<string, string> styleMap, IElement element, float paddingBase = 0f)
     {
         var margin = new EdgeSizes(
             Top: ParseLength(styleMap, "margin-top", 0f, 0f, allowAuto: false),
@@ -10266,10 +10300,10 @@ public sealed partial class HtmlRenderer
             Left: ParseLength(styleMap, "margin-left", 0f, 0f, allowAuto: true));
 
         var padding = new EdgeSizes(
-            Top: ParseLength(styleMap, "padding-top", 0f, 0f, allowAuto: false),
-            Right: ParseLength(styleMap, "padding-right", 0f, 0f, allowAuto: false),
-            Bottom: ParseLength(styleMap, "padding-bottom", 0f, 0f, allowAuto: false),
-            Left: ParseLength(styleMap, "padding-left", 0f, 0f, allowAuto: false));
+            Top: ParseLength(styleMap, "padding-top", paddingBase, 0f, allowAuto: false),
+            Right: ParseLength(styleMap, "padding-right", paddingBase, 0f, allowAuto: false),
+            Bottom: ParseLength(styleMap, "padding-bottom", paddingBase, 0f, allowAuto: false),
+            Left: ParseLength(styleMap, "padding-left", paddingBase, 0f, allowAuto: false));
 
         var borderWidth = new EdgeSizes(
             Top: ParseLength(styleMap, "border-top-width", 0f, 0f, allowAuto: false),
@@ -10724,7 +10758,8 @@ public sealed partial class HtmlRenderer
         ? s_generatedContentImages.TryGetValue(element, out _)
         : string.Equals(element.LocalName, "img", StringComparison.OrdinalIgnoreCase) ||
           string.Equals(element.LocalName, "svg", StringComparison.OrdinalIgnoreCase) ||
-          (IsImageInput(element) && HasLoadableImageSource(element));
+          (IsImageInput(element) && HasLoadableImageSource(element)) ||
+          s_liveImages.TryGetValue(element, out _);
 
     private static bool HasLoadableImageSource(IElement element) =>
         TryGetOrLoadImageResource(element, element.GetAttribute("src"), out var imageResource) && imageResource is not null;
@@ -10756,6 +10791,10 @@ public sealed partial class HtmlRenderer
             {
                 return false;
             }
+        }
+        else if (s_liveImages.TryGetValue(node.Ref, out imageResource))
+        {
+            // what it shows is no resource to load
         }
         else if (!string.Equals(node.Ref.LocalName, "img", StringComparison.OrdinalIgnoreCase) && !IsImageInput(node.Ref))
         {
@@ -10885,7 +10924,9 @@ public sealed partial class HtmlRenderer
         }
 
         var boxRect = new RenderRect(x, y, width, height);
-        var (paintRect, needsClip) = ResolveObjectFitRect(boxRect, naturalWidth, naturalHeight, styleMap);
+        var (paintRect, needsClip) = ResolveObjectFitRect(boxRect, naturalWidth, naturalHeight, styleMap,
+            // the UA style of a video (HTML 15.4.1)
+            imageResource.Image.VectorImage is IRenderLiveImage ? "contain" : "fill");
 
         image = imageResource.CreateImage((int)Math.Max(1, Math.Round(width)), (int)Math.Max(1, Math.Round(height)));
         rect = paintRect;
@@ -10988,9 +11029,9 @@ public sealed partial class HtmlRenderer
     /// existing `PushClip`/`PopClip` display-list primitives as the single place clip painting
     /// itself is implemented.
     /// </summary>
-    private static (RenderRect PaintRect, bool NeedsClip) ResolveObjectFitRect(RenderRect box, float naturalWidth, float naturalHeight, Dictionary<string, string> styleMap)
+    private static (RenderRect PaintRect, bool NeedsClip) ResolveObjectFitRect(RenderRect box, float naturalWidth, float naturalHeight, Dictionary<string, string> styleMap, string initialFit)
     {
-        var objectFit = styleMap.TryGetValue("object-fit", out var fitValue) ? fitValue.Trim().ToLowerInvariant() : "fill";
+        var objectFit = styleMap.TryGetValue("object-fit", out var fitValue) ? fitValue.Trim().ToLowerInvariant() : initialFit;
 
         if (objectFit is not ("contain" or "cover" or "none" or "scale-down") ||
             naturalWidth <= 0f || naturalHeight <= 0f || box.Width <= 0f || box.Height <= 0f)
@@ -11306,12 +11347,12 @@ public sealed partial class HtmlRenderer
     {
         if (cache.Pending.TryGetValue(cacheKey, out var pending))
         {
-            return !pending.IsCompleted;
+            return Await(pending);
         }
 
         if (loader == TryLoadImageResource && element is ILoadableElement { CurrentDownload: { } download })
         {
-            return !download.IsCompleted;
+            return Await(element is IHtmlImageElement image ? image.WaitForLoadAsync() : download.Task);
         }
 
         if (cacheKey.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ||
@@ -11320,8 +11361,30 @@ public sealed partial class HtmlRenderer
             return false;
         }
 
-        cache.Pending[cacheKey] = FetchImageAsync(document, documentLoader, cacheKey);
-        return true;
+        return Await(cache.Pending[cacheKey] = FetchImageAsync(document, documentLoader, cacheKey));
+
+        bool Await(Task image)
+        {
+            if (image.IsCompleted)
+            {
+                return false;
+            }
+
+            if (cache.Arrived is { } arrived && cache.Awaited.Add((element, cacheKey)))
+            {
+                image.ContinueWith(_ =>
+                {
+                    lock (cache.Resources)
+                    {
+                        cache.Awaited.Remove((element, cacheKey));
+                    }
+
+                    arrived(element);
+                }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+            }
+
+            return true;
+        }
     }
 
     private static DocumentImageCache? GetImageCache(IElement element)
@@ -11343,6 +11406,8 @@ public sealed partial class HtmlRenderer
 
             try
             {
+                // the element reads the response first, else it would lose the image (and its load event)
+                (element as IHtmlImageElement)?.WaitForLoadAsync().GetAwaiter().GetResult();
                 response = download.Task.GetAwaiter().GetResult();
             }
             catch
@@ -14132,6 +14197,13 @@ public sealed partial class HtmlRenderer
             var (paintArea, _) = ResolveBoxArea(layer.Origin, "border-box", x, y, width, height, border, padding, radii);
             var useLuminance = string.Equals(GetLayerValue(styleMap, "mask-mode", layer.Index), "luminance", StringComparison.OrdinalIgnoreCase);
             result.Add(new RenderMaskLayer(layer.Paint, area, paintArea, useLuminance));
+        }
+
+        if (result.Count == 0)
+        {
+            // an image that is not there (yet) masks as a transparent one: the box is not painted (CSS Masking 1, 5.1)
+            var borderBox = new RenderRect(x, y, width, height);
+            result.Add(new RenderMaskLayer(new RenderColorPaint(RenderColor.Transparent), borderBox, borderBox, UseLuminance: false));
         }
 
         return result;

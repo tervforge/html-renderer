@@ -65,6 +65,22 @@ namespace TervForge.HtmlRenderer.HtmlParser.Io.Processors
 
         #region Methods
 
+        /// <summary>
+        /// Takes media that is there already in place of what is requested, or none.
+        /// </summary>
+        public void Use(TMediaInfo? media)
+        {
+            CancelDownload();
+            Download = null;
+            Media = media;
+            Resource = media;
+
+            if (media != null)
+            {
+                _created?.Invoke(media);
+            }
+        }
+
         public override async Task ProcessAsync(ResourceRequest request)
         {
             try

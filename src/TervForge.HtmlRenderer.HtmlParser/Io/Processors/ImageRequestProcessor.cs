@@ -48,6 +48,11 @@ namespace TervForge.HtmlRenderer.HtmlParser.Io.Processors
                 var result = await service.CreateAsync(response, cancel).ConfigureAwait(false);
                 Resource = result;
             }
+            else if (!response.GetContentType().Content.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+            {
+                // e.g. the page a server answers a missing image with: the element gets an error event
+                throw new NotSupportedException("The response is not an image.");
+            }
         }
 
         #endregion

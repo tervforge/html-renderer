@@ -1,6 +1,9 @@
 namespace TervForge.HtmlRenderer.HtmlParser.Html.Dom
 {
     using TervForge.HtmlRenderer.HtmlParser.Attributes;
+    using TervForge.HtmlRenderer.HtmlParser.Dom;
+    using TervForge.HtmlRenderer.HtmlParser.Media;
+    using System;
     using System.Threading.Tasks;
 
     /// <summary>
@@ -28,6 +31,21 @@ namespace TervForge.HtmlRenderer.HtmlParser.Html.Dom
 
             element.Play();
             return Task.CompletedTask;
+        }
+
+        /// <summary>
+        /// Sets where the media elements of the document get the media of URLs that only exist in
+        /// it, such as the object URL of a media source. An URL it has nothing for is requested.
+        /// A controller that is disposable is disposed once its element loads something else.
+        /// </summary>
+        /// <param name="document">The document of the elements.</param>
+        /// <param name="find">Finds the media of an URL for an element, or gives null.</param>
+        public static void SetLocalMedia(this IDocument document, Func<IHtmlMediaElement, Url, IMediaInfo?>? find)
+        {
+            if (document is Document owner)
+            {
+                owner.LocalMedia = find;
+            }
         }
     }
 

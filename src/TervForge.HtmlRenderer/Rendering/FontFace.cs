@@ -16,7 +16,13 @@ public readonly record struct FontFaceSource(byte[]? Data, string? LocalFamily)
         init => _data = value;
     }
 
-    internal Lazy<byte[]?>? DeferredData { get; init; }
+    internal FontFaceLoader.FontData? DeferredData { get; init; }
+
+    /// <summary>
+    /// Gets if the file is still downloading and not to be waited for (see
+    /// <see cref="FontFaceLoader.SkipPendingDownloads"/>); asking starts the download.
+    /// </summary>
+    internal bool IsPending => _data is null && DeferredData?.IsPending() == true;
 
     /// <summary>
     /// Creates a source backed by an embedded font file.

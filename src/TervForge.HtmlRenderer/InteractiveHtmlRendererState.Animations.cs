@@ -135,10 +135,11 @@ internal sealed partial class InteractiveHtmlRendererState
     }
 
     /// <summary>
-    /// Gets if a transition or a script's animation may give an element another value than its
+    /// Gets if a transition or a script's animation may give the element another value than its
     /// computed style has (CSS animations are told by the style itself).
     /// </summary>
-    internal bool MayOverrideComputedStyles => _transitionTracker.HasRuns || _scriptAnimations.Count > 0;
+    internal bool MayOverrideComputedStyle(IElement element) => _transitionTracker.MayHaveRuns(element) ||
+        (_scriptAnimations.Count > 0 && _scriptAnimations.Exists(animation => ReferenceEquals(animation.Effect.Target, element)));
 
     private bool HasRunningScriptAnimations
     {

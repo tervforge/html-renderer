@@ -31,10 +31,11 @@ internal static class SvgRasterizer
         var text = Encoding.UTF8.GetString(bytes, 0, Math.Min(bytes.Length, SniffLength));
         var trimmed = text.TrimStart('﻿', ' ', '\t', '\r', '\n');
 
-        if (trimmed.StartsWith("<?xml", StringComparison.OrdinalIgnoreCase))
+        if (trimmed.StartsWith("<?xml", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("<!--", StringComparison.Ordinal) ||
+            trimmed.StartsWith("<!doctype svg", StringComparison.OrdinalIgnoreCase))
         {
-            var svgIndex = trimmed.IndexOf("<svg", StringComparison.OrdinalIgnoreCase);
-            return svgIndex >= 0;
+            // a comment (e.g. a license) may be longer than what is sniffed
+            return bytes.AsSpan().IndexOf("<svg"u8) >= 0;
         }
 
         return trimmed.StartsWith("<svg", StringComparison.OrdinalIgnoreCase);
