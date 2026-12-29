@@ -715,7 +715,23 @@ namespace TervForge.HtmlRenderer.HtmlParser.Dom
         }
 
         /// <inheritdoc />
-        public IElement? ActiveElement => All.FirstOrDefault(m => m.IsFocused);
+        public IElement? ActiveElement => FocusedIn(this, _focus);
+
+        /// <summary>
+        /// Gets <paramref name="focus"/> when its tree, followed up through parents, is <paramref name="root"/>, or with
+        /// <paramref name="within"/> when <paramref name="root"/> is it or one of its parents: the element a walk of that
+        /// tree for <see cref="Element.IsFocused"/> would have found, found from the focus up instead.
+        /// </summary>
+        internal static IElement? FocusedIn(Node? root, IElement? focus, Boolean within = false)
+        {
+            var node = focus as Node;
+            while (node is not null && !(within && Object.ReferenceEquals(node, root)) && node.Parent is { } parent)
+            {
+                node = parent;
+            }
+
+            return node is not null && Object.ReferenceEquals(node, root) ? focus : null;
+        }
 
         /// <inheritdoc />
         public String CompatMode => _quirksMode.GetCompatiblity();

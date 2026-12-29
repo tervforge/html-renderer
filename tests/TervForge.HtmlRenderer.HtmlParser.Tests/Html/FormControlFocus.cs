@@ -217,5 +217,42 @@ namespace TervForge.HtmlRenderer.HtmlParser.Tests.Html
 
             Assert.AreEqual(new[] { "focusin:a", "focusout:a", "focusin:b" }, log);
         }
+
+        [Test]
+        public void TheActiveElementIsGoneOnceTheFocusedElementLeavesTheDocument()
+        {
+            var document = ("<div id=box><input id=target type=text></div>").ToHtmlDocument();
+            var target = document.GetElementById("target") as IHtmlElement;
+
+            target.DoFocus();
+            document.GetElementById("box").RemoveChild(target);
+
+            Assert.IsNull(document.ActiveElement);
+        }
+
+        [Test]
+        public void FocusInsideAShadowTreeIsTheShadowRootsActiveElementAndNotTheDocuments()
+        {
+            var document = ("<div id=host></div>").ToHtmlDocument();
+            var shadow = document.GetElementById("host").AttachShadow();
+            var input = document.CreateElement("input") as IHtmlElement;
+            shadow.AppendChild(input);
+
+            input.DoFocus();
+
+            Assert.AreSame(input, shadow.ActiveElement);
+            Assert.IsNull(document.ActiveElement);
+        }
+
+        [Test]
+        public void FocusWithinMatchesTheFocusedElementAndItsAncestorsOnly()
+        {
+            var document = ("<section id=outer><div id=inner><input id=target type=text></div><p id=sibling></p></section>").ToHtmlDocument();
+            (document.GetElementById("target") as IHtmlElement).DoFocus();
+
+            var matched = document.QuerySelectorAll(":focus-within");
+
+            Assert.AreEqual(new[] { "HTML", "BODY", "SECTION", "DIV", "INPUT" }, System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Select(matched, m => m.TagName)));
+        }
     }
 }
