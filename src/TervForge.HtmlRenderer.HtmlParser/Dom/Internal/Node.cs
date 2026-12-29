@@ -570,7 +570,8 @@ namespace TervForge.HtmlRenderer.HtmlParser.Dom
         // AppendText, InsertText, InsertNode, AddNode and RemoveNode are the raw child list
         // operations the tree builder drives directly, once per node of a parsed document. They
         // change the tree and nothing else: no mutation record, no transient observer, no
-        // advance of the document's mutation version. Everything of that kind belongs to the
+        // advance of the document's mutation version (only of its tree version, which tells the
+        // tree order kept for queries that it is out of date). Everything of that kind belongs to the
         // caller that decided a mutation happened - ReplaceAll, InsertBefore, RemoveChild,
         // ReplaceChild - so that a parse comes out the other side having triggered none of it.
 
@@ -609,6 +610,7 @@ namespace TervForge.HtmlRenderer.HtmlParser.Dom
         {
             node.Parent = this;
             _children.Insert(index, node);
+            OwningDocument?.MarkTreeChanged();
 
             if (node._treeHookCount != 0)
             {
@@ -621,6 +623,7 @@ namespace TervForge.HtmlRenderer.HtmlParser.Dom
         {
             node.Parent = this;
             _children.Add(node);
+            OwningDocument?.MarkTreeChanged();
 
             if (node._treeHookCount != 0)
             {
@@ -633,6 +636,7 @@ namespace TervForge.HtmlRenderer.HtmlParser.Dom
         {
             node.Parent = null;
             _children.RemoveAt(index);
+            OwningDocument?.MarkTreeChanged();
 
             if (node._treeHookCount != 0)
             {
@@ -648,6 +652,7 @@ namespace TervForge.HtmlRenderer.HtmlParser.Dom
         internal void ReplaceNodesFrom(Int32 index, List<IConstructableNode> nodes)
         {
             _children.Truncate(index);
+            OwningDocument?.MarkTreeChanged();
 
             for (var i = 0; i < nodes.Count; i++)
             {

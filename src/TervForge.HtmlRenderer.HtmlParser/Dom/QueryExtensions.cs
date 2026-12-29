@@ -302,15 +302,60 @@ public static class QueryExtensions
         {
             if (elements[i] is Element rootElement)
             {
-                var walker = new ElementTreeEnumerator(rootElement);
-
-                while (walker.MoveNext())
+                if (rootElement.Owner is { } owner && owner.TryGetSubtree(rootElement, out var order, out var start, out var end))
                 {
-                    var element = walker.Current;
-
-                    if (selector.Match(element, scope))
+                    for (var j = start; j < end; j++)
                     {
-                        result.Add(element);
+                        if (selector.Match(order[j], scope))
+                        {
+                            result.Add(order[j]);
+                        }
+                    }
+                }
+                else
+                {
+                    QuerySelectorAll(rootElement, selector, scope, result, 1);
+                }
+            }
+        }
+    }
+
+    // Pre-order over the child arrays themselves, which reads a node's children once instead of
+    // finding each next sibling again from the parent as the tree enumerator does; recurses for
+    // the first levels and continues with that enumerator below them, so deeply nested documents
+    // cannot overflow the call stack
+    private static void QuerySelectorAll(Element element, ISelector selector, IElement? scope, List<IElement> result, Int32 depth)
+    {
+        if (selector.Match(element, scope))
+        {
+            result.Add(element);
+        }
+
+        var children = element.ChildNodes;
+
+        for (var i = 0; i < children.Length; i++)
+        {
+            var node = children[i];
+
+            // the type field, not a type test: that walks the class chain of every text node
+            if (node.NodeType == NodeType.Element)
+            {
+                var child = System.Runtime.CompilerServices.Unsafe.As<Element>(node);
+
+                if (depth < ChildIndexStack.RecursionLimit)
+                {
+                    QuerySelectorAll(child, selector, scope, result, depth + 1);
+                }
+                else
+                {
+                    var walker = new ElementTreeEnumerator(child);
+
+                    while (walker.MoveNext())
+                    {
+                        if (selector.Match(walker.Current, scope))
+                        {
+                            result.Add(walker.Current);
+                        }
                     }
                 }
             }

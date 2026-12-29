@@ -1066,6 +1066,143 @@ namespace TervForge.HtmlRenderer.HtmlParser.Dom
         /// </summary>
         internal void MarkMutated() => _mutationVersion++;
 
+        // The elements of the document in tree order, with where the subtree of each ends, for the
+        // queries that look at a whole tree: reading an array in order is several times faster than
+        // chasing the tree node by node. Made on the third query of the whole document since the tree
+        // last changed, as the id index is made only once lookups repeat, and dropped with the next
+        // change of the tree; queries of a subtree use it while it is there.
+        private Element[]? _treeOrder;
+        private Int32[]? _treeEnds;
+        private Dictionary<Element, Int32>? _treePositions;
+        private Int64 _treeVersion;
+        private Int64 _treeOrderVersion = -1;
+        private Int64 _treeQueryVersion = -1;
+        private Int32 _treeQueries;
+
+        /// <summary>
+        /// Tells the tree order kept for queries that the tree changed. Called from the raw child list
+        /// operations, the parser's included.
+        /// </summary>
+        internal void MarkTreeChanged() => _treeVersion++;
+
+        /// <summary>
+        /// Gets the elements of the subtree of the given element (it first) in tree order, if the
+        /// document keeps them and the element is in its tree.
+        /// </summary>
+        internal Boolean TryGetSubtree(Element root, out Element[] order, out Int32 start, out Int32 end)
+        {
+            order = [];
+            start = end = 0;
+
+            if (_treeOrderVersion != _treeVersion)
+            {
+                _treeOrder = null;
+                _treeEnds = null;
+                _treePositions = null;
+
+                // only a query of the whole document counts: it walks all of it anyway, while one of a
+                // small subtree after every change would pay for the whole document each time
+                if (!ReferenceEquals(root.Parent, this))
+                {
+                    return false;
+                }
+
+                if (_treeQueryVersion != _treeVersion)
+                {
+                    _treeQueryVersion = _treeVersion;
+                    _treeQueries = 0;
+                }
+
+                if (++_treeQueries < 3)
+                {
+                    return false;
+                }
+
+                BuildTreeOrder();
+                _treeOrderVersion = _treeVersion;
+            }
+
+            var elements = _treeOrder!;
+            Int32 index;
+
+            if (elements.Length > 0 && ReferenceEquals(elements[0], root))
+            {
+                index = 0;
+            }
+            else
+            {
+                if (_treePositions is null)
+                {
+                    _treePositions = new Dictionary<Element, Int32>(elements.Length, ReferenceEqualityComparer.Instance);
+
+                    for (var i = 0; i < elements.Length; i++)
+                    {
+                        _treePositions[elements[i]] = i;
+                    }
+                }
+
+                if (!_treePositions.TryGetValue(root, out index))
+                {
+                    return false;
+                }
+            }
+
+            order = elements;
+            start = index;
+            end = _treeEnds![index];
+            return true;
+        }
+
+        private void BuildTreeOrder()
+        {
+            var order = new List<Element>();
+            var ends = new List<Int32>();
+            // an explicit stack, as a document can be nested deeper than the call stack allows
+            var stack = new List<(Element Element, Int32 Position, Int32 Next)>();
+            var top = ChildNodes;
+
+            for (var r = 0; r < top.Length; r++)
+            {
+                if (top[r] is not Element root)
+                {
+                    continue;
+                }
+
+                stack.Add((root, order.Count, 0));
+                order.Add(root);
+                ends.Add(0);
+
+                while (stack.Count > 0)
+                {
+                    var (element, position, next) = stack[^1];
+                    var children = element.ChildNodes;
+                    var i = next;
+
+                    while (i < children.Length && children[i].NodeType != NodeType.Element)
+                    {
+                        i++;
+                    }
+
+                    if (i < children.Length)
+                    {
+                        var child = (Element)children[i];
+                        stack[^1] = (element, position, i + 1);
+                        stack.Add((child, order.Count, 0));
+                        order.Add(child);
+                        ends.Add(0);
+                    }
+                    else
+                    {
+                        ends[position] = order.Count;
+                        stack.RemoveAt(stack.Count - 1);
+                    }
+                }
+            }
+
+            _treeOrder = order.ToArray();
+            _treeEnds = ends.ToArray();
+        }
+
         /// <inheritdoc />
         public HttpStatusCode StatusCode
         {
