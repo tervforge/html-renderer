@@ -48,7 +48,7 @@ namespace TervForge.HtmlRenderer.CssParser
             { PseudoClassNames.OutOfRange, new PseudoClassSelector(el => el.IsOutOfRange(), PseudoClassNames.OutOfRange) },
             { PseudoClassNames.Optional, new PseudoClassSelector(el => el.IsOptional(), PseudoClassNames.Optional) },
             { PseudoClassNames.FocusVisible, new PseudoClassSelector(el => el.IsFocused && el.IsVisible(), PseudoClassNames.FocusVisible) },
-            { PseudoClassNames.FocusWithin, new PseudoClassSelector(el => el.GetDescendantsAndSelf().OfType<IElement>().Any(m => m.IsFocused), PseudoClassNames.FocusWithin) },
+            { PseudoClassNames.FocusWithin, new PseudoClassSelector(el => el.Owner is TervForge.HtmlRenderer.HtmlParser.Dom.Document document && TervForge.HtmlRenderer.HtmlParser.Dom.Document.FocusedIn(el as TervForge.HtmlRenderer.HtmlParser.Dom.Node, document.FocusElement, within: true) is not null, PseudoClassNames.FocusWithin) },
             { PseudoClassNames.Shadow, new PseudoClassSelector(el => el.IsShadow(), PseudoClassNames.Shadow) },
             { PseudoClassNames.Host, new PseudoClassSelector((el, scope) => Object.ReferenceEquals(el, scope) && el.ShadowRoot is not null, PseudoClassNames.Host) },
             { PseudoElementNames.Before, new PseudoClassSelector(el => el.IsPseudo(PseudoElementNames.Before), PseudoElementNames.Before) },

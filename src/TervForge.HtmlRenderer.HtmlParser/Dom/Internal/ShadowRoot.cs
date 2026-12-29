@@ -35,7 +35,7 @@ namespace TervForge.HtmlRenderer.HtmlParser.Dom
 
         #region Properties
 
-        public IElement? ActiveElement => this.GetDescendants().OfType<Element>().FirstOrDefault(m => m.IsFocused);
+        public IElement? ActiveElement => Document.FocusedIn(this, (Owner as Document)?.FocusElement);
 
         public ShadowRootMode Mode => _mode;
 
