@@ -86,7 +86,16 @@ public sealed partial class HtmlRenderer
         public required int ColumnCount { get; init; }
 
         public required bool CollapseBorders { get; init; }
+
+        /// <summary>
+        /// The backgrounds of the columns, column groups, rows and row groups, which every cell
+        /// in them paints (see <see cref="PaintTablePartBackgrounds"/>); null for a hidden part.
+        /// </summary>
+        public Dictionary<ElementRenderNode, PartBackground?> PartBackgrounds { get; } = new(ReferenceEqualityComparer.Instance);
     }
+
+    /// <summary>The background a table part paints behind each of its cells.</summary>
+    private sealed record PartBackground(RenderColor Color, IReadOnlyList<BackgroundLayer> Layers);
 
     /// <summary>
     /// The detached elements standing in for anonymous table boxes, so hit testing can skip them.
@@ -2180,33 +2189,46 @@ public sealed partial class HtmlRenderer
         var column = cell.Column < structure.Columns.Count ? structure.Columns[cell.Column] : null;
         var row = structure.Rows[cell.Row];
 
-        foreach (var part in new[] { column?.Group, column?.Node, row.Group, row.Node })
+        Paint(column?.Group);
+        Paint(column?.Node);
+        Paint(row.Group);
+        Paint(row.Node);
+
+        void Paint(ElementRenderNode? part)
         {
             if (part is null)
             {
-                continue;
+                return;
             }
 
-            var partStyle = GetOrCreateStyleMap(context, part.Ref, part.ComputedStyle);
-
-            if (ResolveIsHidden(partStyle, inherited: false))
+            if (!structure.PartBackgrounds.TryGetValue(part, out var background))
             {
-                continue;
-            }
+                var partStyle = GetOrCreateStyleMap(context, part.Ref, part.ComputedStyle);
 
-            var partBox = ResolveBoxStyle(partStyle, part.Ref);
-
-            if (partBox.BackgroundColor.A > 0)
-            {
-                displayList.FillRect(rect, partBox.BackgroundColor);
-            }
-
-            if (partBox.BackgroundLayers is { Count: > 0 } layers)
-            {
-                for (var index = layers.Count - 1; index >= 0; index--)
+                if (!ResolveIsHidden(partStyle, inherited: false))
                 {
-                    PaintBackground(displayList, layers[index].Paint, rect.X, rect.Y, rect.Width, rect.Height);
+                    var partBox = ResolveBoxStyle(partStyle, part.Ref);
+                    background = new PartBackground(partBox.BackgroundColor, partBox.BackgroundLayers ?? []);
                 }
+
+                structure.PartBackgrounds[part] = background;
+            }
+
+            if (background is null)
+            {
+                return;
+            }
+
+            if (background.Color.A > 0)
+            {
+                displayList.FillRect(rect, background.Color);
+            }
+
+            var layers = background.Layers;
+
+            for (var index = layers.Count - 1; index >= 0; index--)
+            {
+                PaintBackground(displayList, layers[index].Paint, rect.X, rect.Y, rect.Width, rect.Height);
             }
         }
     }
