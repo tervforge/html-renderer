@@ -119,6 +119,67 @@ public sealed partial class AvaloniaHeadlessRendererTests
         static async Task PumpAsync() => await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
     }
 
+    // the turns of a loading page follow each other at once, so the lock is never seen free
+    [Fact]
+    public async Task APageWithTurnsWithoutPause_IsStillLaidOut()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var session = HeadlessUnitTestSession.StartNew(typeof(HeadlessTestApplication));
+        await session.Dispatch<int>(async () =>
+        {
+            var renderer = new AvaloniaHtmlRenderer { IsScriptingEnabled = true, LaysOutInBackground = true };
+            var window = new Window { Width = 400, Height = 300, Content = new ScrollViewer { Content = renderer } };
+            var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            IDocument? page = null;
+            renderer.DocumentRendered += (_, _) => ready.TrySetResult();
+            window.Show();
+            using var stop = new CancellationTokenSource();
+            Task? turns = null;
+            try
+            {
+                renderer.LoadHtml("<style>body{margin:0}</style><div style='height:10px'></div>",
+                    "https://example.test/", (document, _) => page = document);
+                await ready.Task.WaitAsync(timeout.Token);
+                window.UpdateLayout();
+                var laidOut = new TaskCompletionSource();
+                renderer.PageLayoutUpdated += (_, _) =>
+                {
+                    if (renderer.Height == 700)
+                        laidOut.TrySetResult();
+                };
+
+                var pageLock = page!.Context.GetDocumentLock();
+                var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                turns = Task.Factory.StartNew(() =>
+                {
+                    while (!stop.IsCancellationRequested)
+                    {
+                        lock (pageLock)
+                        {
+                            started.TrySetResult();
+                            Thread.Sleep(20);
+                        }
+                    }
+                }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+                await started.Task;
+                lock (pageLock)
+                    page.QuerySelector("div")!.SetAttribute("style", "height:700px");
+                renderer.QueueDocumentRefresh();
+
+                await laidOut.Task.WaitAsync(TimeSpan.FromSeconds(3), timeout.Token);
+            }
+            finally
+            {
+                await stop.CancelAsync();
+                if (turns is not null)
+                    await turns;
+                window.Close();
+            }
+
+            return 0;
+        }, timeout.Token);
+    }
+
     // the test has the page's lock on the UI thread: only a layout on another thread has to wait for it
     [Theory]
     [InlineData(false)]

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using TervForge.HtmlRenderer.HtmlParser;
 using TervForge.HtmlRenderer.CssParser;
@@ -90,11 +91,22 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         // a turn of the page's scripts on their own thread changes the page (see DocumentLock):
         // the frame is made once it ended, and the window answers meanwhile
         var pageLock = document.Context.GetDocumentLock();
-        if (!pageLock.TryEnter())
+        var entered = pageLock.TryEnter();
+        if (!entered)
         {
-            DispatcherTimer.RunOnce(RefreshQueuedDocument, BusyPageInterval);
-            return;
+            // Turns that follow each other at once never leave the lock free to a try, and the window would show
+            // an old page until the scripts rest: the layout then waits in line for it on its own thread. It leaves
+            // the scripts at least the time the last one took.
+            if (_busySince == 0)
+                _busySince = Stopwatch.GetTimestamp();
+            if (!CanLayOutInBackground || Stopwatch.GetElapsedTime(_busySince) < (_layoutTime > MaxBusyWait ? _layoutTime : MaxBusyWait))
+            {
+                DispatcherTimer.RunOnce(RefreshQueuedDocument, BusyPageInterval);
+                return;
+            }
         }
+
+        _busySince = 0;
 
         (RenderedFrame Frame, double Height)? updated;
         try
@@ -103,21 +115,24 @@ public sealed partial class AvaloniaHtmlRenderer : Control
             if (!ReferenceEquals(Document?.Dom ?? _parsedDocument, document))
                 return;
 
-            foreach (var arrival in _arrivals)
-                arrival();
+            Action[] arrivals = [.. _arrivals];
             _arrivals.Clear();
             if (CanLayOutInBackground)
             {
-                LayOutInBackground(document, _layOutWholePage ? null : _interaction as InteractiveHtmlRendererState, CreateDevice());
+                LayOutInBackground(document, _layOutWholePage ? null : _interaction as InteractiveHtmlRendererState, CreateDevice(), arrivals);
                 _layOutWholePage = false;
                 return;
             }
+
+            foreach (var arrival in arrivals)
+                arrival();
 
             updated = !HasPreparedLayout && !_layOutWholePage && _interaction is InteractiveHtmlRendererState state ? state.TryUpdateFullPageFrame() : null;
         }
         finally
         {
-            pageLock.Exit();
+            if (entered)
+                pageLock.Exit();
         }
 
         if (updated is { } frame && _interaction is InteractiveHtmlRendererState updatedState)
@@ -137,26 +152,30 @@ public sealed partial class AvaloniaHtmlRenderer : Control
     // how soon a frame is tried again while a turn of the page's scripts runs
     private static readonly TimeSpan BusyPageInterval = TimeSpan.FromMilliseconds(4);
 
+    // how long frames are tried again before one waits for the lock in the background
+    private static readonly TimeSpan MaxBusyWait = TimeSpan.FromMilliseconds(100);
+    private long _busySince;
+    private TimeSpan _layoutTime;
+
     private bool _layingOut;
     private bool CanLayOutInBackground => LaysOutInBackground && Document is null && Bounds.Width > 0 && Bounds.Height > 0;
 
     // (async void: an exception goes to the dispatcher, as that of a layout on the UI thread)
-    private async void LayOutInBackground(IDocument document, InteractiveHtmlRendererState? state, DefaultRenderDevice device)
+    private async void LayOutInBackground(IDocument document, InteractiveHtmlRendererState? state, DefaultRenderDevice device, Action[] arrivals)
     {
         _layingOut = true;
         PageLayout layout;
         try
         {
-            layout = await Task.Run(() =>
+            (layout, _layoutTime) = await Task.Run(() =>
             {
                 lock (document.Context.GetDocumentLock())
                 {
-                    if (state?.TryUpdateFullPageFrame() is not var (frame, height))
-                        return BuildPageLayout(document, device);
-
-                    // made here, where the page's lock is held: the pointer would wait for it on the UI thread
-                    _ = frame.HitTestMap;
-                    return new PageLayout(state, frame.DisplayList, height, frame);
+                    var started = Stopwatch.GetTimestamp();
+                    foreach (var arrival in arrivals)
+                        arrival();
+                    var made = LayOut();
+                    return (made, Stopwatch.GetElapsedTime(started));
                 }
             });
         }
@@ -173,6 +192,16 @@ public sealed partial class AvaloniaHtmlRenderer : Control
 
         if (ReferenceEquals(_parsedDocument, document))
             ApplyPageLayout(document, layout);
+
+        PageLayout LayOut()
+        {
+            if (state?.TryUpdateFullPageFrame() is not var (frame, height))
+                return BuildPageLayout(document, device);
+
+            // made here, where the page's lock is held: the pointer would wait for it on the UI thread
+            _ = frame.HitTestMap;
+            return new PageLayout(state, frame.DisplayList, height, frame);
+        }
     }
 
     private sealed record PreparedLayout(DisplayList List, double Height, DefaultRenderDevice? SelectionDevice);

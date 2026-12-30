@@ -1,3 +1,4 @@
+using SkiaSharp;
 namespace TervForge.HtmlRenderer.Tests;
 
 using TervForge.HtmlRenderer.HtmlParser;
@@ -1472,6 +1473,98 @@ public sealed class SiteRegressionTests
             """);
 
         Assert.Equal(200, document.GetElementById("item")!.GetBoundingClientRect().Height, precision: 0);
+    }
+
+    [Fact]
+    public async Task StretchedFlexItem_IsAsHighAsItsLine_WithTallerContent()
+    {
+        // youtube.com player: the buttons at the right were 64px high and stood out of their 40px pill
+        // (in the quirks mode a percentage looks past the auto heights around it)
+        var context = BrowsingContext.New(Configuration.Default.WithCss().WithRenderDevice(Device));
+        var document = await context.OpenAsync(request => request.Content("""
+            <!DOCTYPE html>
+            <style>body { margin: 0 } button { border: 0; padding: 0; width: 48px; height: 100%; line-height: inherit; overflow: hidden }</style>
+            <div style="height: 64px; line-height: 64px">
+              <div style="display: flex; height: 40px; float: right">
+                <div id="left" style="display: flex; align-items: flex-end">
+                  <button id="icon"><svg viewBox="0 0 24 24" width="100%" height="100%"><path d="M0 0h24v24z"/></svg></button>
+                </div>
+              </div>
+            </div>
+            """));
+        context.GetDomHarness();
+
+        Assert.Equal(40, document.GetElementById("left")!.GetBoundingClientRect().Height, precision: 0);
+        var icon = document.GetElementById("icon")!.GetBoundingClientRect();
+        Assert.Equal((0d, 40d), (Math.Round(icon.Top), Math.Round(icon.Height)));
+    }
+
+    [Theory]
+    [InlineData("display: block; width: 64px")]
+    [InlineData("display: flex; justify-content: center; padding: 0 16px; width: 40px")]
+    public async Task ButtonIcon_IsCentered(string style)
+    {
+        // youtube.com: the search icon was at the left of its button, the icon to share too far right
+        var document = await OpenAsync($"""
+            <button id="button" style="{style}; box-sizing: border-box; border: 0"><div id="icon" style="display: inline-block"><span style="display: block; width: 24px; height: 24px"></span></div></button>
+            """);
+
+        var button = document.GetElementById("button")!.GetBoundingClientRect();
+        var icon = document.GetElementById("icon")!.GetBoundingClientRect();
+        Assert.Equal(button.Left + (button.Width / 2), icon.Left + (icon.Width / 2), tolerance: 0.1);
+    }
+
+    [Fact]
+    public async Task RoundedBorderWithoutOneSide_IsPaintedAlongItsCurve()
+    {
+        // youtube.com search box: its border was missing at the round end
+        var document = await OpenAsync("""
+            <div style="width: 200px; height: 80px; border: 2px solid red; border-right: 0; border-radius: 40px 0 0 40px"></div>
+            """);
+
+        using var bitmap = SKBitmap.Decode(new HtmlRenderer().RenderToPng(document, Device).Data);
+
+        // on the curve at 30 and 60 degrees, in the middle of the border
+        foreach (var degrees in new[] { 30d, 60d })
+        {
+            var x = (int)(40 - (39 * Math.Cos(degrees * Math.PI / 180)));
+            var y = (int)(40 - (39 * Math.Sin(degrees * Math.PI / 180)));
+            Assert.InRange(bitmap.GetPixel(x, y).Green, 0, 100);
+        }
+    }
+
+    [Fact]
+    public async Task TextDecoration_DoesNotReachPositionedFloatingOrAtomicInlineContent()
+    {
+        // youtube.com thumbnails: the length of a video was underlined, as its overlay is in a link
+        var document = await OpenAsync("""
+            <a href="#" style="display: block; position: relative">link <b>bold</b>
+              <span style="position: absolute; top: 40px"><i>overlay</i></span>
+              <span style="float: right">floated</span>
+              <span style="display: inline-block">block</span>
+              <span style="display: inline-flex">flex</span></a>
+            """);
+
+        var underlined = new HtmlRenderer().BuildDisplayList(document, Device).Commands.OfType<DrawTextCommand>()
+            .ToLookup(command => command.Underline, command => command.Text.Trim());
+
+        Assert.Equal(["link", "bold"], underlined[true].Where(text => text.Length > 0));
+        Assert.Equal(["block", "flex", "floated", "overlay"], underlined[false].Where(text => text.Length > 0).Order());
+    }
+
+    [Fact]
+    public async Task InlineSvg_NarrowerThanItsHeight_IsScaledToFitItsBox()
+    {
+        // youtube.com "Auto-dubbed" badge: the 24px icon was cut off at the sides of its 12px box
+        var document = await OpenAsync("""
+            <div style="width: 12px; height: 12px; display: flex; align-items: center">
+              <div style="width: 24px; height: 24px"><svg height="24" width="24" viewBox="0 0 24 24" style="display: block; width: 100%; height: 100%"><path d="M0 0h24v24H0z"/></svg></div>
+            </div>
+            """);
+
+        var drawn = Assert.Single(new HtmlRenderer().BuildDisplayList(document, Device).Commands.OfType<DrawImageCommand>());
+
+        Assert.Equal((0f, 0f, 12f, 12f), (drawn.Rect.X, drawn.Rect.Y, drawn.Rect.Width, drawn.Rect.Height));
     }
 
     [Fact]

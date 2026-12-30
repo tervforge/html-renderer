@@ -3477,9 +3477,12 @@ public sealed partial class HtmlRenderer
         // percentage heights of the items refer to the container's height, if it is definite (else they are auto)
         var definiteContentHeight = ResolveAuthoredDimension(styleMap, "height", containingHeight, float.NaN, borderTop + borderBottom + paddingTop + paddingBottom);
 
-        if (usedContentHeight is { } used && (!float.IsNaN(definiteContentHeight) || IsOutOfFlowPositioned(styleMap)))
+        // the content of a box sized by its ratio may still make it taller
+        var hasUsedHeight = usedContentHeight is not null && float.IsNaN(ParseAspectRatio(styleMap));
+
+        if (usedContentHeight is { } used && (hasUsedHeight || !float.IsNaN(definiteContentHeight) || IsOutOfFlowPositioned(styleMap)))
         {
-            // e.g. what an item with a height of its own was flexed to, or what `top` and `bottom` leave
+            // e.g. what an item was flexed or stretched to, or what `top` and `bottom` leave
             definiteContentHeight = used;
         }
 
@@ -3769,11 +3772,12 @@ public sealed partial class HtmlRenderer
 
                 switch (autoMarginCount > 0 ? "flex-start" : justifyContent)
                 {
+                    // (items that don't fit stick out evenly, or before the start; only the spacing is never negative)
                     case "center":
-                        lineMainStart = Math.Max(0f, containerMainSize - lineMainSize) / 2f;
+                        lineMainStart = (containerMainSize - lineMainSize) / 2f;
                         break;
                     case "flex-end":
-                        lineMainStart = Math.Max(0f, containerMainSize - lineMainSize);
+                        lineMainStart = containerMainSize - lineMainSize;
                         break;
                     case "space-between":
                         lineMainSpacing = lineItems.Count > 1 ? Math.Max(0f, containerMainSize - lineMainSize) / spacerCount : 0f;
@@ -4079,7 +4083,7 @@ public sealed partial class HtmlRenderer
         var maximumContentHeight = ResolveAuthoredDimension(styleMap, "max-height", containingHeight, float.NaN, verticalBorderAndPadding);
         // only a row's cross size is a height; a column's is its width
         contentHeight = float.IsNaN(specifiedContentHeight)
-            ? isRowDirection ? Math.Max(autoContentHeight, containerCrossSize) : autoContentHeight
+            ? isRowDirection ? hasUsedHeight ? containerCrossSize : Math.Max(autoContentHeight, containerCrossSize) : autoContentHeight
             : specifiedContentHeight;
         contentHeight = Math.Max(contentHeight, minimumContentHeight);
         if (!float.IsNaN(maximumContentHeight))
@@ -7652,7 +7656,11 @@ public sealed partial class HtmlRenderer
         var lineHeight = !isNormalLineHeight ? ParseLineHeight(styleMap, fontSize, inherited.LineHeightMultiplier)
             : inherited.IsNormalLineHeight && fontSize == inherited.FontSize && fontWeight == inherited.FontWeight && isItalic == inherited.IsItalic && fontStretch == inherited.FontStretch && fontFamily == inherited.FontFamily ? inherited.LineHeightMultiplier
             : ResolveNormalLineHeight(new RenderFont(fontFamily, fontSize, fontWeight, isItalic, 0f, context.Fonts, fontStretch), context);
-        var (underline, overline, strikeThrough) = ParseTextDecoration(styleMap, inherited.Underline, inherited.Overline, inherited.StrikeThrough);
+        // the lines of an ancestor don't cross a box out of its flow or an atomic inline (CSS Text Decoration §2.1)
+        var takesLines = !IsOutOfFlowPositioned(styleMap) && !IsFloated(styleMap) &&
+            styleMap.GetValueOrDefault("display")?.Trim().ToLowerInvariant() is not ("inline-block" or "inline-flex" or "inline-grid" or "inline-table");
+        var (underline, overline, strikeThrough) = ParseTextDecoration(styleMap,
+            takesLines && inherited.Underline, takesLines && inherited.Overline, takesLines && inherited.StrikeThrough);
         // Decorations are painted as the box declaring the lines says, also across its descendants;
         // the other `text-decoration-*` properties of a box without lines have nothing to apply to.
         var declaresDecoration = HasOwnTextDecorationLines(styleMap);
@@ -10869,7 +10877,27 @@ public sealed partial class HtmlRenderer
             return false;
         }
 
-        return TryResolveReplacedElementRect(imageResource, styleMap, containingWidth, x, y, heightReference, usedSize, out image, out rect, out clipRect);
+        return TryResolveReplacedElementRect(imageResource, styleMap, containingWidth, x, y, heightReference, usedSize, out image, out rect, out clipRect,
+            KeepsViewBoxRatio(node.Ref, imageResource) ? "contain" : null);
+    }
+
+    /// <summary>
+    /// Gets if the drawing of an &lt;svg&gt; is scaled evenly and centered in a box of another ratio, as its viewBox is.
+    /// </summary>
+    // shortcut: only the initial preserveAspectRatio, and a drawing of the viewBox's ratio; any other is stretched to the
+    // box as before, map the viewBox onto the used size if a page needs one.
+    private static bool KeepsViewBoxRatio(IElement svg, CachedImageResource drawing)
+    {
+        if (svg.GetAttribute("preserveAspectRatio")?.Trim() is not (null or "" or "xMidYMid" or "xMidYMid meet") ||
+            svg.GetAttribute("viewBox")?.Split([' ', ',', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries) is not [_, _, var width, var height] ||
+            !float.TryParse(width, NumberStyles.Float, CultureInfo.InvariantCulture, out var viewBoxWidth) ||
+            !float.TryParse(height, NumberStyles.Float, CultureInfo.InvariantCulture, out var viewBoxHeight))
+        {
+            return false;
+        }
+
+        // (the size of the drawing is in whole pixels)
+        return Math.Abs((drawing.NaturalWidth * viewBoxHeight) - (drawing.NaturalHeight * viewBoxWidth)) <= Math.Max(viewBoxWidth, viewBoxHeight);
     }
 
     /// <summary>
@@ -10877,7 +10905,7 @@ public sealed partial class HtmlRenderer
     /// of an element that is laid out already, or else in the size its styles and image give it.
     /// A percentage height is of <paramref name="heightReference"/>, and is auto without one.
     /// </summary>
-    private static bool TryResolveReplacedElementRect(CachedImageResource imageResource, Dictionary<string, string> styleMap, float containingWidth, float x, float y, float heightReference, (float Width, float Height)? usedSize, out RenderedImage? image, out RenderRect rect, out RenderRect? clipRect)
+    private static bool TryResolveReplacedElementRect(CachedImageResource imageResource, Dictionary<string, string> styleMap, float containingWidth, float x, float y, float heightReference, (float Width, float Height)? usedSize, out RenderedImage? image, out RenderRect rect, out RenderRect? clipRect, string? initialFit = null)
     {
         image = null;
         rect = default;
@@ -10936,7 +10964,7 @@ public sealed partial class HtmlRenderer
         var boxRect = new RenderRect(x, y, width, height);
         var (paintRect, needsClip) = ResolveObjectFitRect(boxRect, naturalWidth, naturalHeight, styleMap,
             // the UA style of a video (HTML 15.4.1)
-            imageResource.Image.VectorImage is IRenderLiveImage ? "contain" : "fill");
+            initialFit ?? (imageResource.Image.VectorImage is IRenderLiveImage ? "contain" : "fill"));
 
         image = imageResource.CreateImage((int)Math.Max(1, Math.Round(width)), (int)Math.Max(1, Math.Round(height)));
         rect = paintRect;
@@ -14564,12 +14592,12 @@ public sealed partial class HtmlRenderer
 
         // The regions of a square border reach beyond the ring along the diagonals through the
         // corners: an edge of the clip on an edge of the ring would anti-alias a box at a fractional
-        // position twice. (Those of a rounded one must not: the curve would show up to that reach.)
+        // position twice. Those of a rounded one reach inwards only, past the curve of the corner.
         var isSquare = radii.IsZero;
-        var topLeft = isSquare ? CornerReach(border.Left, border.Top) : default;
-        var topRight = isSquare ? CornerReach(border.Right, border.Top) : default;
-        var bottomRight = isSquare ? CornerReach(border.Right, border.Bottom) : default;
-        var bottomLeft = isSquare ? CornerReach(border.Left, border.Bottom) : default;
+        var topLeft = isSquare ? CornerReach(border.Left, border.Top) : CurveReach(border.Left, border.Top, radii.TopLeftX, radii.TopLeftY);
+        var topRight = isSquare ? CornerReach(border.Right, border.Top) : CurveReach(border.Right, border.Top, radii.TopRightX, radii.TopRightY);
+        var bottomRight = isSquare ? CornerReach(border.Right, border.Bottom) : CurveReach(border.Right, border.Bottom, radii.BottomRightX, radii.BottomRightY);
+        var bottomLeft = isSquare ? CornerReach(border.Left, border.Bottom) : CurveReach(border.Left, border.Bottom, radii.BottomLeftX, radii.BottomLeftY);
         (float X, float Y) outerTopLeft = (x - topLeft.OuterX, y - topLeft.OuterY);
         (float X, float Y) outerTopRight = (right + topRight.OuterX, y - topRight.OuterY);
         (float X, float Y) outerBottomRight = (right + bottomRight.OuterX, bottom + bottomRight.OuterY);
@@ -14627,6 +14655,16 @@ public sealed partial class HtmlRenderer
         var smallest = Math.Min(horizontalWidth, verticalWidth);
         var (reachX, reachY) = (horizontalWidth / smallest, verticalWidth / smallest);
         return (reachX, reachY, reachX, reachY);
+    }
+
+    /// <summary>
+    /// How far to continue the diagonal through a rounded corner inwards, so that it crosses the
+    /// whole curve, which reaches further in than the edges are wide.
+    /// </summary>
+    private static (float OuterX, float OuterY, float InnerX, float InnerY) CurveReach(float horizontalWidth, float verticalWidth, float radiusX, float radiusY)
+    {
+        var steps = Math.Min(horizontalWidth > 0f ? radiusX / horizontalWidth : float.PositiveInfinity, verticalWidth > 0f ? radiusY / verticalWidth : float.PositiveInfinity) - 1f;
+        return float.IsFinite(steps) && steps > 0f ? (0f, 0f, horizontalWidth * steps, verticalWidth * steps) : default;
     }
 
     private static RenderRect InsetBox(float x, float y, float width, float height, EdgeSizes border, float fraction) => new(

@@ -157,7 +157,7 @@ input[type=color] { background-color: rgb(239, 239, 239) }
 button,
 input[type=button],
 input[type=submit],
-input[type=reset] { padding: 1px 6px; box-sizing: border-box; border: 2px outset rgb(118, 118, 118) }
+input[type=reset] { text-align: center; padding: 1px 6px; box-sizing: border-box; border: 2px outset rgb(118, 118, 118) }
 input[type=file] { border: none; padding: 0px; background-color: transparent; color: inherit }
 input[type=search] { box-sizing: border-box }
 input[type=color] { padding: 1px 2px; box-sizing: border-box; border: 1px solid rgb(118, 118, 118) }
