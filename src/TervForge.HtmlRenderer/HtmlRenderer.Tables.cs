@@ -104,8 +104,32 @@ public sealed partial class HtmlRenderer
 
     private static bool IsAnonymousTableBox(IElement element) => s_anonymousTableBoxes.TryGetValue(element, out _);
 
-    private static string GetTableRole(IRenderNode node) =>
-        node is ElementRenderNode element ? element.ComputedStyle.GetDisplay()?.Trim().ToLowerInvariant() ?? string.Empty : string.Empty;
+    // the roles of the nodes while the anonymous boxes of a tree are built, which reads each node's
+    // as the box of its parent and as one of its own
+    [ThreadStatic]
+    private static Dictionary<IRenderNode, string>? t_tableRoles;
+
+    private static string GetTableRole(IRenderNode node)
+    {
+        if (node is not ElementRenderNode element)
+        {
+            return string.Empty;
+        }
+
+        if (t_tableRoles is { } roles)
+        {
+            if (!roles.TryGetValue(node, out var known))
+            {
+                roles[node] = known = ReadTableRole(element);
+            }
+
+            return known;
+        }
+
+        return ReadTableRole(element);
+
+        static string ReadTableRole(ElementRenderNode element) => element.ComputedStyle.GetDisplay()?.Trim().ToLowerInvariant() ?? string.Empty;
+    }
 
     private static bool IsRowGroupRole(string role) => role is "table-row-group" or "table-header-group" or "table-footer-group";
 
@@ -137,6 +161,26 @@ public sealed partial class HtmlRenderer
     /// </summary>
     private static void BuildAnonymousTableBoxes(IRenderNode node)
     {
+        if (t_tableRoles is not null)
+        {
+            BuildAnonymousTableBoxesUnder(node);
+            return;
+        }
+
+        t_tableRoles = new Dictionary<IRenderNode, string>(ReferenceEqualityComparer.Instance);
+
+        try
+        {
+            BuildAnonymousTableBoxesUnder(node);
+        }
+        finally
+        {
+            t_tableRoles = null;
+        }
+    }
+
+    private static void BuildAnonymousTableBoxesUnder(IRenderNode node)
+    {
         if (node is ElementRenderNode element && element.Children is List<IRenderNode> children)
         {
             BuildAnonymousTableBoxes(element, children);
@@ -144,7 +188,7 @@ public sealed partial class HtmlRenderer
 
         foreach (var child in node.Children)
         {
-            BuildAnonymousTableBoxes(child);
+            BuildAnonymousTableBoxesUnder(child);
         }
     }
 
@@ -193,11 +237,22 @@ public sealed partial class HtmlRenderer
     /// </summary>
     private static void WrapMissingChildren(ElementRenderNode parent, List<IRenderNode> children, Func<IRenderNode, bool> isMisplaced, string display)
     {
+        // most tables are well-formed already
+        if (!children.Any(isMisplaced))
+        {
+            return;
+        }
+
         var result = new List<IRenderNode>(children.Count);
         var run = new List<IRenderNode>();
 
         void Flush()
         {
+            if (run.Count == 0)
+            {
+                return;
+            }
+
             if (run.All(IsTableNeutral))
             {
                 result.AddRange(run.Where(node => node is not TextRenderNode));

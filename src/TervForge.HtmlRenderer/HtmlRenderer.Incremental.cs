@@ -731,7 +731,7 @@ public sealed partial class HtmlRenderer
                     var target = elementNode.Ref;
 
                     // the styles of the nodes looked at, as CollectSpecifiedStyles takes them for a layout
-                    _context.SpecifiedStyles[target] = elementNode.SpecifiedStyle;
+                    _context.SpecifiedStyles[target] = elementNode;
                     _pass.ComputedStyles[target] = elementNode.ComputedStyle;
                     _pass.Nodes[target] = elementNode;
 

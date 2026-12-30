@@ -86,6 +86,12 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
 
         private Int32 _firstLetterCount;
 
+        /// <summary>
+        /// Checks if a rule that may match a pseudo-element of the given element declares its
+        /// content, before the pseudo-element is created.
+        /// </summary>
+        public Boolean MayDeclareContentOfHost(IElement host) => _contentCount > 0 && Collect(host, _contentKeys).Count > 0;
+
         public Boolean MayDeclareContent(IElement pseudoElement)
         {
             if (_contentCount == 0)

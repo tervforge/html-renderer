@@ -75,6 +75,7 @@ public sealed partial class HtmlRenderer
         private readonly Dictionary<(int Parent, string Key), int> _kinds = new();
         private readonly Dictionary<IElement, int> _elementKinds = new(ReferenceEqualityComparer.Instance);
         private readonly Dictionary<int, StyleMap> _templates = new();
+        private readonly Dictionary<int, MotionFacts> _motionFacts = new();
         private readonly StringBuilder _key = new();
         private bool _stopped;
 
@@ -175,6 +176,29 @@ public sealed partial class HtmlRenderer
                 {
                     _templates[kind] = styleMap.Copy();
                 }
+            }
+        }
+
+        /// <summary>
+        /// Gets what the computed style of the element's kind declares of animations and
+        /// transitions, read from the style of the first element of the kind asked about: the
+        /// elements of a kind compute the same values.
+        /// </summary>
+        public MotionFacts? GetMotionFacts(IElement element, ICssStyleDeclaration style)
+        {
+            lock (_lock)
+            {
+                if (_stopped || GetKind(element) is not (>= 0 and var kind))
+                {
+                    return null;
+                }
+
+                if (!_motionFacts.TryGetValue(kind, out var facts))
+                {
+                    _motionFacts[kind] = facts = MotionFacts.Read(style);
+                }
+
+                return facts;
             }
         }
 

@@ -271,7 +271,7 @@ public sealed partial class HtmlRenderer
         Dictionary<(IElement Element, float AreaWidth, float MaxY), float> GridItemHeights,
         Dictionary<IElement, WritingModeKind> BoxSystems,
         Dictionary<IElement, WritingModeKind> ContentSystems,
-        Dictionary<IElement, ICssStyleDeclaration> SpecifiedStyles,
+        Dictionary<IElement, ElementRenderNode> SpecifiedStyles,
         Stack<LineClampScope> LineClampScopes,
         Stack<List<DeferredStickyBox>> StickyFlows,
         Stack<PositionedScope> PositionedScopes,
@@ -719,7 +719,7 @@ public sealed partial class HtmlRenderer
             BoxSystems: new Dictionary<IElement, WritingModeKind>(ReferenceEqualityComparer.Instance),
             ContentSystems: new Dictionary<IElement, WritingModeKind>(ReferenceEqualityComparer.Instance),
             // The cascaded declarations of the render tree's elements (see GetExplicitDeclarations).
-            SpecifiedStyles: new Dictionary<IElement, ICssStyleDeclaration>(ReferenceEqualityComparer.Instance),
+            SpecifiedStyles: new Dictionary<IElement, ElementRenderNode>(ReferenceEqualityComparer.Instance),
             // The `-webkit-line-clamp` boxes being laid out, innermost on top (see LineClampScope).
             LineClampScopes: new Stack<LineClampScope>(),
             // The sticky boxes of the writing-mode systems being laid out (see ResolveFlowStickyBoxes).
@@ -8394,7 +8394,7 @@ public sealed partial class HtmlRenderer
     /// </summary>
     private static StyleMap CompleteStyleMap(LayoutContext context, IElement element, ICssStyleDeclaration style, StyleMap map)
     {
-        ApplyActiveTransitionAndAnimationOverrides(map, style, element);
+        ApplyActiveTransitionAndAnimationOverrides(map, style, element, context.StyleSharing?.GetMotionFacts(element, style));
 
         if (s_layoutPass.Value is { } pass)
         {
@@ -8436,9 +8436,9 @@ public sealed partial class HtmlRenderer
             return null;
         }
 
-        if (context.SpecifiedStyles.TryGetValue(element, out var specifiedStyle))
+        if (context.SpecifiedStyles.TryGetValue(element, out var node))
         {
-            return specifiedStyle;
+            return node.SpecifiedStyle;
         }
 
         return context.StyleCollection?.GetDeclarations(element);
@@ -8459,7 +8459,9 @@ public sealed partial class HtmlRenderer
 
     private static void CollectSpecifiedStyle(ElementRenderNode element, LayoutContext context)
     {
-        context.SpecifiedStyles[element.Ref] = element.SpecifiedStyle;
+        // the specified style is built when it is read: the elements whose map is a copy of
+        // another's never need it
+        context.SpecifiedStyles[element.Ref] = element;
 
         if (s_layoutPass.Value is { } pass)
         {
@@ -9512,6 +9514,26 @@ public sealed partial class HtmlRenderer
             position >= 0 && position < text.Length && (char.IsLetterOrDigit(text[position]) || text[position] is '-' or '_');
     }
 
+    /// <summary>
+    /// What a computed style declares of animations and transitions, which is all that is read of
+    /// them for the many elements that have none.
+    /// </summary>
+    /// <param name="IsAnimated">If it names an animation.</param>
+    /// <param name="IsRendered">If its <c>display</c> is not <c>none</c>.</param>
+    /// <param name="HasTransition">If a transition of it has a duration.</param>
+    internal sealed record MotionFacts(bool IsAnimated, bool IsRendered, bool HasTransition)
+    {
+        public static MotionFacts Read(ICssStyleDeclaration style) =>
+            new(DeclaresAnimation(style), style.GetPropertyValue("display") is not "none", CssTransitionTracker.HasTransition(style));
+
+        public static bool DeclaresAnimation(ICssStyleDeclaration style)
+        {
+            var animationNames = style.GetPropertyValue("animation-name");
+            return !string.IsNullOrWhiteSpace(animationNames) && !animationNames.Trim().Equals("none", StringComparison.OrdinalIgnoreCase) &&
+                SplitTopLevelCommaList(animationNames).Any(name => !string.IsNullOrWhiteSpace(name) && !name.Trim().Equals("none", StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
     // Overrides every style-map entry that is currently mid-`transition` or mid-`animation` with
     // its interpolated value, so the rest of this renderer's normal per-property parsing
     // (ParseLength, ParseColor, ...) never has to know either is even happening - it just sees
@@ -9522,7 +9544,7 @@ public sealed partial class HtmlRenderer
     // property both are currently affecting - a reasonable simplification of the CSS cascade's own
     // "animations, then transitions" ordering (transitions technically animate on top of whatever
     // the animation produces, which this renderer does not attempt to layer precisely).
-    private static void ApplyActiveTransitionAndAnimationOverrides(StyleMap map, ICssStyleDeclaration style, IElement? element)
+    private static void ApplyActiveTransitionAndAnimationOverrides(StyleMap map, ICssStyleDeclaration style, IElement? element, MotionFacts? facts = null)
     {
         if (element?.Owner is null || !element.Owner.Context.TryGetDomHarness(out var harness) || harness is null)
         {
@@ -9531,15 +9553,13 @@ public sealed partial class HtmlRenderer
 
         // Looking up an animated value runs the element's cascade again (per property), so it is
         // only done for elements whose computed style declares an animation at all.
-        var animationNames = style.GetPropertyValue("animation-name");
-        var isAnimated = !string.IsNullOrWhiteSpace(animationNames) && !animationNames.Trim().Equals("none", StringComparison.OrdinalIgnoreCase) &&
-            SplitTopLevelCommaList(animationNames).Any(name => !string.IsNullOrWhiteSpace(name) && !name.Trim().Equals("none", StringComparison.OrdinalIgnoreCase));
+        var isAnimated = facts?.IsAnimated ?? MotionFacts.DeclaresAnimation(style);
 
         if (harness is InteractiveHtmlRendererState observer)
         {
             observer.ObserveAnimations(element, style, isAnimated);
             // the map has the authored transform, without running the cascade again
-            observer.ObserveTransitions(element, style, map.GetValueOrDefault("transform"));
+            observer.ObserveTransitions(element, style, map.GetValueOrDefault("transform"), facts);
         }
 
         // nothing to look up for each property of the element, as for most: a page may always have a
