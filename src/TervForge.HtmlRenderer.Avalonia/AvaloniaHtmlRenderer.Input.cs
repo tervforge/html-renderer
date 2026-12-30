@@ -3,6 +3,7 @@ using TervForge.HtmlRenderer.HtmlParser.Html.Dom;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Threading;
 using Avalonia.Input.Platform;
 using TervForge.HtmlRenderer.Rendering;
 
@@ -55,9 +56,58 @@ public sealed partial class AvaloniaHtmlRenderer
         var point = e.GetPosition(this);
         _pressedAt = point;
         _dragged = false;
-        harness.BeginTextSelection(point.X, point.Y, e.ClickCount, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+        var (clickCount, extend) = (e.ClickCount, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+        // a press starts anew what is selected
+        _selectionSteps.Clear();
+        _selectionEnd = null;
+        Select(harness, () => harness.BeginTextSelection(point.X, point.Y, clickCount, extend));
         e.Pointer.Capture(this);
-        RepaintSelection();
+    }
+
+    // what the pointer selects waits for a turn of the page's scripts to end (see DocumentLock)
+    private readonly Queue<Action> _selectionSteps = new();
+    private bool _selectionQueued;
+    // where a drag that waits is by now
+    private Point? _selectionEnd;
+
+    private void Select(IDomHarness harness, Action step)
+    {
+        _selectionSteps.Enqueue(() =>
+        {
+            if (ReferenceEquals(_interaction, harness))
+                step();
+        });
+        if (!_selectionQueued)
+            ApplySelection();
+    }
+
+    private void ApplySelection()
+    {
+        _selectionQueued = false;
+        if ((Document?.Dom ?? _parsedDocument) is not { } document)
+        {
+            _selectionSteps.Clear();
+            return;
+        }
+
+        var pageLock = document.Context.GetDocumentLock();
+        if (!pageLock.TryEnter())
+        {
+            _selectionQueued = true;
+            DispatcherTimer.RunOnce(ApplySelection, BusyPageInterval);
+            return;
+        }
+
+        try
+        {
+            while (_selectionSteps.TryDequeue(out var step))
+                step();
+            RepaintSelection();
+        }
+        finally
+        {
+            pageLock.Exit();
+        }
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
@@ -71,11 +121,18 @@ public sealed partial class AvaloniaHtmlRenderer
 
         var point = e.GetPosition(this);
         _dragged |= Math.Abs(point.X - start.X) > 3 || Math.Abs(point.Y - start.Y) > 3;
-        if (_dragged && harness.IsSelectingText)
-        {
-            harness.ExtendTextSelection(point.X, point.Y);
-            RepaintSelection();
-        }
+        if (!_dragged || !(harness.IsSelectingText || _selectionQueued))
+            return;
+
+        var isWaiting = _selectionEnd is not null;
+        _selectionEnd = point;
+        if (!isWaiting)
+            Select(harness, () =>
+            {
+                if (_selectionEnd is { } end)
+                    harness.ExtendTextSelection(end.X, end.Y);
+                _selectionEnd = null;
+            });
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
@@ -87,7 +144,7 @@ public sealed partial class AvaloniaHtmlRenderer
         var point = e.GetPosition(this);
         var activate = !_dragged && e.InitialPressMouseButton == MouseButton.Left;
         _pressedAt = null;
-        harness.EndTextSelection();
+        EndSelection();
         e.Pointer.Capture(null);
         if (!activate)
             return;
@@ -268,6 +325,18 @@ public sealed partial class AvaloniaHtmlRenderer
     {
         base.OnPointerCaptureLost(e);
         _pressedAt = null;
-        _interaction?.EndTextSelection();
+        EndSelection();
+    }
+
+    private void EndSelection()
+    {
+        if (_interaction is not { } harness)
+            return;
+
+        // after the steps that still wait
+        if (_selectionQueued)
+            Select(harness, harness.EndTextSelection);
+        else
+            harness.EndTextSelection();
     }
 }

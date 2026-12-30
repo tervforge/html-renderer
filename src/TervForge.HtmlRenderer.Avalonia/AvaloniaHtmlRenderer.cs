@@ -27,6 +27,12 @@ public sealed partial class AvaloniaHtmlRenderer : Control
     /// <summary>Parses pages in scripting mode when the host supplies a browser script runtime.</summary>
     public bool IsScriptingEnabled { get; init; }
 
+    /// <summary>
+    /// Lays a changed page of <see cref="Html"/> out off the UI thread, as its first layout always is, so
+    /// that a large page does not hold the window up. The page may only be used with its document lock then.
+    /// </summary>
+    public bool LaysOutInBackground { get; init; }
+
     public static readonly StyledProperty<string?> HtmlProperty =
         AvaloniaProperty.Register<AvaloniaHtmlRenderer, string?>(nameof(Html));
 
@@ -78,7 +84,7 @@ public sealed partial class AvaloniaHtmlRenderer : Control
     private void RefreshQueuedDocument()
     {
         var document = _queuedRefreshDocument;
-        if (document is null)
+        if (document is null || _layingOut) // (tried again once the layout running is done)
             return;
 
         // a turn of the page's scripts on their own thread changes the page (see DocumentLock):
@@ -97,7 +103,17 @@ public sealed partial class AvaloniaHtmlRenderer : Control
             if (!ReferenceEquals(Document?.Dom ?? _parsedDocument, document))
                 return;
 
-            updated = !HasPreparedLayout && _interaction is InteractiveHtmlRendererState state ? state.TryUpdateFullPageFrame() : null;
+            foreach (var arrival in _arrivals)
+                arrival();
+            _arrivals.Clear();
+            if (CanLayOutInBackground)
+            {
+                LayOutInBackground(document, _layOutWholePage ? null : _interaction as InteractiveHtmlRendererState, CreateDevice());
+                _layOutWholePage = false;
+                return;
+            }
+
+            updated = !HasPreparedLayout && !_layOutWholePage && _interaction is InteractiveHtmlRendererState state ? state.TryUpdateFullPageFrame() : null;
         }
         finally
         {
@@ -114,8 +130,47 @@ public sealed partial class AvaloniaHtmlRenderer : Control
         }
     }
 
+    // images and fonts that arrived since the last frame: noted with the next one, which has the page's
+    // lock, as waiting for it would hold the window up for the rest of a turn of the page's scripts
+    private readonly List<Action> _arrivals = [];
+
     // how soon a frame is tried again while a turn of the page's scripts runs
     private static readonly TimeSpan BusyPageInterval = TimeSpan.FromMilliseconds(4);
+
+    private bool _layingOut;
+    private bool CanLayOutInBackground => LaysOutInBackground && Document is null && Bounds.Width > 0 && Bounds.Height > 0;
+
+    // (async void: an exception goes to the dispatcher, as that of a layout on the UI thread)
+    private async void LayOutInBackground(IDocument document, InteractiveHtmlRendererState? state, DefaultRenderDevice device)
+    {
+        _layingOut = true;
+        PageLayout layout;
+        try
+        {
+            layout = await Task.Run(() =>
+            {
+                lock (document.Context.GetDocumentLock())
+                {
+                    return state?.TryUpdateFullPageFrame() is var (frame, height)
+                        ? new PageLayout(state, frame.DisplayList, height, frame)
+                        : BuildPageLayout(document, device);
+                }
+            });
+        }
+        catch (Exception) when (!ReferenceEquals(_parsedDocument, document))
+        {
+            return; // the page was left, and disposed of, meanwhile
+        }
+        finally
+        {
+            _layingOut = false;
+            if (_queuedRefreshDocument is not null)
+                Dispatcher.UIThread.Post(RefreshQueuedDocument, DispatcherPriority.Input);
+        }
+
+        if (ReferenceEquals(_parsedDocument, document))
+            ApplyPageLayout(document, layout);
+    }
 
     private sealed record PreparedLayout(DisplayList List, double Height, DefaultRenderDevice? SelectionDevice);
     // the frame says where its boxes are hit (made when first asked, e.g. not for every frame of an animation)
@@ -610,15 +665,7 @@ public sealed partial class AvaloniaHtmlRenderer : Control
             return;
         }
 
-        var device = new DefaultRenderDevice
-        {
-            ViewPortWidth = Math.Max(1, (int)Math.Round(Bounds.Width)),
-            // The viewport is what shows of the page, not the control: the control is as tall as
-            // the page it laid out, so its height would make 100vh the whole page again.
-            ViewPortHeight = ResolveViewportHeight(),
-            FontSize = 16,
-            IsScripting = IsScriptingEnabled,
-        };
+        var device = CreateDevice();
         var document = suppliedDocument?.Dom ?? _parsedDocument;
         if (document is null)
         {
@@ -631,8 +678,41 @@ public sealed partial class AvaloniaHtmlRenderer : Control
             return;
         }
 
-        ApplyPageLayout(document, BuildPageLayout(document, device));
+        // a turn of the page's scripts on their own thread may have the page (see DocumentLock)
+        var pageLock = document.Context.GetDocumentLock();
+        if (CanLayOutInBackground || !pageLock.TryEnter())
+        {
+            _layOutWholePage = true;
+            QueueDocumentRefresh();
+            return;
+        }
+
+        PageLayout layout;
+        try
+        {
+            _layOutWholePage = false;
+            layout = BuildPageLayout(document, device);
+        }
+        finally
+        {
+            pageLock.Exit();
+        }
+
+        ApplyPageLayout(document, layout);
     }
+
+    // a whole layout (e.g. for a new size of the control) waits for a turn of the page's scripts to end
+    private bool _layOutWholePage;
+
+    private DefaultRenderDevice CreateDevice() => new()
+    {
+        ViewPortWidth = Math.Max(1, (int)Math.Round(Bounds.Width)),
+        // The viewport is what shows of the page, not the control: the control is as tall as
+        // the page it laid out, so its height would make 100vh the whole page again.
+        ViewPortHeight = ResolveViewportHeight(),
+        FontSize = 16,
+        IsScripting = IsScriptingEnabled,
+    };
 
     /// <summary>
     /// Gets the height of the viewport the page is shown in: the scroll viewer's around it, or
@@ -943,7 +1023,7 @@ public sealed partial class AvaloniaHtmlRenderer : Control
             {
                 if (ReferenceEquals(_parsedDocument, document) && _interaction is InteractiveHtmlRendererState state)
                 {
-                    notify(state);
+                    _arrivals.Add(() => notify(state));
                     QueueDocumentRefresh();
                 }
             });
