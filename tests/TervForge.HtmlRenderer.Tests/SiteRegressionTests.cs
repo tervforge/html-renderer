@@ -1442,6 +1442,39 @@ public sealed class SiteRegressionTests
     }
 
     [Fact]
+    public async Task InlineSvg_PercentageHeightIsOfTheContainersHeight()
+    {
+        // youtube.com logo: painted 93x93, its height taken from the width of its container
+        var document = await OpenAsync("""
+            <div style="width: 93px; height: 20px; display: flex">
+              <svg viewBox="0 0 93 20" style="display: block; width: 100%; height: 100%"><rect width="93" height="20"/></svg>
+            </div>
+            <div style="width: 200px; height: 20px"><svg id="auto" viewBox="0 0 93 20" style="height: 100%"><rect width="93" height="20"/></svg></div>
+            """);
+
+        var drawn = new HtmlRenderer().BuildDisplayList(document, Device).Commands.OfType<DrawImageCommand>().Select(command => command.Rect).ToArray();
+
+        Assert.All(drawn, rect => Assert.Equal((93f, 20f), (rect.Width, rect.Height)));
+        Assert.Equal(2, drawn.Length);
+        Assert.Equal(93, document.GetElementById("auto")!.GetBoundingClientRect().Width, precision: 0);
+    }
+
+    [Fact]
+    public async Task PositionedFlexContainer_GivesItsItemsTheHeightBetweenItsOffsets()
+    {
+        // youtube.com's error screen over the player: its content was only as tall as its text
+        var document = await OpenAsync("""
+            <div style="position: relative; width: 300px; height: 200px">
+              <div style="position: absolute; inset: 0; display: flex; flex-direction: column">
+                <div id="item" style="height: 100%">text</div>
+              </div>
+            </div>
+            """);
+
+        Assert.Equal(200, document.GetElementById("item")!.GetBoundingClientRect().Height, precision: 0);
+    }
+
+    [Fact]
     public async Task Image_MinWidthGrowsKeepingRatio()
     {
         var document = await OpenAsync("""

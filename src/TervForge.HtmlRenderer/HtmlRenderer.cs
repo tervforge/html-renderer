@@ -1970,7 +1970,7 @@ public sealed partial class HtmlRenderer
                 };
             }
             else if (IsReplacedElement(element) &&
-                TryResolveReplacedContentWidth(node, styleMap, flowContainingWidth, context, out var replacedWidth))
+                TryResolveReplacedContentWidth(node, styleMap, flowContainingWidth, context, out var replacedWidth, containingHeight))
             {
                 // A replaced element is as wide as its image, not as wide as its container.
                 specifiedContentWidth = replacedWidth;
@@ -2856,7 +2856,7 @@ public sealed partial class HtmlRenderer
 
         ResolveStickyBoxes(displayList, context.StickyScopes.Peek(), new RenderRect(contentX, contentY, contentWidth, contentHeight), context);
 
-        if (TryResolveReplacedElementImage(node, styleMap, flowContainingWidth, borderBoxX + borderLeft + paddingLeft, borderBoxY + borderTop + paddingTop, context, out var image, out var imageRect, out var objectFitClipRect))
+        if (TryResolveReplacedElementImage(node, styleMap, flowContainingWidth, borderBoxX + borderLeft + paddingLeft, borderBoxY + borderTop + paddingTop, context, out var image, out var imageRect, out var objectFitClipRect, usedSize: (contentWidth, contentHeight)))
         {
             var roundedContentClip = GetRoundedContentClip(box.BorderRadius, borderBoxX, borderBoxY, borderBoxWidth, borderBoxHeight, new EdgeSizes(borderTop, borderRight, borderBottom, borderLeft), new EdgeSizes(paddingTop, paddingRight, paddingBottom, paddingLeft));
 
@@ -3477,9 +3477,9 @@ public sealed partial class HtmlRenderer
         // percentage heights of the items refer to the container's height, if it is definite (else they are auto)
         var definiteContentHeight = ResolveAuthoredDimension(styleMap, "height", containingHeight, float.NaN, borderTop + borderBottom + paddingTop + paddingBottom);
 
-        if (!float.IsNaN(definiteContentHeight) && usedContentHeight is { } used)
+        if (usedContentHeight is { } used && (!float.IsNaN(definiteContentHeight) || IsOutOfFlowPositioned(styleMap)))
         {
-            // e.g. what an item with a height of its own was flexed to
+            // e.g. what an item with a height of its own was flexed to, or what `top` and `bottom` leave
             definiteContentHeight = used;
         }
 
@@ -4182,7 +4182,7 @@ public sealed partial class HtmlRenderer
                 Math.Max(0f, borderBoxHeight - borderTop - borderBottom - paddingTop - paddingBottom)),
             context);
 
-        if (TryResolveReplacedElementImage(node, styleMap, containingWidth, borderBoxX + borderLeft + paddingLeft, borderBoxY + borderTop + paddingTop, context, out var image, out var imageRect, out var objectFitClipRect))
+        if (TryResolveReplacedElementImage(node, styleMap, containingWidth, borderBoxX + borderLeft + paddingLeft, borderBoxY + borderTop + paddingTop, context, out var image, out var imageRect, out var objectFitClipRect, usedSize: (containingWidth, contentHeight)))
         {
             var roundedContentClip = GetRoundedContentClip(box.BorderRadius, borderBoxX, borderBoxY, borderBoxWidth, borderBoxHeight, new EdgeSizes(borderTop, borderRight, borderBottom, borderLeft), new EdgeSizes(paddingTop, paddingRight, paddingBottom, paddingLeft));
 
@@ -10770,11 +10770,11 @@ public sealed partial class HtmlRenderer
         string.Equals(element.LocalName, "input", StringComparison.OrdinalIgnoreCase) &&
         string.Equals(element.GetAttribute("type")?.Trim(), "image", StringComparison.OrdinalIgnoreCase);
 
-    private static bool TryResolveReplacedElementImage(ElementRenderNode node, Dictionary<string, string> styleMap, float containingWidth, float x, float y, LayoutContext context, out RenderedImage? image, out RenderRect rect, out RenderRect? clipRect) =>
-        TryResolveImage(node, styleMap, containingWidth, x, y, context, out image, out rect, out clipRect) ||
-        TryResolveInlineSvg(node, styleMap, containingWidth, x, y, out image, out rect, out clipRect);
+    private static bool TryResolveReplacedElementImage(ElementRenderNode node, Dictionary<string, string> styleMap, float containingWidth, float x, float y, LayoutContext context, out RenderedImage? image, out RenderRect rect, out RenderRect? clipRect, float heightReference = float.NaN, (float Width, float Height)? usedSize = null) =>
+        TryResolveImage(node, styleMap, containingWidth, x, y, context, heightReference, usedSize, out image, out rect, out clipRect) ||
+        TryResolveInlineSvg(node, styleMap, containingWidth, x, y, heightReference, usedSize, out image, out rect, out clipRect);
 
-    private static bool TryResolveImage(ElementRenderNode node, Dictionary<string, string> styleMap, float containingWidth, float x, float y, LayoutContext context, out RenderedImage? image, out RenderRect rect, out RenderRect? clipRect)
+    private static bool TryResolveImage(ElementRenderNode node, Dictionary<string, string> styleMap, float containingWidth, float x, float y, LayoutContext context, float heightReference, (float Width, float Height)? usedSize, out RenderedImage? image, out RenderRect rect, out RenderRect? clipRect)
     {
         image = null;
         rect = default;
@@ -10806,7 +10806,7 @@ public sealed partial class HtmlRenderer
             return false;
         }
 
-        return TryResolveReplacedElementRect(imageResource, styleMap, containingWidth, x, y, out image, out rect, out clipRect);
+        return TryResolveReplacedElementRect(imageResource, styleMap, containingWidth, x, y, heightReference, usedSize, out image, out rect, out clipRect);
     }
 
     /// <summary>
@@ -10851,7 +10851,7 @@ public sealed partial class HtmlRenderer
         element is ILoadableElement { CurrentDownload.Target: { } target } && element.Owner is { } document &&
         string.Equals(new Url(document.BaseUrl, url).Href, target.Href, StringComparison.Ordinal);
 
-    private static bool TryResolveInlineSvg(ElementRenderNode node, Dictionary<string, string> styleMap, float containingWidth, float x, float y, out RenderedImage? image, out RenderRect rect, out RenderRect? clipRect)
+    private static bool TryResolveInlineSvg(ElementRenderNode node, Dictionary<string, string> styleMap, float containingWidth, float x, float y, float heightReference, (float Width, float Height)? usedSize, out RenderedImage? image, out RenderRect rect, out RenderRect? clipRect)
     {
         image = null;
         rect = default;
@@ -10869,17 +10869,22 @@ public sealed partial class HtmlRenderer
             return false;
         }
 
-        return TryResolveReplacedElementRect(imageResource, styleMap, containingWidth, x, y, out image, out rect, out clipRect);
+        return TryResolveReplacedElementRect(imageResource, styleMap, containingWidth, x, y, heightReference, usedSize, out image, out rect, out clipRect);
     }
 
-    private static bool TryResolveReplacedElementRect(CachedImageResource imageResource, Dictionary<string, string> styleMap, float containingWidth, float x, float y, out RenderedImage? image, out RenderRect rect, out RenderRect? clipRect)
+    /// <summary>
+    /// Sizes and places the image of a replaced element: in <paramref name="usedSize"/>, the content box
+    /// of an element that is laid out already, or else in the size its styles and image give it.
+    /// A percentage height is of <paramref name="heightReference"/>, and is auto without one.
+    /// </summary>
+    private static bool TryResolveReplacedElementRect(CachedImageResource imageResource, Dictionary<string, string> styleMap, float containingWidth, float x, float y, float heightReference, (float Width, float Height)? usedSize, out RenderedImage? image, out RenderRect rect, out RenderRect? clipRect)
     {
         image = null;
         rect = default;
         clipRect = null;
 
         var width = ParseLength(styleMap, "width", containingWidth, float.NaN, allowAuto: true);
-        var height = ParseLength(styleMap, "height", containingWidth, float.NaN, allowAuto: true);
+        var height = ParseLength(styleMap, "height", heightReference, float.NaN, allowAuto: true);
 
         var naturalWidth = imageResource.NaturalWidth;
         var naturalHeight = imageResource.NaturalHeight;
@@ -10914,7 +10919,11 @@ public sealed partial class HtmlRenderer
             height = naturalHeight;
         }
 
-        if (isWidthAuto && isHeightAuto)
+        if (usedSize is { } used)
+        {
+            (width, height) = used;
+        }
+        else if (isWidthAuto && isHeightAuto)
         {
             (width, height) = ConstrainReplacedSize(width, height, minWidth, maxWidth, minHeight, maxHeight);
         }

@@ -2679,7 +2679,7 @@ public sealed partial class HtmlRenderer
     private static AtomicInlineMeasurement MeasureAtomicInlineCore(ElementRenderNode element, float containingWidth, float containingHeight, RenderTextStyle inheritedStyle, LayoutContext context)
     {
         var styleMap = GetOrCreateStyleMap(context, element.Ref, element.ComputedStyle);
-        var borderBoxWidth = ResolveShrinkToFitBorderBoxWidth(element, containingWidth, inheritedStyle, context, out var marginLeft, out var marginRight);
+        var borderBoxWidth = ResolveShrinkToFitBorderBoxWidth(element, containingWidth, inheritedStyle, context, out var marginLeft, out var marginRight, containingHeight);
         var verticalAlign = styleMap.TryGetValue("vertical-align", out var verticalAlignValue)
             ? verticalAlignValue.Trim().ToLowerInvariant()
             : "baseline";
@@ -2958,7 +2958,7 @@ public sealed partial class HtmlRenderer
     /// container (inline-blocks, floats, absolutely positioned boxes): its authored width when it
     /// has one, else <c>min(max(min-content, available), max-content)</c>.
     /// </summary>
-    private static float ResolveShrinkToFitBorderBoxWidth(ElementRenderNode element, float containingWidth, RenderTextStyle inheritedStyle, LayoutContext context, out float marginLeft, out float marginRight)
+    private static float ResolveShrinkToFitBorderBoxWidth(ElementRenderNode element, float containingWidth, RenderTextStyle inheritedStyle, LayoutContext context, out float marginLeft, out float marginRight, float containingHeight = float.NaN)
     {
         var styleMap = GetOrCreateStyleMap(context, element.Ref, element.ComputedStyle);
         var formControlKind = ResolveFormControlKind(element);
@@ -2995,7 +2995,7 @@ public sealed partial class HtmlRenderer
             var contentWidths = ComputeContentIntrinsicWidths(element, textStyle, containingWidth, context);
             contentWidth = GetContentSizeKeyword(styleMap, "width") == "min-content" ? contentWidths.Min : contentWidths.Max;
         }
-        else if (TryResolveReplacedContentWidth(element, styleMap, containingWidth, context, out var replacedWidth))
+        else if (TryResolveReplacedContentWidth(element, styleMap, containingWidth, context, out var replacedWidth, containingHeight))
         {
             contentWidth = replacedWidth;
         }
@@ -3014,12 +3014,12 @@ public sealed partial class HtmlRenderer
     /// The used width of a replaced element (<c>&lt;img&gt;</c>, inline <c>&lt;svg&gt;</c>), which
     /// comes from its natural size when no width is authored.
     /// </summary>
-    private static bool TryResolveReplacedContentWidth(ElementRenderNode element, Dictionary<string, string> styleMap, float containingWidth, LayoutContext context, out float width)
+    private static bool TryResolveReplacedContentWidth(ElementRenderNode element, Dictionary<string, string> styleMap, float containingWidth, LayoutContext context, out float width, float containingHeight = float.NaN)
     {
         width = 0f;
 
         if (!IsReplacedElement(element.Ref) ||
-            !TryResolveReplacedElementImage(element, styleMap, containingWidth, 0f, 0f, context, out _, out var imageRect, out var objectFitClip))
+            !TryResolveReplacedElementImage(element, styleMap, containingWidth, 0f, 0f, context, out _, out var imageRect, out var objectFitClip, containingHeight))
         {
             return false;
         }
