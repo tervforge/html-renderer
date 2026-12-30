@@ -1686,7 +1686,8 @@ public sealed partial class HtmlRenderer
         // own `content` makes it replaced.
         var renderAsBlock = ShouldRenderAsBlock(computedStyle) || IsReplacedElement(element);
         var isInlineBlock = IsInlineBlock(computedStyle);
-        var currentTextStyle = ResolveTextStyle(styleMap, inheritedTextStyle, context);
+        var resolvedTextStyle = ResolveTextStyle(styleMap, inheritedTextStyle, context);
+        var currentTextStyle = resolvedTextStyle;
 
         if (formControlKind != FormControlKind.None)
         {
@@ -1739,7 +1740,9 @@ public sealed partial class HtmlRenderer
 
         // On a box, `vertical-align` only positions the box itself within its line; it must not
         // also shift the text inside it.
-        currentTextStyle = WithoutVerticalAlign(currentTextStyle);
+        currentTextStyle = ReferenceEquals(currentTextStyle, resolvedTextStyle)
+            ? ResolveTextStyleWithoutVerticalAlign(styleMap, inheritedTextStyle, context)
+            : WithoutVerticalAlign(currentTextStyle);
 
         var floatSide = GetFloat(styleMap);
         var isFloat = floatSide is "left" or "right";
@@ -6691,7 +6694,7 @@ public sealed partial class HtmlRenderer
                 ? (lineMaxWidth - lineWidth) / spaceCount
                 : 0f;
             var lineX = x + (index == 0 ? firstLineIndent : 0f) + (justifyExtra > 0f ? 0f : ResolveTextAlignmentOffset(ResolveStartIfJustify(lineAlign, textStyle.Direction), lineMaxWidth, lineWidth));
-            var baselineY = cursorY - lineHeight + ResolveLineHeightBox(textStyle with { LineHeightMultiplier = lineHeight / Math.Max(textStyle.FontSize, 0.01f) }, context).Above;
+            var baselineY = cursorY - lineHeight + ResolveLineHeightBox(textStyle, lineHeight / Math.Max(textStyle.FontSize, 0.01f), context).Above;
             RecordTextBaseline(baselineY);
 
             // Lines with right-to-left text are painted as runs in visual order (UAX #9).
@@ -7595,7 +7598,24 @@ public sealed partial class HtmlRenderer
     /// inherited instance, so the last result is kept with the map. A changed style gets a new map,
     /// and a changed parent a new inherited instance, so neither can reuse a stale result.
     /// </summary>
-    private static RenderTextStyle ResolveTextStyle(Dictionary<string, string> styleMap, RenderTextStyle inherited, LayoutContext context)
+    private static RenderTextStyle ResolveTextStyle(Dictionary<string, string> styleMap, RenderTextStyle inherited, LayoutContext context) =>
+        ResolveTextStyleEntry(styleMap, inherited, context).Resolved;
+
+    /// <summary>
+    /// <see cref="ResolveTextStyle"/> without the `vertical-align` shift (see
+    /// <see cref="WithoutVerticalAlign"/>), kept with the resolved style: table rows and cells
+    /// (`middle` by default) are asked for it in every pass, and the children of a cell only
+    /// reuse their own text styles while they inherit from one instance.
+    /// </summary>
+    private static RenderTextStyle ResolveTextStyleWithoutVerticalAlign(Dictionary<string, string> styleMap, RenderTextStyle inherited, LayoutContext context)
+    {
+        var entry = ResolveTextStyleEntry(styleMap, inherited, context);
+
+        // two threads may each make one, which only costs the second instance
+        return entry.WithoutVerticalAlign ??= WithoutVerticalAlign(entry.Resolved);
+    }
+
+    private static TextStyleMemo.Entry ResolveTextStyleEntry(Dictionary<string, string> styleMap, RenderTextStyle inherited, LayoutContext context)
     {
         // A style map of an element keeps its memo itself, which spares a weak table entry per
         // element and layout (a lock and a dependent handle each); it can outlive the layout (see
@@ -7608,12 +7628,12 @@ public sealed partial class HtmlRenderer
         // one read of the entry, so a thread never takes the result of another inherited style
         if (Volatile.Read(ref memo.Last) is { } last && ReferenceEquals(last.Inherited, inherited) && ReferenceEquals(last.Layout, layout))
         {
-            return last.Resolved;
+            return last;
         }
 
-        var resolved = ResolveTextStyleCore(styleMap, inherited, context);
-        Volatile.Write(ref memo.Last, new TextStyleMemo.Entry(layout, inherited, resolved));
-        return resolved;
+        var entry = new TextStyleMemo.Entry(layout, inherited, ResolveTextStyleCore(styleMap, inherited, context));
+        Volatile.Write(ref memo.Last, entry);
+        return entry;
     }
 
     /// <summary>
@@ -7628,7 +7648,17 @@ public sealed partial class HtmlRenderer
     {
         public Entry? Last;
 
-        public sealed record Entry(object Layout, RenderTextStyle Inherited, RenderTextStyle Resolved);
+        public sealed class Entry(object layout, RenderTextStyle inherited, RenderTextStyle resolved)
+        {
+            public object Layout { get; } = layout;
+
+            public RenderTextStyle Inherited { get; } = inherited;
+
+            public RenderTextStyle Resolved { get; } = resolved;
+
+            /// <summary>See <see cref="ResolveTextStyleWithoutVerticalAlign"/>.</summary>
+            public RenderTextStyle? WithoutVerticalAlign;
+        }
     }
 
     private static RenderTextStyle ResolveTextStyleCore(Dictionary<string, string> styleMap, RenderTextStyle inherited, LayoutContext context)

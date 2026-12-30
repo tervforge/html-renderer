@@ -864,8 +864,7 @@ public sealed partial class HtmlRenderer
             style = ResolveTextStyle(GetOrCreateStyleMap(context, group.Ref, group.ComputedStyle), style, context);
         }
 
-        style = ResolveTextStyle(GetOrCreateStyleMap(context, row.Node.Ref, row.Node.ComputedStyle), style, context);
-        return WithoutVerticalAlign(style);
+        return ResolveTextStyleWithoutVerticalAlign(GetOrCreateStyleMap(context, row.Node.Ref, row.Node.ComputedStyle), style, context);
     }
 
     /// <summary>
@@ -875,7 +874,7 @@ public sealed partial class HtmlRenderer
     private static IntrinsicWidths ComputeCellIntrinsicWidths(TableCellInfo cell, RenderTextStyle rowTextStyle, float percentageBase, LayoutContext context)
     {
         var style = cell.Style;
-        var textStyle = WithoutVerticalAlign(ResolveTextStyle(style, rowTextStyle, context));
+        var textStyle = ResolveTextStyleWithoutVerticalAlign(style, rowTextStyle, context);
         var box = ResolveBoxStyle(style, cell.Node.Ref);
         var extras = box.BorderWidth.Left + box.BorderWidth.Right +
                      ParseLength(style, "padding-left", percentageBase, box.Padding.Left, allowAuto: false) +
@@ -1211,7 +1210,7 @@ public sealed partial class HtmlRenderer
     {
         var structure = GetTableStructure(tableNode, context);
         var styleMap = GetOrCreateStyleMap(context, tableNode.Ref, tableNode.ComputedStyle);
-        var textStyle = WithoutVerticalAlign(ResolveTextStyle(styleMap, inheritedTextStyle, context));
+        var textStyle = ResolveTextStyleWithoutVerticalAlign(styleMap, inheritedTextStyle, context);
 
         // tables keep none of the `-webkit-*` values of `text-align`, as in browsers
         if (styleMap.GetValueOrDefault("text-align")?.Trim().ToLowerInvariant() is { } align && align.StartsWith("-webkit-", StringComparison.Ordinal))

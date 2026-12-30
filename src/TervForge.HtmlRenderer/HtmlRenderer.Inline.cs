@@ -1896,11 +1896,13 @@ public sealed partial class HtmlRenderer
                     // shaped with the context of its logically first and last pieces
                     var logicalFirst = visualOrder[piece.Style.IsRightToLeftRun ? last : first];
                     var logicalLast = visualOrder[piece.Style.IsRightToLeftRun ? first : last];
-                    var runStyle = piece.Style with
-                    {
-                        ShapingContextBefore = logicalFirst.Style.ShapingContextBefore,
-                        ShapingContextAfter = logicalLast.Style.ShapingContextAfter,
-                    };
+                    var runStyle = piece.Style.ShapingContextBefore == logicalFirst.Style.ShapingContextBefore && piece.Style.ShapingContextAfter == logicalLast.Style.ShapingContextAfter
+                        ? piece.Style
+                        : piece.Style with
+                        {
+                            ShapingContextBefore = logicalFirst.Style.ShapingContextBefore,
+                            ShapingContextAfter = logicalLast.Style.ShapingContextAfter,
+                        };
 
                     var fragment = CreateRunFragment(context, visualOrder, first, last, text, runX, lineTop + (piece.Box?.RelativeY ?? 0f), lineHeight, runStyle);
                     DrawTextFragment(context, displayList, text, runX, textBaseline, runStyle, fragment);
@@ -2260,10 +2262,17 @@ public sealed partial class HtmlRenderer
     /// leading on either side, which is negative for a line height smaller than the font. As in
     /// Blink, the half above the baseline is a whole number of pixels.
     /// </summary>
-    private static (float Above, float Below) ResolveLineHeightBox(RenderTextStyle style, LayoutContext context)
+    private static (float Above, float Below) ResolveLineHeightBox(RenderTextStyle style, LayoutContext context) =>
+        ResolveLineHeightBox(style, style.LineHeightMultiplier, context);
+
+    /// <summary>
+    /// <see cref="ResolveLineHeightBox(RenderTextStyle, LayoutContext)"/> as if the style had the
+    /// given line height multiplier, without a copy of the style for it.
+    /// </summary>
+    private static (float Above, float Below) ResolveLineHeightBox(RenderTextStyle style, float lineHeightMultiplier, LayoutContext context)
     {
         // in layout units of 1/64 px as in Blink, so `normal` (spacing / size * size) is not 12.99999
-        var lineHeight = MathF.Round(style.FontSize * style.LineHeightMultiplier * 64f) / 64f;
+        var lineHeight = MathF.Round(style.FontSize * lineHeightMultiplier * 64f) / 64f;
         var (ascent, descent) = ResolveFontHeights(style, context);
         var above = ascent + MathF.Floor((lineHeight - ascent - descent) / 2f);
         return (above, lineHeight - above);
