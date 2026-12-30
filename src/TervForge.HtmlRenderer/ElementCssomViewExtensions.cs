@@ -595,7 +595,7 @@ public static class ElementCssomViewExtensions
         return new RenderRect(left, top, Math.Min(a.X + a.Width, b.X + b.Width) - left, Math.Min(a.Y + a.Height, b.Y + b.Height) - top);
     }
 
-    private static readonly IReadOnlyDictionary<IElement, Dictionary<string, string>> s_noStyleMaps = new Dictionary<IElement, Dictionary<string, string>>();
+    private static readonly IReadOnlyDictionary<IElement, HtmlRenderer.StyleMap> s_noStyleMaps = new Dictionary<IElement, HtmlRenderer.StyleMap>();
 
     private static (int Width, int Height) GetScrollExtents(IElement element)
     {

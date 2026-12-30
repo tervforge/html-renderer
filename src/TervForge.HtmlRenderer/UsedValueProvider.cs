@@ -304,7 +304,7 @@ internal sealed class UsedValueProvider : ICssUsedValueProvider
     private static string? GetStyleValue(IElement element, string propertyName) =>
         GetStyle(element) is { } style && style.TryGetValue(propertyName, out var value) && !string.IsNullOrEmpty(value) ? value : null;
 
-    private static System.Collections.Generic.Dictionary<string, string>? GetStyle(IElement element)
+    private static HtmlRenderer.StyleMap? GetStyle(IElement element)
     {
         if (element.Owner is { } owner && owner.Context.GetDomHarness() is InteractiveHtmlRendererState state &&
             state.GetLayoutSnapshot(owner).StyleMaps.TryGetValue(element, out var style))

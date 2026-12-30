@@ -103,7 +103,7 @@ public sealed partial class HtmlRenderer
     /// the item (without the references to it), and what the item would like as its cross size
     /// at its final main size (NaN if it has a definite one).
     /// </summary>
-    private sealed record GridItemContribution(Dictionary<string, string> Properties, float AreaWidth, float MaxY, float MeasuredHeight);
+    private sealed record GridItemContribution(StyleMap Properties, float AreaWidth, float MaxY, float MeasuredHeight);
 
     private sealed record FlexItemContribution(FlexItemLayoutInfo Info, float RelativeTo, float HeightRelativeTo, string? DeferringAlignItems, float FinalMainSize, float EstimatedCrossSize, float CrossAvailable);
 
@@ -151,9 +151,9 @@ public sealed partial class HtmlRenderer
         "border-top-width", "border-right-width", "border-bottom-width", "border-left-width",
     ];
 
-    private static Dictionary<string, string> ReadGridItemProperties(Dictionary<string, string> styleMap)
+    private static StyleMap ReadGridItemProperties(StyleMap styleMap)
     {
-        var properties = new Dictionary<string, string>(s_gridItemProperties.Length, StringComparer.Ordinal);
+        var properties = new StyleMap();
 
         foreach (var property in s_gridItemProperties)
         {
@@ -166,7 +166,7 @@ public sealed partial class HtmlRenderer
         return properties;
     }
 
-    private static GridItemContribution CreateGridItemContribution(ElementRenderNode node, Dictionary<string, string> styleMap, float areaWidth, float maxY, LayoutContext context) =>
+    private static GridItemContribution CreateGridItemContribution(ElementRenderNode node, StyleMap styleMap, float areaWidth, float maxY, LayoutContext context) =>
         new(ReadGridItemProperties(styleMap), areaWidth, maxY, context.GridItemHeights.TryGetValue((node.Ref, areaWidth, maxY), out var height) ? height : float.NaN);
 
     /// <summary>
@@ -213,7 +213,7 @@ public sealed partial class HtmlRenderer
     /// The canvas background as painted: from the page's top, at least <paramref name="MinHeight"/>
     /// tall, else down to where the content ended (<paramref name="ContentBottom"/>).
     /// </summary>
-    private sealed record CanvasPaint(Dictionary<string, string> StyleMap, BoxStyle Box, float Width, float MinHeight, float ContentBottom, float ScrollOffsetY, RenderCommand[] Commands);
+    private sealed record CanvasPaint(StyleMap StyleMap, BoxStyle Box, float Width, float MinHeight, float ContentBottom, float ScrollOffsetY, RenderCommand[] Commands);
 
     /// <summary>A child of a flow painted after its in-flow content (positioned or z-indexed).</summary>
     private sealed record RaisedChild(IElement Element, int ZIndex, RenderCommand First, int Count);
@@ -247,7 +247,7 @@ public sealed partial class HtmlRenderer
     private static void RecordLayoutEntry(
         LayoutCapture capture,
         ElementRenderNode node,
-        Dictionary<string, string> styleMap,
+        StyleMap styleMap,
         float containingX,
         float containingY,
         float containingWidth,
@@ -344,7 +344,7 @@ public sealed partial class HtmlRenderer
     /// the ordinary flow of a block that is one itself (or the root element, or a flex or grid
     /// item of one, see <see cref="RecordLink"/>), with no floats beside it.
     /// </summary>
-    private static bool IsInFlowEntry(LayoutCapture capture, ElementRenderNode node, Dictionary<string, string> styleMap, FloatArea floats, float cursorY, float previousBlockMarginBottom, LayoutContext context)
+    private static bool IsInFlowEntry(LayoutCapture capture, ElementRenderNode node, StyleMap styleMap, FloatArea floats, float cursorY, float previousBlockMarginBottom, LayoutContext context)
     {
         // floats ending above it don't get in its way, unless a negative margin takes it back up to them
         if ((!floats.IsEmpty && (floats.HasFloatsBelow(cursorY) || previousBlockMarginBottom < 0f || ParseLength(styleMap, "margin-top", 0f, 0f, allowAuto: false) < 0f)) ||
@@ -374,7 +374,7 @@ public sealed partial class HtmlRenderer
     /// content (see <see cref="IsInFlowEntry"/>), unless it is aligned by its baseline, which a
     /// block inside could move without changing its box.
     /// </summary>
-    private static void RecordLink(ElementRenderNode container, ElementRenderNode item, Dictionary<string, string> containerStyleMap, Dictionary<string, string> itemStyleMap, LayoutContext context)
+    private static void RecordLink(ElementRenderNode container, ElementRenderNode item, StyleMap containerStyleMap, StyleMap itemStyleMap, LayoutContext context)
     {
         if (s_layoutCapture.Value is not { Links: { } links } capture)
         {
@@ -439,12 +439,12 @@ public sealed partial class HtmlRenderer
         private readonly Dictionary<IElement, (bool Before, bool Now)> _rendered = new(ReferenceEqualityComparer.Instance);
         private readonly List<(IElement Root, (RenderCommand First, int Count)? Before, IReadOnlyList<RenderCommand> After)> _relayouts = [];
         // the boxes whose decorations are painted again with their new style map (see TryRepaint)
-        private readonly Dictionary<object, Dictionary<string, string>> _repaints = [];
+        private readonly Dictionary<object, StyleMap> _repaints = [];
         // if a repaint changed a cursor or what can be hit (see TryRepaint)
         private bool _repaintsChangeHitTesting;
         // the boxes whose transform, opacity or filter alone changed (e.g. by an animation), by
         // their paint key: the style map the frame shows and the one to show (see TryApplyEffects)
-        private readonly Dictionary<object, (Dictionary<string, string> Before, Dictionary<string, string> After)> _effects = [];
+        private readonly Dictionary<object, (StyleMap Before, StyleMap After)> _effects = [];
 
         /// <summary>
         /// Gets if all that changed since the frame is painted again only (see TryRepaint), which
@@ -466,7 +466,7 @@ public sealed partial class HtmlRenderer
 
         // the elements whose own text is painted again in a new style (see TryRepaint), with their new
         // style map and if their text has no decorations of an ancestor's (which may change as well)
-        private readonly Dictionary<IElement, (Dictionary<string, string> StyleMap, bool HasOwnDecorationsOnly)> _recolors = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<IElement, (StyleMap StyleMap, bool HasOwnDecorationsOnly)> _recolors = new(ReferenceEqualityComparer.Instance);
         private SiblingSelectors? _siblingSelectors;
         // the elements each compound with `:has()` matched as laid out (null if it cannot be matched),
         // parsed once: they are matched against every ancestor of every change
@@ -688,10 +688,10 @@ public sealed partial class HtmlRenderer
 
             // the children are only styled if they may have changed, the rules are the ones of the layout
             var node = _context.GetStyleCollection(element) is { } styleCollection ? window.RenderPartial(element, parentNode, styleCollection) : window.Render(element, parentNode, _renderDevice);
-            var styles = new List<(IElement Element, Dictionary<string, string> StyleMap)>();
-            var repaints = new List<(object Key, Dictionary<string, string> StyleMap)>();
-            var recolors = new List<(IElement Element, (Dictionary<string, string>, bool) Text)>();
-            var effects = new List<(object Key, Dictionary<string, string> Before, Dictionary<string, string> After)>();
+            var styles = new List<(IElement Element, StyleMap StyleMap)>();
+            var repaints = new List<(object Key, StyleMap StyleMap)>();
+            var recolors = new List<(IElement Element, (StyleMap, bool) Text)>();
+            var effects = new List<(object Key, StyleMap Before, StyleMap After)>();
             var changesHitTesting = false;
             if (!Compare(node, reachesDescendants))
             {
@@ -865,7 +865,7 @@ public sealed partial class HtmlRenderer
 
             // text of the element's own, painted by the layout with its fragments (no shadows, no
             // markers, no small caps, nothing a replaced element or a control paints of its own)
-            static bool CanRestyleText(ElementRenderNode node, Dictionary<string, string> styleMap) =>
+            static bool CanRestyleText(ElementRenderNode node, StyleMap styleMap) =>
                 node.Ref is not IPseudoElement && !IsReplacedElement(node.Ref) && ResolveFormControlKind(node) == FormControlKind.None &&
                 styleMap.GetValueOrDefault("display")?.Contains("list-item", StringComparison.OrdinalIgnoreCase) != true &&
                 styleMap.GetValueOrDefault("text-shadow")?.Trim() is null or "" or "none" &&
@@ -948,7 +948,7 @@ public sealed partial class HtmlRenderer
             return found == _effects.Count;
         }
 
-        private bool TryApplyEffect(DisplayList displayList, int anchorIndex, PaintAnchorCommand anchor, Dictionary<string, string> before, Dictionary<string, string> after)
+        private bool TryApplyEffect(DisplayList displayList, int anchorIndex, PaintAnchorCommand anchor, StyleMap before, StyleMap after)
         {
             var box = anchor.BorderBox;
             var fontSize = ParseLength(before, "font-size", 16f, 16f, allowAuto: false);
@@ -1155,7 +1155,7 @@ public sealed partial class HtmlRenderer
 
             // the text in the new style: its color, and the lines if they are the element's own (as
             // ResolveTextStyle has them), or null if it has lines of an ancestor
-            static DrawTextCommand? RestyleText(DrawTextCommand text, (Dictionary<string, string> StyleMap, bool HasOwnDecorationsOnly) restyle)
+            static DrawTextCommand? RestyleText(DrawTextCommand text, (StyleMap StyleMap, bool HasOwnDecorationsOnly) restyle)
             {
                 var (styleMap, hasOwnDecorationsOnly) = restyle;
                 var color = ParseColor(styleMap.GetValueOrDefault("color"), text.Color);
@@ -1258,7 +1258,7 @@ public sealed partial class HtmlRenderer
         public (int Width, int Height) Viewport => (_context.Width, _context.Height);
 
         /// <summary>Gets the style maps of the laid out elements.</summary>
-        public IReadOnlyDictionary<IElement, Dictionary<string, string>> StyleMaps => _context.StyleMapCache;
+        public IReadOnlyDictionary<IElement, StyleMap> StyleMaps => _context.StyleMapCache;
 
         /// <summary>How many style maps the layout took from an earlier one (see <see cref="StyleReuse"/>).</summary>
         public int StylesTaken { get; private set; }
@@ -2404,7 +2404,7 @@ public sealed partial class HtmlRenderer
         }
 
         // a height (and the paint of the box) that is only what its content makes it
-        private static bool FollowsContent(Dictionary<string, string> styleMap, bool allowsFlex = false) =>
+        private static bool FollowsContent(StyleMap styleMap, bool allowsFlex = false) =>
             IsAuto(styleMap, "height") && IsAuto(styleMap, "min-height") && IsNone(styleMap.GetValueOrDefault("max-height")) &&
             (!IsFlowContainerOtherThanBlock(styleMap) || (allowsFlex && styleMap.GetValueOrDefault("display")?.Trim() == "flex")) && !ShouldClipOverflow(styleMap) && !IsOutOfFlowPositioned(styleMap) && !IsFloated(styleMap) &&
             IsNone(styleMap.GetValueOrDefault("background-image")) && IsNone(styleMap.GetValueOrDefault("box-shadow")) &&
@@ -2413,12 +2413,12 @@ public sealed partial class HtmlRenderer
             IsNone(styleMap.GetValueOrDefault("transform")) && IsNone(styleMap.GetValueOrDefault("filter")) &&
             (styleMap.GetValueOrDefault("columns") ?? "auto").Trim() is "auto" or "auto auto" && (styleMap.GetValueOrDefault("column-count") ?? "auto").Trim() == "auto";
 
-        private static bool IsAuto(Dictionary<string, string> styleMap, string name) =>
+        private static bool IsAuto(StyleMap styleMap, string name) =>
             styleMap.GetValueOrDefault(name)?.Trim() is null or "" or "auto" or "0" or "0px";
 
         private static bool IsNone(string? value) => value?.Trim() is null or "" or "none";
 
-        private static bool IsFlowContainerOtherThanBlock(Dictionary<string, string> styleMap) =>
+        private static bool IsFlowContainerOtherThanBlock(StyleMap styleMap) =>
             styleMap.GetValueOrDefault("display")?.Trim() is { } display && display is not ("block" or "flow-root" or "list-item");
 
         /// <summary>
@@ -3173,7 +3173,7 @@ public sealed partial class HtmlRenderer
             return false;
         }
 
-        private static bool IsPlacedByInsets(Dictionary<string, string> styleMap)
+        private static bool IsPlacedByInsets(StyleMap styleMap)
         {
             return string.Equals(GetPosition(styleMap), "absolute", StringComparison.OrdinalIgnoreCase) &&
                 (IsSet("top") || IsSet("bottom")) && (IsSet("left") || IsSet("right"));

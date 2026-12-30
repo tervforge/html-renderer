@@ -408,7 +408,7 @@ public sealed partial class HtmlRenderer
     /// Whether a box lays out its contents in a block formatting context of its own, which keeps
     /// its floats inside and keeps the outer floats out.
     /// </summary>
-    private static bool EstablishesBlockFormattingContext(Dictionary<string, string> styleMap, bool isFloat, bool isOutOfFlow, bool isAtomicInline, bool isFlexItem) =>
+    private static bool EstablishesBlockFormattingContext(StyleMap styleMap, bool isFloat, bool isOutOfFlow, bool isAtomicInline, bool isFlexItem) =>
         isFloat || isOutOfFlow || isAtomicInline || isFlexItem ||
         ShouldClipOverflow(styleMap) ||
         GetDisplay(styleMap)?.Trim().ToLowerInvariant() is "flow-root" or "table-cell" or "table-caption" or "flex" or "grid" or "inline-flex" or "inline-grid" or "table" or "inline-table";

@@ -167,7 +167,7 @@ public sealed partial class HtmlRenderer
         }
 
         /// <summary>Keeps a copy of the element's map, as created, for the other elements of its kind.</summary>
-        public void Keep(IElement element, Dictionary<string, string> map)
+        public void Keep(IElement element, StyleMap map)
         {
             lock (_lock)
             {

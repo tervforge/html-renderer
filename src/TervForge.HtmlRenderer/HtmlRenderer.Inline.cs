@@ -309,14 +309,14 @@ public sealed partial class HtmlRenderer
         return IsInlineLevelElement(element, styleMap) ? FlowChildKind.Inline : FlowChildKind.Block;
     }
 
-    private static bool IsFloated(Dictionary<string, string> styleMap) => GetFloat(styleMap) is "left" or "right";
+    private static bool IsFloated(StyleMap styleMap) => GetFloat(styleMap) is "left" or "right";
 
     /// <summary>
     /// Whether an element participates in an inline formatting context: <c>display: inline</c>
     /// (including the unstyled semantic inline tags), the atomic inline displays, and the
     /// replaced elements, which are inline unless explicitly made block-level.
     /// </summary>
-    private static bool IsInlineLevelElement(ElementRenderNode element, Dictionary<string, string> styleMap)
+    private static bool IsInlineLevelElement(ElementRenderNode element, StyleMap styleMap)
     {
         if (string.Equals(element.Ref.LocalName, "br", StringComparison.OrdinalIgnoreCase))
         {
@@ -350,7 +350,7 @@ public sealed partial class HtmlRenderer
                string.Equals(display, "inline-table", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static bool IsAtomicInlineElement(ElementRenderNode element, Dictionary<string, string> styleMap) =>
+    private static bool IsAtomicInlineElement(ElementRenderNode element, StyleMap styleMap) =>
         IsAtomicInlineDisplay(element.ComputedStyle) ||
         ResolveFormControlKind(element) != FormControlKind.None ||
         (IsReplacedElement(element.Ref) && IsInlineLevelElement(element, styleMap));
@@ -1988,7 +1988,7 @@ public sealed partial class HtmlRenderer
     /// (CSS Writing Modes 3, section 2.4.2): `embed` and `bidi-override` are embeddings, `isolate`
     /// and `isolate-override` are isolates, `plaintext` is a first-strong isolate.
     /// </summary>
-    private static (string? Start, string? End) GetBidiControls(Dictionary<string, string> styleMap, TextDirection direction)
+    private static (string? Start, string? End) GetBidiControls(StyleMap styleMap, TextDirection direction)
     {
         if (!styleMap.TryGetValue("unicode-bidi", out var value) || string.IsNullOrWhiteSpace(value))
         {
@@ -2220,7 +2220,7 @@ public sealed partial class HtmlRenderer
     /// 15.4.3); empty without an `alt`, as there is only an icon. Null for an image that has
     /// something else to show: its pixels, a size of its own box, or nothing at all (`alt=""`).
     /// </summary>
-    private static string? ResolveBrokenImageText(ElementRenderNode element, Dictionary<string, string> styleMap)
+    private static string? ResolveBrokenImageText(ElementRenderNode element, StyleMap styleMap)
     {
         if (!IsBrokenImage(element.Ref) || !IsInlineLevelElement(element, styleMap))
         {
@@ -2282,7 +2282,7 @@ public sealed partial class HtmlRenderer
     /// How far the baseline of an inline box is below that of its parent. As in Blink, `sub` and
     /// `super` depend on the size of the parent's font only.
     /// </summary>
-    private static float ResolveInlineBaselineShift(Dictionary<string, string> styleMap, RenderTextStyle style, RenderTextStyle parentStyle, LayoutContext context, out string? lineEdge)
+    private static float ResolveInlineBaselineShift(StyleMap styleMap, RenderTextStyle style, RenderTextStyle parentStyle, LayoutContext context, out string? lineEdge)
     {
         lineEdge = null;
         var value = styleMap.GetValueOrDefault("vertical-align")?.Trim().ToLowerInvariant();
@@ -2327,7 +2327,7 @@ public sealed partial class HtmlRenderer
     /// The `position: relative` offset of an inline box, which moves what it holds and nothing
     /// else. A percentage of `top` or `bottom` has no definite height to refer to and is auto.
     /// </summary>
-    private static (float X, float Y) ResolveInlineRelativeOffset(Dictionary<string, string> styleMap, float containingWidth)
+    private static (float X, float Y) ResolveInlineRelativeOffset(StyleMap styleMap, float containingWidth)
     {
         if (!string.Equals(GetPosition(styleMap), "relative", StringComparison.OrdinalIgnoreCase))
         {
@@ -3023,7 +3023,7 @@ public sealed partial class HtmlRenderer
     /// The used width of a replaced element (<c>&lt;img&gt;</c>, inline <c>&lt;svg&gt;</c>), which
     /// comes from its natural size when no width is authored.
     /// </summary>
-    private static bool TryResolveReplacedContentWidth(ElementRenderNode element, Dictionary<string, string> styleMap, float containingWidth, LayoutContext context, out float width)
+    private static bool TryResolveReplacedContentWidth(ElementRenderNode element, StyleMap styleMap, float containingWidth, LayoutContext context, out float width)
     {
         width = 0f;
 
@@ -3041,21 +3041,21 @@ public sealed partial class HtmlRenderer
     /// An auto content height within <c>min-height</c> and <c>max-height</c>, as LayoutElement
     /// clamps it once the content is laid out.
     /// </summary>
-    private static float ClampToMinMaxHeight(Dictionary<string, string> styleMap, float contentHeight, float heightReference, float verticalExtras)
+    private static float ClampToMinMaxHeight(StyleMap styleMap, float contentHeight, float heightReference, float verticalExtras)
     {
         contentHeight = Math.Max(contentHeight, ResolveAuthoredDimension(styleMap, "min-height", heightReference, 0f, verticalExtras));
         var maxHeight = ResolveAuthoredDimension(styleMap, "max-height", heightReference, float.NaN, verticalExtras);
         return float.IsNaN(maxHeight) ? contentHeight : Math.Min(contentHeight, maxHeight);
     }
 
-    private static Dictionary<string, string> WithoutWidth(Dictionary<string, string> styleMap)
+    private static StyleMap WithoutWidth(StyleMap styleMap)
     {
-        var copy = new Dictionary<string, string>(styleMap, styleMap.Comparer);
+        var copy = new StyleMap(styleMap);
         copy.Remove("width");
         return copy;
     }
 
-    private static float ClampToMinMaxWidth(Dictionary<string, string> styleMap, float contentWidth, float containingWidth, float horizontalExtras)
+    private static float ClampToMinMaxWidth(StyleMap styleMap, float contentWidth, float containingWidth, float horizontalExtras)
     {
         var maxWidth = ResolveAuthoredDimension(styleMap, "max-width", containingWidth, float.NaN, horizontalExtras);
         var minWidth = ResolveAuthoredDimension(styleMap, "min-width", containingWidth, float.NaN, horizontalExtras);
@@ -3451,7 +3451,7 @@ public sealed partial class HtmlRenderer
     /// as wide as its size, any other as wide as the items placed in it alone (by a named area,
     /// grid-column or in order), plus the gaps between them.
     /// </summary>
-    private static bool TryComputeGridIntrinsicWidths(ElementRenderNode element, Dictionary<string, string> styleMap, RenderTextStyle textStyle, float percentageBase, LayoutContext context, out IntrinsicWidths widths)
+    private static bool TryComputeGridIntrinsicWidths(ElementRenderNode element, StyleMap styleMap, RenderTextStyle textStyle, float percentageBase, LayoutContext context, out IntrinsicWidths widths)
     {
         widths = IntrinsicWidths.Zero;
         var items = FlattenDisplayContents(element.Children, context).OfType<ElementRenderNode>().ToList();
@@ -3629,7 +3629,7 @@ public sealed partial class HtmlRenderer
         Capitalize,
     }
 
-    private static TextTransformMode ParseTextTransform(Dictionary<string, string> styleMap, TextTransformMode inherited)
+    private static TextTransformMode ParseTextTransform(StyleMap styleMap, TextTransformMode inherited)
     {
         if (!styleMap.TryGetValue("text-transform", out var value) || string.IsNullOrWhiteSpace(value))
         {
@@ -3648,7 +3648,7 @@ public sealed partial class HtmlRenderer
     /// <summary>
     /// <c>word-spacing</c> adds extra space to every space character; <c>normal</c> is zero.
     /// </summary>
-    private static float ParseWordSpacing(Dictionary<string, string> styleMap, float fontSize, float inherited)
+    private static float ParseWordSpacing(StyleMap styleMap, float fontSize, float inherited)
     {
         if (!styleMap.TryGetValue("word-spacing", out var value) || string.IsNullOrWhiteSpace(value))
         {

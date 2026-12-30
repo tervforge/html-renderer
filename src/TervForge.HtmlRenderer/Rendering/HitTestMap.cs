@@ -37,7 +37,7 @@ public sealed class HitTestMap
     /// Gets if a box clips the element. What is out of the flow isn't clipped by what is below its
     /// containing block.
     /// </summary>
-    internal static bool IsClipped(IElement element, IReadOnlyDictionary<IElement, HtmlRenderer.ElementLayoutMetrics> metrics, IReadOnlyDictionary<IElement, Dictionary<string, string>> styleMaps) =>
+    internal static bool IsClipped(IElement element, IReadOnlyDictionary<IElement, HtmlRenderer.ElementLayoutMetrics> metrics, IReadOnlyDictionary<IElement, HtmlRenderer.StyleMap> styleMaps) =>
         !IsContentOf(element, null, metrics, styleMaps);
 
     /// <summary>
@@ -45,7 +45,7 @@ public sealed class HitTestMap
     /// to be in there without a box clipping it, and out of the flow its containing block has to be
     /// in there, too.
     /// </summary>
-    internal static bool IsContentOf(IElement element, IElement? container, IReadOnlyDictionary<IElement, HtmlRenderer.ElementLayoutMetrics> metrics, IReadOnlyDictionary<IElement, Dictionary<string, string>> styleMaps)
+    internal static bool IsContentOf(IElement element, IElement? container, IReadOnlyDictionary<IElement, HtmlRenderer.ElementLayoutMetrics> metrics, IReadOnlyDictionary<IElement, HtmlRenderer.StyleMap> styleMaps)
     {
         var escapes = GetEscape(styleMaps, element);
         var isPage = container is null || container.ParentElement is null;
@@ -93,7 +93,7 @@ public sealed class HitTestMap
     /// <summary>
     /// Gets the boxes clipping the element, up to the given one (not including it).
     /// </summary>
-    internal static IEnumerable<IElement> GetClippingBoxes(IElement element, IElement? until, IReadOnlyDictionary<IElement, HtmlRenderer.ElementLayoutMetrics> metrics, IReadOnlyDictionary<IElement, Dictionary<string, string>> styleMaps)
+    internal static IEnumerable<IElement> GetClippingBoxes(IElement element, IElement? until, IReadOnlyDictionary<IElement, HtmlRenderer.ElementLayoutMetrics> metrics, IReadOnlyDictionary<IElement, HtmlRenderer.StyleMap> styleMaps)
     {
         var escapes = GetEscape(styleMaps, element);
 
@@ -129,7 +129,7 @@ public sealed class HitTestMap
         ToViewport,
     }
 
-    private static ClipEscape GetEscape(IReadOnlyDictionary<IElement, Dictionary<string, string>> styleMaps, IElement element) =>
+    private static ClipEscape GetEscape(IReadOnlyDictionary<IElement, HtmlRenderer.StyleMap> styleMaps, IElement element) =>
         styleMaps.TryGetValue(element, out var style) && style.TryGetValue("position", out var position)
             ? position.Trim().ToLowerInvariant() switch
             {
@@ -207,12 +207,12 @@ public sealed class HitTestMap
     /// </summary>
     internal HitTestMap Shift(float deltaY) => new(_entries, _offsetY + deltaY);
 
-    private static RenderTransform2D? GetTransform(IReadOnlyDictionary<IElement, Dictionary<string, string>> styleMaps, IElement element, HtmlRenderer.ElementLayoutMetrics metrics, float offsetY) =>
+    private static RenderTransform2D? GetTransform(IReadOnlyDictionary<IElement, HtmlRenderer.StyleMap> styleMaps, IElement element, HtmlRenderer.ElementLayoutMetrics metrics, float offsetY) =>
         styleMaps.TryGetValue(element, out var style) && HtmlRenderer.HasTransform(style)
             ? HtmlRenderer.ResolveTransform(style, metrics with { BorderBoxY = metrics.BorderBoxY + offsetY }) is { IsIdentity: false } transform ? transform : null
             : null;
 
-    internal static HitTestMap Create(IDocument document, IReadOnlyDictionary<IElement, HtmlRenderer.ElementLayoutMetrics> metrics, IReadOnlyDictionary<IElement, Dictionary<string, string>> styleMaps, float offsetY, IReadOnlyDictionary<IElement, HtmlRenderer.SubframeEntry>? subframes = null)
+    internal static HitTestMap Create(IDocument document, IReadOnlyDictionary<IElement, HtmlRenderer.ElementLayoutMetrics> metrics, IReadOnlyDictionary<IElement, HtmlRenderer.StyleMap> styleMaps, float offsetY, IReadOnlyDictionary<IElement, HtmlRenderer.SubframeEntry>? subframes = null)
     {
         var order = GetDocumentOrder(document);
         var unordered = (double)order.Count;
@@ -443,12 +443,12 @@ public sealed class HitTestMap
         }
     }
 
-    private static bool IsFixed(IReadOnlyDictionary<IElement, Dictionary<string, string>> styleMaps, IElement element) =>
+    private static bool IsFixed(IReadOnlyDictionary<IElement, HtmlRenderer.StyleMap> styleMaps, IElement element) =>
         styleMaps.TryGetValue(element, out var styleMap) &&
         string.Equals(styleMap.GetValueOrDefault("position")?.Trim(), "fixed", StringComparison.OrdinalIgnoreCase);
 
     // the root and the body hand their overflow to the viewport, so their maps have none
-    private static bool IsScrolling(Dictionary<string, string> styleMap)
+    private static bool IsScrolling(HtmlRenderer.StyleMap styleMap)
     {
         var overflow = styleMap.GetValueOrDefault("overflow-y") ?? styleMap.GetValueOrDefault("overflow") ?? string.Empty;
         return overflow.Contains("auto", StringComparison.OrdinalIgnoreCase) || overflow.Contains("scroll", StringComparison.OrdinalIgnoreCase);

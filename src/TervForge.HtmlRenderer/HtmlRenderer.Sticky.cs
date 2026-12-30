@@ -49,7 +49,7 @@ public sealed partial class HtmlRenderer
         RenderCommand FirstCommand,
         int Count,
         IElement Element,
-        Dictionary<string, string> Style,
+        StyleMap Style,
         ElementLayoutMetrics Metrics,
         LayoutCapture? Capture = null,
         Range Records = default,
@@ -398,7 +398,7 @@ public sealed partial class HtmlRenderer
     /// clips (<c>clip</c> does not make one), and it is not the root, or the body whose overflow
     /// goes to the viewport.
     /// </summary>
-    private static bool IsStickyScrollport(IElement element, Dictionary<string, string> styleMap, LayoutContext context)
+    private static bool IsStickyScrollport(IElement element, StyleMap styleMap, LayoutContext context)
     {
         if (!ShouldClipOverflow(styleMap) || element.Owner is not { DocumentElement: { } root } document || ReferenceEquals(element, root))
         {

@@ -38,11 +38,11 @@ public sealed partial class HtmlRenderer
 
     private sealed record TableColumnInfo(ElementRenderNode? Node, ElementRenderNode? Group);
 
-    private sealed class TableCellInfo(ElementRenderNode node, Dictionary<string, string> style, int row, int column, int rowSpan, int columnSpan)
+    private sealed class TableCellInfo(ElementRenderNode node, StyleMap style, int row, int column, int rowSpan, int columnSpan)
     {
         public ElementRenderNode Node { get; } = node;
 
-        public Dictionary<string, string> Style { get; } = style;
+        public StyleMap Style { get; } = style;
 
         public int Row { get; } = row;
 
@@ -299,7 +299,7 @@ public sealed partial class HtmlRenderer
     private static bool HasDisplay(ElementRenderNode node, string display) =>
         string.Equals(node.ComputedStyle.GetDisplay()?.Trim(), display, StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsTableDisplay(Dictionary<string, string> styleMap) =>
+    private static bool IsTableDisplay(StyleMap styleMap) =>
         GetDisplay(styleMap)?.Trim().ToLowerInvariant() is "table" or "inline-table";
 
     /// <summary>
@@ -497,7 +497,7 @@ public sealed partial class HtmlRenderer
     /// its outer lines, written straight into their style maps; the lines themselves are painted
     /// by <see cref="PaintCollapsedBorders"/>, so those borders are made transparent.
     /// </summary>
-    private static void ResolveCollapsedBorders(ElementRenderNode table, Dictionary<string, string> tableStyle, TableStructure structure, LayoutContext context)
+    private static void ResolveCollapsedBorders(ElementRenderNode table, StyleMap tableStyle, TableStructure structure, LayoutContext context)
     {
         var rowCount = structure.Rows.Count;
         var columnCount = structure.ColumnCount;
@@ -785,7 +785,7 @@ public sealed partial class HtmlRenderer
     /// <summary>The borders of a box that take part in the collapsed grid lines of its table.</summary>
     private readonly record struct BorderSides(EdgeSizes BorderWidth, EdgeBorderStyle BorderStyle, EdgeBorderColor BorderColor);
 
-    private static BorderSides ResolveBorderSides(Dictionary<string, string> styleMap)
+    private static BorderSides ResolveBorderSides(StyleMap styleMap)
     {
         var (widths, styles) = ResolveBorderWidths(styleMap);
         return new BorderSides(widths, styles, ResolveBorderColors(styleMap));
@@ -825,7 +825,7 @@ public sealed partial class HtmlRenderer
     private static readonly string[] CollapsedColorNames = ["border-top-color", "border-right-color", "border-bottom-color", "border-left-color"];
     private static readonly string[] CollapsedPaddingNames = ["padding-top", "padding-right", "padding-bottom", "padding-left"];
 
-    private static void OverrideCollapsedBorder(Dictionary<string, string> styleMap, int side, float width, Dictionary<float, string> lengths)
+    private static void OverrideCollapsedBorder(StyleMap styleMap, int side, float width, Dictionary<float, string> lengths)
     {
         BeforeStyleMapChange(styleMap);
         styleMap[CollapsedBordersMarker] = "1";
@@ -842,7 +842,7 @@ public sealed partial class HtmlRenderer
         styleMap[CollapsedColorNames[side]] = "transparent";
     }
 
-    private static void OverrideStyleLength(Dictionary<string, string> styleMap, string propertyName, float pixels)
+    private static void OverrideStyleLength(StyleMap styleMap, string propertyName, float pixels)
     {
         BeforeStyleMapChange(styleMap);
         styleMap[propertyName] = FormatStyleLength(pixels);
@@ -855,7 +855,7 @@ public sealed partial class HtmlRenderer
     /// <c>border-spacing</c> (one value for both axes, or horizontal then vertical). It only
     /// applies in the separated border model.
     /// </summary>
-    private static (float Horizontal, float Vertical) ParseBorderSpacing(Dictionary<string, string> styleMap)
+    private static (float Horizontal, float Vertical) ParseBorderSpacing(StyleMap styleMap)
     {
         if (!styleMap.TryGetValue("border-spacing", out var value) || string.IsNullOrWhiteSpace(value))
         {
@@ -873,7 +873,7 @@ public sealed partial class HtmlRenderer
     /// table cell. On inline content the same property shifts the text instead, which is what
     /// <see cref="ParseVerticalAlign"/> handles. Unset is the initial value, <c>baseline</c>.
     /// </summary>
-    private static CellVerticalAlign ParseCellVerticalAlign(Dictionary<string, string> styleMap)
+    private static CellVerticalAlign ParseCellVerticalAlign(StyleMap styleMap)
     {
         if (!styleMap.TryGetValue("vertical-align", out var value) || string.IsNullOrWhiteSpace(value))
         {
@@ -1208,7 +1208,7 @@ public sealed partial class HtmlRenderer
     /// The intrinsic widths of a table's content box: its columns plus the spacing between them,
     /// and at least as wide as its widest caption needs.
     /// </summary>
-    private static IntrinsicWidths ComputeTableIntrinsicWidths(ElementRenderNode table, Dictionary<string, string> styleMap, RenderTextStyle textStyle, float percentageBase, LayoutContext context)
+    private static IntrinsicWidths ComputeTableIntrinsicWidths(ElementRenderNode table, StyleMap styleMap, RenderTextStyle textStyle, float percentageBase, LayoutContext context)
     {
         var structure = GetTableStructure(table, context);
         var horizontalSpacing = structure.CollapseBorders ? 0f : ParseBorderSpacing(styleMap).Horizontal;
@@ -2130,7 +2130,7 @@ public sealed partial class HtmlRenderer
     /// A table out of the flow: measured first, as what places it depends on its size, then laid
     /// out where it ends up (static position for auto offsets, auto margins are zero).
     /// </summary>
-    private static void LayoutPositionedTable(ElementRenderNode node, Dictionary<string, string> styleMap, bool isFixed, float containingX, float containingWidth, float containingHeight, float staticY, RenderTextStyle inheritedTextStyle, LayoutContext context, DisplayList displayList, float maxY, float positionedContainingX, float positionedContainingY, float positionedContainingWidth, float positionedContainingHeight)
+    private static void LayoutPositionedTable(ElementRenderNode node, StyleMap styleMap, bool isFixed, float containingX, float containingWidth, float containingHeight, float staticY, RenderTextStyle inheritedTextStyle, LayoutContext context, DisplayList displayList, float maxY, float positionedContainingX, float positionedContainingY, float positionedContainingWidth, float positionedContainingHeight)
     {
         var blockX = isFixed ? context.Padding : float.IsNaN(positionedContainingX) ? containingX : positionedContainingX;
         var blockY = isFixed ? context.Padding : float.IsNaN(positionedContainingY) ? staticY : positionedContainingY;
