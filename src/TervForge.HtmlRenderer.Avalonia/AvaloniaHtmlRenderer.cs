@@ -151,9 +151,12 @@ public sealed partial class AvaloniaHtmlRenderer : Control
             {
                 lock (document.Context.GetDocumentLock())
                 {
-                    return state?.TryUpdateFullPageFrame() is var (frame, height)
-                        ? new PageLayout(state, frame.DisplayList, height, frame)
-                        : BuildPageLayout(document, device);
+                    if (state?.TryUpdateFullPageFrame() is not var (frame, height))
+                        return BuildPageLayout(document, device);
+
+                    // made here, where the page's lock is held: the pointer would wait for it on the UI thread
+                    _ = frame.HitTestMap;
+                    return new PageLayout(state, frame.DisplayList, height, frame);
                 }
             });
         }

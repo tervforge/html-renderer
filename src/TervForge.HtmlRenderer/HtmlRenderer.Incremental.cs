@@ -1726,6 +1726,10 @@ public sealed partial class HtmlRenderer
             private bool IsOf(int otherVersion, List<object> otherStyleSheets) => version == otherVersion && styleSheets.SequenceEqual(otherStyleSheets);
         }
 
+        // the roots a change could not be laid out with alone, by the enclosing one it took: a script
+        // measuring as it changes a text asks for the same again and again
+        private readonly Dictionary<IElement, IElement> _enclosingRoots = new(ReferenceEqualityComparer.Instance);
+
         private bool TryUpdateCore(IReadOnlyList<IMutationRecord> records, IReadOnlyDictionary<IElement, bool>? restyled)
         {
             // how many enclosing roots a change may be laid out with, before a full layout is cheaper
@@ -1880,14 +1884,14 @@ public sealed partial class HtmlRenderer
                         continue;
                     }
 
+                    var current = _enclosingRoots.TryGetValue(root, out var known) && known.Contains(root) && _entries.ContainsKey(known) ? known : root;
+
                     // a root holding most of the document is laid out faster with the rest of it, whose
                     // full layout reuses the styles of the elements that did not change
-                    if (!IsWorthwhile(root))
+                    if (!IsWorthwhile(current))
                     {
                         return false;
                     }
-
-                    var current = root;
 
                     for (var attempt = 0; !TryLayOutAgain(window, current, out var escalates); attempt++)
                     {
@@ -1905,14 +1909,22 @@ public sealed partial class HtmlRenderer
                         current = enclosing;
                     }
 
+                    // laid out with it at once next time, unless it is much more to lay out than the root
+                    if (current != root && CountElements(current) < 2 * CountElements(root))
+                    {
+                        _enclosingRoots[root] = current;
+                    }
+
                     laidOut.Add(current);
                     UpdateRelationalMatches(current);
                 }
 
+                static int CountElements(IElement element) => element.DescendantsAndSelf<IElement>().Count();
+
                 // the attempts must not cost more than the full layout they try to avoid
                 bool IsWorthwhile(IElement next)
                 {
-                    attempted += next.DescendantsAndSelf<IElement>().Count();
+                    attempted += CountElements(next);
                     return attempted <= MinElementsLaidOutAnyway || attempted * 2 <= total;
                 }
             }
@@ -2810,6 +2822,7 @@ public sealed partial class HtmlRenderer
             BuildAnonymousTableBoxes(node);
             CollectSpecifiedStyles(node, _context);
             ResolveWritingModeSystems(node, WritingModeKind.HorizontalTb, _context);
+            CreateStyleMapsInParallel(node, _context);
             _pass.Metrics.Style += RenderMetricsRecorder.Since(styleStart);
             var layoutStart = RenderMetricsRecorder.Now;
             ProcessCounters(node, _context);

@@ -90,6 +90,30 @@ public sealed class IncrementalLayoutTests
         AssertSameAsFullLayout(document, harness, "outer", "inner", "title", "box");
     }
 
+    // a script shortening a text until it fits: each change takes the block around the text's, which
+    // is laid out at once from the second time on
+    [Fact]
+    public async Task ATextChangedAgainAndAgainGivesTheGeometryOfAFullLayout()
+    {
+        var items = string.Concat(Enumerable.Range(0, 60).Select(i => $"<p>Item {i}</p>"));
+        var (document, harness) = await ParseAsync($$"""
+            <html><body style="margin: 0; width: 200px"><div id="around"><div id="text"><b id="first">x</b><i>y</i></div><span>z</span></div><div id="after">After</div>{{items}}</body></html>
+            """);
+        _ = document.GetElementById("after")!.GetBoundingClientRect();
+
+        foreach (var words in new[] { 60, 40, 20, 1, 30, 0 })
+        {
+            document.GetElementById("first")!.TextContent = string.Concat(Enumerable.Repeat("word ", words));
+            AssertSameAsFullLayout(document, harness, "around", "text", "first", "after");
+        }
+
+        // and once the block around it is gone
+        document.Body!.AppendChild(document.GetElementById("text")!);
+        document.GetElementById("around")!.Remove();
+        document.GetElementById("first")!.TextContent = "word word";
+        AssertSameAsFullLayout(document, harness, "text", "first", "after");
+    }
+
     // the thumbnail of a recommendation on YouTube
     [Fact]
     public async Task AFlexItemHeldOpenByPercentPaddingGivesItsLineAHeight()
