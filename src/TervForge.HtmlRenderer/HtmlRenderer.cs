@@ -10330,30 +10330,13 @@ public sealed partial class HtmlRenderer
             Bottom: ParseLength(styleMap, "margin-bottom", 0f, 0f, allowAuto: false),
             Left: ParseLength(styleMap, "margin-left", 0f, 0f, allowAuto: true));
 
-        var padding = new EdgeSizes(
-            Top: ParseLength(styleMap, "padding-top", paddingBase, 0f, allowAuto: false),
-            Right: ParseLength(styleMap, "padding-right", paddingBase, 0f, allowAuto: false),
-            Bottom: ParseLength(styleMap, "padding-bottom", paddingBase, 0f, allowAuto: false),
-            Left: ParseLength(styleMap, "padding-left", paddingBase, 0f, allowAuto: false));
-
-        var borderWidth = new EdgeSizes(
-            Top: ParseLength(styleMap, "border-top-width", 0f, 0f, allowAuto: false),
-            Right: ParseLength(styleMap, "border-right-width", 0f, 0f, allowAuto: false),
-            Bottom: ParseLength(styleMap, "border-bottom-width", 0f, 0f, allowAuto: false),
-            Left: ParseLength(styleMap, "border-left-width", 0f, 0f, allowAuto: false));
-
-        var borderStyle = ResolveBorderStyles(styleMap);
-
-        borderWidth = ApplyBorderStyleToWidths(borderWidth, borderStyle, snap: !styleMap.ContainsKey(CollapsedBordersMarker));
+        var padding = ResolvePaddings(styleMap, paddingBase);
+        var (borderWidth, borderStyle) = ResolveBorderWidths(styleMap);
 
         var backgroundColor = ParseColor(styleMap.TryGetValue("background-color", out var background) ? background : null, RenderColor.Transparent);
         var backgroundLayers = ParseBackgroundLayers(styleMap, element);
         RenderPaint backgroundPaint = backgroundLayers.Count > 0 ? backgroundLayers[0].Paint : new RenderColorPaint(backgroundColor);
-        var borderColor = new EdgeBorderColor(
-            Top: ParseColor(styleMap.TryGetValue("border-top-color", out var topColor) ? topColor : null, RenderColor.Black),
-            Right: ParseColor(styleMap.TryGetValue("border-right-color", out var rightColor) ? rightColor : null, RenderColor.Black),
-            Bottom: ParseColor(styleMap.TryGetValue("border-bottom-color", out var bottomColor) ? bottomColor : null, RenderColor.Black),
-            Left: ParseColor(styleMap.TryGetValue("border-left-color", out var leftColor) ? leftColor : null, RenderColor.Black));
+        var borderColor = ResolveBorderColors(styleMap);
 
         var borderRadius = ResolveBorderRadii(styleMap, float.NaN, float.NaN);
 
@@ -10361,6 +10344,38 @@ public sealed partial class HtmlRenderer
 
         return new BoxStyle(margin, padding, borderWidth, borderStyle, backgroundPaint, borderColor, borderRadius, boxShadows, backgroundColor, backgroundLayers);
     }
+
+    /// <summary>The paddings of <see cref="ResolveBoxStyle"/>, for what needs no more of the box.</summary>
+    private static EdgeSizes ResolvePaddings(Dictionary<string, string> styleMap, float paddingBase = 0f) =>
+        new(
+            Top: ParseLength(styleMap, "padding-top", paddingBase, 0f, allowAuto: false),
+            Right: ParseLength(styleMap, "padding-right", paddingBase, 0f, allowAuto: false),
+            Bottom: ParseLength(styleMap, "padding-bottom", paddingBase, 0f, allowAuto: false),
+            Left: ParseLength(styleMap, "padding-left", paddingBase, 0f, allowAuto: false));
+
+    /// <summary>
+    /// The border widths and styles of <see cref="ResolveBoxStyle"/>, for what needs no more of the
+    /// box (an intrinsic width, a collapsed grid line): a width is 0 without a painted style.
+    /// </summary>
+    private static (EdgeSizes Widths, EdgeBorderStyle Styles) ResolveBorderWidths(Dictionary<string, string> styleMap)
+    {
+        var borderWidth = new EdgeSizes(
+            Top: ParseLength(styleMap, "border-top-width", 0f, 0f, allowAuto: false),
+            Right: ParseLength(styleMap, "border-right-width", 0f, 0f, allowAuto: false),
+            Bottom: ParseLength(styleMap, "border-bottom-width", 0f, 0f, allowAuto: false),
+            Left: ParseLength(styleMap, "border-left-width", 0f, 0f, allowAuto: false));
+
+        var borderStyle = ResolveBorderStyles(styleMap);
+        return (ApplyBorderStyleToWidths(borderWidth, borderStyle, snap: !styleMap.ContainsKey(CollapsedBordersMarker)), borderStyle);
+    }
+
+    /// <summary>The border colors of <see cref="ResolveBoxStyle"/>.</summary>
+    private static EdgeBorderColor ResolveBorderColors(Dictionary<string, string> styleMap) =>
+        new(
+            Top: ParseColor(styleMap.TryGetValue("border-top-color", out var topColor) ? topColor : null, RenderColor.Black),
+            Right: ParseColor(styleMap.TryGetValue("border-right-color", out var rightColor) ? rightColor : null, RenderColor.Black),
+            Bottom: ParseColor(styleMap.TryGetValue("border-bottom-color", out var bottomColor) ? bottomColor : null, RenderColor.Black),
+            Left: ParseColor(styleMap.TryGetValue("border-left-color", out var leftColor) ? leftColor : null, RenderColor.Black));
 
     /// <summary>
     /// Parses a `box-shadow` value into its comma-separated layers, in CSS authoring order

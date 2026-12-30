@@ -502,11 +502,11 @@ public sealed partial class HtmlRenderer
         var rowCount = structure.Rows.Count;
         var columnCount = structure.ColumnCount;
         var grid = new TableCellInfo?[rowCount, columnCount];
-        var boxes = new Dictionary<TableCellInfo, BoxStyle>(structure.Cells.Count, ReferenceEqualityComparer.Instance);
+        var boxes = new Dictionary<TableCellInfo, BorderSides>(structure.Cells.Count, ReferenceEqualityComparer.Instance);
 
         foreach (var cell in structure.Cells)
         {
-            boxes[cell] = ResolveBoxStyle(cell.Style, cell.Node.Ref);
+            boxes[cell] = ResolveBorderSides(cell.Style);
 
             for (var row = cell.Row; row < cell.Row + cell.RowSpan; row++)
             {
@@ -517,11 +517,27 @@ public sealed partial class HtmlRenderer
             }
         }
 
-        var tableBox = ResolveBoxStyle(tableStyle, table.Ref);
+        var tableBox = ResolveBorderSides(tableStyle);
         // a row's borders take part as well, after its cells' (CSS 2.1 17.6.2.1), e.g. Tailwind's `divide-y`
-        var rowBoxes = structure.Rows.Select(row => ResolveBoxStyle(GetOrCreateStyleMap(context, row.Node.Ref, row.Node.ComputedStyle), row.Node.Ref)).ToArray();
-        // then the row groups' and the columns' (and column groups'), e.g. Tailwind's `divide-y` on a thead
-        BoxStyle? PartBox(ElementRenderNode? node) => node is null ? null : ResolveBoxStyle(GetOrCreateStyleMap(context, node.Ref, node.ComputedStyle), node.Ref);
+        var rowBoxes = structure.Rows.Select(row => ResolveBorderSides(GetOrCreateStyleMap(context, row.Node.Ref, row.Node.ComputedStyle))).ToArray();
+        // then the row groups' and the columns' (and column groups'), e.g. Tailwind's `divide-y` on a thead;
+        // a group is asked for by each of its rows
+        var partBoxes = new Dictionary<ElementRenderNode, BorderSides>(ReferenceEqualityComparer.Instance);
+        BorderSides? PartBox(ElementRenderNode? node)
+        {
+            if (node is null)
+            {
+                return null;
+            }
+
+            if (!partBoxes.TryGetValue(node, out var sides))
+            {
+                sides = ResolveBorderSides(GetOrCreateStyleMap(context, node.Ref, node.ComputedStyle));
+                partBoxes[node] = sides;
+            }
+
+            return sides;
+        }
         var groupBoxes = structure.Rows.Select(row => PartBox(row.Group)).ToArray();
         var columnParts = Enumerable.Range(0, columnCount)
             .Select(column => column < structure.Columns.Count ? structure.Columns[column] : null)
@@ -529,7 +545,7 @@ public sealed partial class HtmlRenderer
         var columnBoxes = columnParts.Select(part => PartBox(part?.Node)).ToArray();
         var columnGroupBoxes = columnParts.Select(part => PartBox(part?.Group)).ToArray();
 
-        static void AddSide(List<(float Width, BorderStyleKind Style, RenderColor Color)> line, BoxStyle? part, int side)
+        static void AddSide(List<(float Width, BorderStyleKind Style, RenderColor Color)> line, BorderSides? part, int side)
         {
             if (part is { } box)
             {
@@ -766,6 +782,15 @@ public sealed partial class HtmlRenderer
         }
     }
 
+    /// <summary>The borders of a box that take part in the collapsed grid lines of its table.</summary>
+    private readonly record struct BorderSides(EdgeSizes BorderWidth, EdgeBorderStyle BorderStyle, EdgeBorderColor BorderColor);
+
+    private static BorderSides ResolveBorderSides(Dictionary<string, string> styleMap)
+    {
+        var (widths, styles) = ResolveBorderWidths(styleMap);
+        return new BorderSides(widths, styles, ResolveBorderColors(styleMap));
+    }
+
     private static (float Width, RenderColor Color) ResolveCollapsedLine(List<(float Width, BorderStyleKind Style, RenderColor Color)> candidates)
     {
         var width = 0f;
@@ -884,10 +909,11 @@ public sealed partial class HtmlRenderer
     {
         var style = cell.Style;
         var textStyle = ResolveTextStyleWithoutVerticalAlign(style, rowTextStyle, context);
-        var box = ResolveBoxStyle(style, cell.Node.Ref);
-        var extras = box.BorderWidth.Left + box.BorderWidth.Right +
-                     ParseLength(style, "padding-left", percentageBase, box.Padding.Left, allowAuto: false) +
-                     ParseLength(style, "padding-right", percentageBase, box.Padding.Right, allowAuto: false);
+        var borderWidth = ResolveBorderWidths(style).Widths;
+        var padding = ResolvePaddings(style);
+        var extras = borderWidth.Left + borderWidth.Right +
+                     ParseLength(style, "padding-left", percentageBase, padding.Left, allowAuto: false) +
+                     ParseLength(style, "padding-right", percentageBase, padding.Right, allowAuto: false);
         var content = ComputeContentIntrinsicWidths(cell.Node, textStyle, percentageBase, context);
         var min = content.Min + extras;
         var max = Math.Max(min, content.Max + extras);
@@ -1136,10 +1162,11 @@ public sealed partial class HtmlRenderer
 
         foreach (var cell in structure.Cells.Where(cell => cell.Row == 0))
         {
-            var box = ResolveBoxStyle(cell.Style, cell.Node.Ref);
-            var extras = box.BorderWidth.Left + box.BorderWidth.Right +
-                         ParseLength(cell.Style, "padding-left", percentageBase, box.Padding.Left, allowAuto: false) +
-                         ParseLength(cell.Style, "padding-right", percentageBase, box.Padding.Right, allowAuto: false);
+            var borderWidth = ResolveBorderWidths(cell.Style).Widths;
+            var padding = ResolvePaddings(cell.Style);
+            var extras = borderWidth.Left + borderWidth.Right +
+                         ParseLength(cell.Style, "padding-left", percentageBase, padding.Left, allowAuto: false) +
+                         ParseLength(cell.Style, "padding-right", percentageBase, padding.Right, allowAuto: false);
             var authored = ResolveAuthoredDimension(cell.Style, "width", percentageBase, float.NaN, extras);
 
             if (float.IsNaN(authored))

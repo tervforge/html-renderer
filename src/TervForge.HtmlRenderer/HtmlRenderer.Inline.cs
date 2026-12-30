@@ -3393,10 +3393,11 @@ public sealed partial class HtmlRenderer
                     if (isInline && !IsAtomicInlineElement(child, childStyleMap))
                     {
                         var childStyle = ResolveTextStyle(childStyleMap, style, context);
-                        var childBox = ResolveBoxStyle(childStyleMap, child.Ref);
+                        var childBorderWidth = ResolveBorderWidths(childStyleMap).Widths;
+                        var childPadding = ResolvePaddings(childStyleMap);
                         var childMarginLeft = ParseLength(childStyleMap, "margin-left", percentageBase, 0f, allowAuto: true);
                         var childMarginRight = ParseLength(childStyleMap, "margin-right", percentageBase, 0f, allowAuto: true);
-                        lineMax += childBox.BorderWidth.Left + childBox.BorderWidth.Right + childBox.Padding.Left + childBox.Padding.Right +
+                        lineMax += childBorderWidth.Left + childBorderWidth.Right + childPadding.Left + childPadding.Right +
                                    (float.IsNaN(childMarginLeft) ? 0f : childMarginLeft) + (float.IsNaN(childMarginRight) ? 0f : childMarginRight);
 
                         foreach (var grandChild in child.Children)
