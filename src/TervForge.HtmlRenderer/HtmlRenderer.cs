@@ -3261,7 +3261,7 @@ public sealed partial class HtmlRenderer
                 var position = GetPosition(childStyle)?.Trim();
 
                 if (string.Equals(position, "sticky", StringComparison.OrdinalIgnoreCase) ||
-                    (isInline && !IsOutOfFlowPositioned(childStyle) && Array.Exists(s_heightPercentageProperties, property => HasPercentage(childStyle, property))))
+                    (isInline && !IsOutOfFlowPositioned(childStyle) && HasAnyPercentage(childStyle, s_heightPercentageProperties)))
                 {
                     return false;
                 }
@@ -7244,7 +7244,7 @@ public sealed partial class HtmlRenderer
         var style = GetOrCreateStyleMap(context, element.Ref, element.ComputedStyle);
         var isGrid = IsGridContainer(style);
         var passesHeight = isGrid || IsFlexContainer(style);
-        var result = isGrid && Array.Exists(s_trackPercentageProperties, property => HasPercentage(style, property));
+        var result = isGrid && HasAnyPercentage(style, s_trackPercentageProperties);
 
         foreach (var child in element.Children)
         {
@@ -7259,7 +7259,7 @@ public sealed partial class HtmlRenderer
 
                 if (!IsOutOfFlowPositioned(childStyle))
                 {
-                    result = Array.Exists(s_heightPercentageProperties, property => HasPercentage(childStyle, property)) ||
+                    result = HasAnyPercentage(childStyle, s_heightPercentageProperties) ||
                         passesHeight && (HasPercentage(childStyle, "flex-basis") || HasPercentageHeights(childElement, context));
                 }
             }
@@ -7271,6 +7271,20 @@ public sealed partial class HtmlRenderer
 
     private static bool HasPercentage(Dictionary<string, string> style, string property) =>
         style.TryGetValue(property, out var value) && value.Contains('%');
+
+    // a loop rather than Array.Exists, whose lambda would capture the style for every child
+    private static bool HasAnyPercentage(Dictionary<string, string> style, string[] properties)
+    {
+        foreach (var property in properties)
+        {
+            if (HasPercentage(style, property))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// The definite flex basis (content-box), or NaN for <c>auto</c>/<c>content</c>.
