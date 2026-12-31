@@ -887,6 +887,12 @@ namespace TervForge.HtmlRenderer.HtmlParser.Dom
         internal IAttributeObserver[] AttributeObservers =>
             _attributeObservers ??= _context.GetServices<IAttributeObserver>().ToArray();
 
+        // the context's services are fixed when it is made, and finding one walks all of them
+        private IElementFactory<Document, HtmlElement> HtmlFactory =>
+            _htmlElementFactory ??= _context.GetFactory<IElementFactory<Document, HtmlElement>>();
+
+        private IElementFactory<Document, HtmlElement>? _htmlElementFactory;
+
         internal Url? ActiveBaseUrl => _activeBaseElement?.FrozenBaseUrl;
 
         internal Url FallbackBaseUrl => _fallbackBaseUrl ?? DocumentUrl;
@@ -1603,7 +1609,7 @@ namespace TervForge.HtmlRenderer.HtmlParser.Dom
         {
             if (localName.IsXmlName())
             {
-                var factory = _context.GetFactory<IElementFactory<Document, HtmlElement>>();
+                var factory = HtmlFactory;
                 var element = factory.Create(this, localName.HtmlLower());
                 element.SetupElement();
                 return element;
@@ -1619,7 +1625,7 @@ namespace TervForge.HtmlRenderer.HtmlParser.Dom
 
             if (namespaceUri.Is(NamespaceNames.HtmlUri))
             {
-                var factory = _context.GetFactory<IElementFactory<Document, HtmlElement>>();
+                var factory = HtmlFactory;
                 var element = factory.Create(this, localName, prefix);
                 element.SetupElement();
                 CustomElements?.ElementCreated(element);
