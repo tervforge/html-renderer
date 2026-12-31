@@ -23,6 +23,26 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
         {
         }
 
+        /// <summary>
+        /// Gets the name of this compound's type selector, if it has one: an element of another
+        /// local name cannot match it.
+        /// </summary>
+        internal String? RequiredLocalName
+        {
+            get
+            {
+                for (var i = 0; i < _selectors.Length; i++)
+                {
+                    if (_selectors[i] is TypeSelector type)
+                    {
+                        return type.TypeName;
+                    }
+                }
+
+                return null;
+            }
+        }
+
         public Boolean Match(IElement element, IElement? scope)
         {
             var selectors = _matchOrder ??= CreateMatchOrder();

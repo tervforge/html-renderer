@@ -143,6 +143,12 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
             var combinatorSelector = _combinators[pos];
             var cursor = new CombinatorCursor(combinatorSelector.Kind, element);
 
+            // "a b c": when the rest fails from one ancestor b, it fails from every ancestor above it too,
+            // whose own ancestors are among that one's (the shadow host they share is skipped below)
+            var failsAbove = pos > 0
+                && combinatorSelector.Kind == CssCombinatorKind.Descendant
+                && _combinators[pos - 1].Kind == CssCombinatorKind.Descendant;
+
             while (cursor.MoveNext())
             {
                 var newElement = cursor.Current;
@@ -154,13 +160,31 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
                     continue;
                 }
 
-                var matched = combinatorSelector.ContainsHas
-                    ? (pos == 0 || MatchCascade(pos - 1, newElement, scope)) && combinatorSelector.Selector.Match(newElement, scope)
-                    : combinatorSelector.Selector.Match(newElement, scope) && (pos == 0 || MatchCascade(pos - 1, newElement, scope));
-
-                if (matched)
+                if (combinatorSelector.ContainsHas)
                 {
-                    return true;
+                    if (pos == 0 || MatchCascade(pos - 1, newElement, scope))
+                    {
+                        if (combinatorSelector.Selector.Match(newElement, scope))
+                        {
+                            return true;
+                        }
+                    }
+                    else if (failsAbove)
+                    {
+                        return false;
+                    }
+                }
+                else if (combinatorSelector.Selector.Match(newElement, scope))
+                {
+                    if (pos == 0 || MatchCascade(pos - 1, newElement, scope))
+                    {
+                        return true;
+                    }
+
+                    if (failsAbove)
+                    {
+                        return false;
+                    }
                 }
             }
 

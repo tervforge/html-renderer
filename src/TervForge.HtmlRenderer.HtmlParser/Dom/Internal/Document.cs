@@ -1101,6 +1101,8 @@ namespace TervForge.HtmlRenderer.HtmlParser.Dom
         private Element[]? _treeOrder;
         private Int32[]? _treeEnds;
         private Dictionary<Element, Int32>? _treePositions;
+        // the elements of the tree order with one local name, made on the first query of that name
+        private Dictionary<String, Element[]>? _treeNames;
         private Int64 _treeVersion;
         private Int64 _treeOrderVersion = -1;
         private Int64 _treeQueryVersion = -1;
@@ -1126,6 +1128,7 @@ namespace TervForge.HtmlRenderer.HtmlParser.Dom
                 _treeOrder = null;
                 _treeEnds = null;
                 _treePositions = null;
+                _treeNames = null;
 
                 // only a query of the whole document counts: it walks all of it anyway, while one of a
                 // small subtree after every change would pay for the whole document each time
@@ -1178,6 +1181,41 @@ namespace TervForge.HtmlRenderer.HtmlParser.Dom
             start = index;
             end = _treeEnds![index];
             return true;
+        }
+
+        /// <summary>
+        /// Gets the elements of the whole tree that have the given local name, compared as a type
+        /// selector compares it, in tree order, if the document keeps its tree order.
+        /// </summary>
+        internal Element[]? TryGetElementsByLocalName(String localName)
+        {
+            if (DocumentElement is not Element root
+                || !TryGetSubtree(root, out var order, out var start, out var end)
+                || start != 0
+                || end != order.Length)
+            {
+                return null;
+            }
+
+            _treeNames ??= new Dictionary<String, Element[]>(StringComparer.OrdinalIgnoreCase);
+
+            if (!_treeNames.TryGetValue(localName, out var found))
+            {
+                var list = new List<Element>();
+
+                for (var i = 0; i < order.Length; i++)
+                {
+                    if (localName.Isi(order[i].LocalName))
+                    {
+                        list.Add(order[i]);
+                    }
+                }
+
+                found = list.ToArray();
+                _treeNames[localName] = found;
+            }
+
+            return found;
         }
 
         private void BuildTreeOrder()
@@ -1686,7 +1724,8 @@ namespace TervForge.HtmlRenderer.HtmlParser.Dom
         public IHtmlCollection<IElement> GetElementsByClassName(String classNames) => new LiveHtmlCollection(this, () => ChildNodes.GetElementsByClassName(classNames));
 
         /// <inheritdoc />
-        public IHtmlCollection<IElement> GetElementsByTagName(String tagName) => new LiveHtmlCollection(this, () => ChildNodes.GetElementsByTagName(tagName));
+        public IHtmlCollection<IElement> GetElementsByTagName(String tagName) => new LiveHtmlCollection(this, () =>
+            (tagName is not "*" ? TryGetElementsByLocalName(tagName) : null) ?? (IEnumerable<IElement>)ChildNodes.GetElementsByTagName(tagName));
 
         /// <inheritdoc />
         public IHtmlCollection<IElement> GetElementsByTagName(String? namespaceURI, String tagName) => new LiveHtmlCollection(this, () => ChildNodes.GetElementsByTagName(namespaceURI, tagName));
