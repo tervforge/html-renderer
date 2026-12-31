@@ -113,6 +113,9 @@ namespace TervForge.HtmlRenderer.HtmlParser.Dom
         public NodeFlags Flags => _flags;
 
         /// <inheritdoc />
+        public Object? ScriptWrapper { get; set; }
+
+        /// <inheritdoc />
         public virtual String NodeValue
         {
             get => null!;

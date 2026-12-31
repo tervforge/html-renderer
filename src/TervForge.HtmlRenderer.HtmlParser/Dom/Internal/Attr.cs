@@ -147,6 +147,8 @@ namespace TervForge.HtmlRenderer.HtmlParser.Dom
 
         String INode.BaseUri => OwnerElement!.BaseUri;
 
+        Object? INode.ScriptWrapper { get; set; }
+
         Url? INode.BaseUrl => OwnerElement?.BaseUrl;
 
         String INode.NodeName => Name;
