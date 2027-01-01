@@ -91,6 +91,10 @@ namespace TervForge.HtmlRenderer.CssParser.Dom
 
         public String BaseUri => _host.BaseUri;
 
+#nullable enable annotations
+        public Object? ScriptWrapper { get; set; }
+#nullable restore annotations
+
         public Url BaseUrl => _host.BaseUrl;
 
         public String NodeName => _host.NodeName;

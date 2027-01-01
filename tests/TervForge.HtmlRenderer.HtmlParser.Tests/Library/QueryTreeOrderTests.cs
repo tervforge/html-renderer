@@ -46,6 +46,44 @@ namespace TervForge.HtmlRenderer.HtmlParser.Tests.Library
         }
 
         [Test]
+        public void RepeatedTagQueriesSeeEveryChangeOfTheTree()
+        {
+            var document = Parse("<div id=a><p id=b class=x></p><p id=c></p></div><span id=d><p id=e class=x></p></span>");
+
+            for (var i = 0; i < 4; i++)
+            {
+                Assert.AreEqual("b,c,e", Ids(document.GetElementsByTagName("p")));
+                Assert.AreEqual("b,c,e", Ids(document.GetElementsByTagName("P")));
+                Assert.AreEqual("b,e", Ids(document.QuerySelectorAll("p.x")));
+                Assert.AreEqual("b,c", Ids(document.QuerySelectorAll("div p")));
+            }
+
+            var tags = document.GetElementsByTagName("p");
+            document.GetElementById("c").ClassName = "x";
+            Assert.AreEqual("b,c,e", Ids(document.QuerySelectorAll("p.x")));
+            var f = document.CreateElement("p");
+            f.Id = "f";
+            document.GetElementById("d").Append(f);
+            Assert.AreEqual("b,c,e,f", Ids(tags));
+            Assert.AreEqual("b,c,e,f", Ids(document.GetElementsByTagName("p")));
+            Assert.AreEqual("e,f", Ids(document.QuerySelectorAll("span p")));
+        }
+
+        [Test]
+        public void ADescendantChainTriesEveryAncestorWhereAChildCombinatorComesBefore()
+        {
+            var document = Parse("<x id=x><y id=outer><y id=inner><z id=z></z></y></y></x><w><y><y><z id=far></z></y></y></w>");
+
+            for (var i = 0; i < 4; i++)
+            {
+                // the nearest y has no x for a parent, the one above it has
+                Assert.AreEqual("z", Ids(document.QuerySelectorAll("x > y z")));
+                Assert.AreEqual("z", Ids(document.QuerySelectorAll("x y z")));
+                Assert.AreEqual("z,far", Ids(document.QuerySelectorAll("y y z")));
+            }
+        }
+
+        [Test]
         public void QueriesOfAnElementGiveItsDescendantsOnly()
         {
             var document = Parse("<div id=a><p id=b><i id=c></i></p></div><div id=d><i id=e></i></div>");

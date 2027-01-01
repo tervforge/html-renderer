@@ -77,7 +77,7 @@ public sealed partial class HtmlRenderer
         public Dictionary<IElement, ElementRenderNode> Nodes { get; } = new(ReferenceEqualityComparer.Instance);
 
         /// <summary>The computed `::placeholder` styles of text fields (see ResolvePlaceholderPaint).</summary>
-        public Dictionary<IElement, Dictionary<string, string>> PlaceholderStyles { get; } = new(ReferenceEqualityComparer.Instance);
+        public Dictionary<IElement, StyleMap> PlaceholderStyles { get; } = new(ReferenceEqualityComparer.Instance);
 
         /// <summary>What the pass took, see <see cref="RenderedFrame.Metrics"/>.</summary>
         public RenderMetricsRecorder Metrics { get; set; } = new();
@@ -262,7 +262,7 @@ public sealed partial class HtmlRenderer
         float ParagraphSpacing,
         ITextMeasurer TextMeasurer,
         FontFaceSet Fonts,
-        Dictionary<IElement, Dictionary<string, string>> StyleMapCache,
+        Dictionary<IElement, StyleMap> StyleMapCache,
         Lazy<IStyleCollection?> LazyStyleCollection,
         Dictionary<string, Stack<int>> Counters,
         Dictionary<IElement, TableStructure> TableStructures,
@@ -271,7 +271,7 @@ public sealed partial class HtmlRenderer
         Dictionary<(IElement Element, float AreaWidth, float MaxY), float> GridItemHeights,
         Dictionary<IElement, WritingModeKind> BoxSystems,
         Dictionary<IElement, WritingModeKind> ContentSystems,
-        Dictionary<IElement, ICssStyleDeclaration> SpecifiedStyles,
+        Dictionary<IElement, ElementRenderNode> SpecifiedStyles,
         Stack<LineClampScope> LineClampScopes,
         Stack<List<DeferredStickyBox>> StickyFlows,
         Stack<PositionedScope> PositionedScopes,
@@ -293,7 +293,7 @@ public sealed partial class HtmlRenderer
         public Dictionary<(IElement Element, float ContainingWidth, float ContainingHeight, RenderTextStyle InheritedStyle), AtomicInlineMeasurement> AtomicInlines { get; } = new();
 
         /// <summary>The text styles resolved from each style map, kept as long as the map (see <see cref="HtmlRenderer.ResolveTextStyle"/>).</summary>
-        public System.Runtime.CompilerServices.ConditionalWeakTable<Dictionary<string, string>, TextStyleMemo> TextStyles { get; } = new();
+        public System.Runtime.CompilerServices.ConditionalWeakTable<StyleMap, TextStyleMemo> TextStyles { get; } = new();
 
         /// <summary>The style maps elements styled alike share (see <see cref="HtmlRenderer.StyleSharing"/>), if they may.</summary>
         public StyleSharing? StyleSharing { get; set; }
@@ -496,7 +496,7 @@ public sealed partial class HtmlRenderer
         return result;
     }
 
-    private static HitTestLayer ResolveHitTestLayer(IElement element, Dictionary<string, string> styleMap, LayoutContext context)
+    private static HitTestLayer ResolveHitTestLayer(IElement element, StyleMap styleMap, LayoutContext context)
     {
         var position = styleMap.GetValueOrDefault("position")?.Trim().ToLowerInvariant();
         var isPositioned = position is not (null or "" or "static");
@@ -699,7 +699,7 @@ public sealed partial class HtmlRenderer
             // animation-driven style change between two successive renders of the same document
             // must never be answered from a stale map computed on a previous call. See
             // GetOrCreateStyleMap's own remarks for why caching within a single call is safe.
-            StyleMapCache: new Dictionary<IElement, Dictionary<string, string>>(ReferenceEqualityComparer.Instance),
+            StyleMapCache: new Dictionary<IElement, StyleMap>(ReferenceEqualityComparer.Instance),
             LazyStyleCollection: styleCollection,
             // CSS counters (`counter-reset`/`counter-increment`/`counter-set`, read by `counter()`/
             // `counters()` in `content`) are scoped to a single render exactly like StyleMapCache
@@ -719,7 +719,7 @@ public sealed partial class HtmlRenderer
             BoxSystems: new Dictionary<IElement, WritingModeKind>(ReferenceEqualityComparer.Instance),
             ContentSystems: new Dictionary<IElement, WritingModeKind>(ReferenceEqualityComparer.Instance),
             // The cascaded declarations of the render tree's elements (see GetExplicitDeclarations).
-            SpecifiedStyles: new Dictionary<IElement, ICssStyleDeclaration>(ReferenceEqualityComparer.Instance),
+            SpecifiedStyles: new Dictionary<IElement, ElementRenderNode>(ReferenceEqualityComparer.Instance),
             // The `-webkit-line-clamp` boxes being laid out, innermost on top (see LineClampScope).
             LineClampScopes: new Stack<LineClampScope>(),
             // The sticky boxes of the writing-mode systems being laid out (see ResolveFlowStickyBoxes).
@@ -755,14 +755,14 @@ public sealed partial class HtmlRenderer
     /// If absolutely positioned boxes within are placed against this element (CSS Positioned Layout
     /// 3 §2.1) instead of the containing block it has itself, without one known (in a trial) too.
     /// </summary>
-    internal static bool ActsAsContainingBlock(Dictionary<string, string> styleMap, float incomingContainingX)
+    internal static bool ActsAsContainingBlock(StyleMap styleMap, float incomingContainingX)
     {
         return float.IsNaN(incomingContainingX) ||
             !string.Equals(GetPosition(styleMap), "static", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(GetPosition(styleMap)) ||
             HasTransformLikeEffect(styleMap);
     }
 
-    internal static bool HasTransformLikeEffect(Dictionary<string, string> styleMap)
+    internal static bool HasTransformLikeEffect(StyleMap styleMap)
     {
         static bool IsSet(string? value) => !string.IsNullOrWhiteSpace(value) && !string.Equals(value.Trim(), "none", StringComparison.OrdinalIgnoreCase);
 
@@ -963,7 +963,7 @@ public sealed partial class HtmlRenderer
     /// If percentages of `top`, `bottom` or `height`, or a `bottom` offset, need the height of the
     /// containing block.
     /// </summary>
-    private static bool DependsOnContainingBlockHeight(Dictionary<string, string> styleMap)
+    private static bool DependsOnContainingBlockHeight(StyleMap styleMap)
     {
         static bool IsPercentage(string? value) => IsPercentageValue(value);
 
@@ -1105,7 +1105,7 @@ public sealed partial class HtmlRenderer
     internal static double GetIntrinsicContentHeight(
         IDocument document,
         IReadOnlyDictionary<IElement, ElementLayoutMetrics> metrics,
-        IReadOnlyDictionary<IElement, Dictionary<string, string>> styleMaps,
+        IReadOnlyDictionary<IElement, StyleMap> styleMaps,
         IEnumerable<IElement>? elements = null)
     {
         var contentBottom = 0f;
@@ -1481,7 +1481,7 @@ public sealed partial class HtmlRenderer
     /// their `overflow` applies to the viewport (CSS Overflow 3 §3.3), which already clips to its
     /// bounds and does not scroll by itself, so the boxes simply never clip.
     /// </summary>
-    private static (Dictionary<string, string> StyleMap, BoxStyle Box)? PropagateToViewport(ElementRenderNode? rootNode, ElementRenderNode? bodyNode, LayoutContext context)
+    private static (StyleMap StyleMap, BoxStyle Box)? PropagateToViewport(ElementRenderNode? rootNode, ElementRenderNode? bodyNode, LayoutContext context)
     {
         if (rootNode is null)
         {
@@ -1513,7 +1513,7 @@ public sealed partial class HtmlRenderer
         }
 
         // The canvas keeps its own copy; the box it came from paints no background of its own.
-        var canvasStyle = new Dictionary<string, string>(sourceStyle);
+        var canvasStyle = new StyleMap(sourceStyle);
 
         if (sourceStyle.ContainsKey("background-color") || sourceStyle.ContainsKey("background-image"))
         {
@@ -1527,7 +1527,7 @@ public sealed partial class HtmlRenderer
 
         static bool HasBackground(BoxStyle box) => box.BackgroundColor.A > 0 || box.BackgroundLayers is { Count: > 0 };
 
-        static bool IsOverflowVisible(Dictionary<string, string> styleMap)
+        static bool IsOverflowVisible(StyleMap styleMap)
         {
             return Visible("overflow") && Visible("overflow-x") && Visible("overflow-y");
 
@@ -1536,7 +1536,7 @@ public sealed partial class HtmlRenderer
                 value.Trim().Equals("visible", StringComparison.OrdinalIgnoreCase);
         }
 
-        static void RemoveOverflow(Dictionary<string, string> styleMap)
+        static void RemoveOverflow(StyleMap styleMap)
         {
             if (styleMap.ContainsKey("overflow") || styleMap.ContainsKey("overflow-x") || styleMap.ContainsKey("overflow-y"))
             {
@@ -1686,7 +1686,8 @@ public sealed partial class HtmlRenderer
         // own `content` makes it replaced.
         var renderAsBlock = ShouldRenderAsBlock(computedStyle) || IsReplacedElement(element);
         var isInlineBlock = IsInlineBlock(computedStyle);
-        var currentTextStyle = ResolveTextStyle(styleMap, inheritedTextStyle, context);
+        var resolvedTextStyle = ResolveTextStyle(styleMap, inheritedTextStyle, context);
+        var currentTextStyle = resolvedTextStyle;
 
         if (formControlKind != FormControlKind.None)
         {
@@ -1739,7 +1740,9 @@ public sealed partial class HtmlRenderer
 
         // On a box, `vertical-align` only positions the box itself within its line; it must not
         // also shift the text inside it.
-        currentTextStyle = WithoutVerticalAlign(currentTextStyle);
+        currentTextStyle = ReferenceEquals(currentTextStyle, resolvedTextStyle)
+            ? ResolveTextStyleWithoutVerticalAlign(styleMap, inheritedTextStyle, context)
+            : WithoutVerticalAlign(currentTextStyle);
 
         var floatSide = GetFloat(styleMap);
         var isFloat = floatSide is "left" or "right";
@@ -2981,7 +2984,7 @@ public sealed partial class HtmlRenderer
     private static ElementEffectScopes OpenElementEffectScopes(
         DisplayList buffer,
         DisplayList decorationBuffer,
-        Dictionary<string, string> styleMap,
+        StyleMap styleMap,
         IElement element,
         float borderBoxX,
         float borderBoxY,
@@ -3109,7 +3112,7 @@ public sealed partial class HtmlRenderer
 
     private readonly record struct FlexItemLayoutInfo(
         IRenderNode Node,
-        Dictionary<string, string> Style,
+        StyleMap Style,
         float Order,
         float FlexGrow,
         float FlexShrink,
@@ -3156,7 +3159,7 @@ public sealed partial class HtmlRenderer
         /// <summary>Whether the box's decorations were left out, to be painted at its final height.</summary>
         public bool IsDeferred { get; set; }
 
-        public Dictionary<string, string> StyleMap { get; set; } = null!;
+        public StyleMap StyleMap { get; set; } = null!;
 
         public BoxStyle Box { get; set; }
 
@@ -3229,10 +3232,10 @@ public sealed partial class HtmlRenderer
             element.Ref.LocalName is not ("button" or "fieldset") &&
             HasHeightIndependentContent(element, context);
 
-        static bool IsInitial(Dictionary<string, string> style, string property, string initial) =>
+        static bool IsInitial(StyleMap style, string property, string initial) =>
             style.GetValueOrDefault(property)?.Trim() is not { Length: > 0 } value || value.Equals(initial, StringComparison.OrdinalIgnoreCase);
 
-        static bool IsUnsized(Dictionary<string, string> style, string property) =>
+        static bool IsUnsized(StyleMap style, string property) =>
             style.GetValueOrDefault(property)?.Trim().ToLowerInvariant() is null or "" or "auto" or "none" or "0" or "0px";
     }
 
@@ -3258,7 +3261,7 @@ public sealed partial class HtmlRenderer
                 var position = GetPosition(childStyle)?.Trim();
 
                 if (string.Equals(position, "sticky", StringComparison.OrdinalIgnoreCase) ||
-                    (isInline && !IsOutOfFlowPositioned(childStyle) && Array.Exists(s_heightPercentageProperties, property => HasPercentage(childStyle, property))))
+                    (isInline && !IsOutOfFlowPositioned(childStyle) && HasAnyPercentage(childStyle, s_heightPercentageProperties)))
                 {
                     return false;
                 }
@@ -3427,7 +3430,7 @@ public sealed partial class HtmlRenderer
         LayoutContext context,
         DisplayList displayList,
         float maxY,
-        Dictionary<string, string> styleMap,
+        StyleMap styleMap,
         float borderLeft,
         float borderTop,
         float borderRight,
@@ -4280,7 +4283,7 @@ public sealed partial class HtmlRenderer
     /// height: the nearest box around it with a height of its own, else the viewport (Quirks Mode
     /// Standard 3.5). Table cells end the search.
     /// </summary>
-    private static float ResolveQuirksHeightReference(ElementRenderNode node, Dictionary<string, string> styleMap, LayoutContext context)
+    private static float ResolveQuirksHeightReference(ElementRenderNode node, StyleMap styleMap, LayoutContext context)
     {
         if (!IsPercentageValue(styleMap.GetValueOrDefault("height")))
         {
@@ -4306,7 +4309,7 @@ public sealed partial class HtmlRenderer
     }
 
     private static float ResolveFlexibleContentDimension(
-        Dictionary<string, string> styleMap,
+        StyleMap styleMap,
         float relativeTo,
         float defaultValue,
         float borderAndPaddingSum,
@@ -4353,7 +4356,7 @@ public sealed partial class HtmlRenderer
         LayoutContext context,
         DisplayList displayList,
         float maxY,
-        Dictionary<string, string> styleMap,
+        StyleMap styleMap,
         float borderLeft,
         float borderTop,
         float borderRight,
@@ -4466,7 +4469,7 @@ public sealed partial class HtmlRenderer
         }
 
         // the automatic minimum size of an item (CSS Grid 1 §6.6): its `min-width` or, unless it scrolls, its content
-        void FloorFlexibleTrack(ElementRenderNode item, Dictionary<string, string> itemStyle, GridPlacement column)
+        void FloorFlexibleTrack(ElementRenderNode item, StyleMap itemStyle, GridPlacement column)
         {
             if (column.LineIndex < 0 || column.LineIndex + column.Span > columns.Count)
             {
@@ -5847,7 +5850,7 @@ public sealed partial class HtmlRenderer
         return (rect, radii);
     }
 
-    private static float? ParseGridGap(Dictionary<string, string> styleMap, string propertyName, float relativeTo, int tokenIndex)
+    private static float? ParseGridGap(StyleMap styleMap, string propertyName, float relativeTo, int tokenIndex)
     {
         if (!styleMap.TryGetValue(propertyName, out var rawValue) || string.IsNullOrWhiteSpace(rawValue))
         {
@@ -5881,17 +5884,17 @@ public sealed partial class HtmlRenderer
     /// <c>column-gap</c>, else the second (or only) value of the <c>gap</c> shorthand. Percentages
     /// refer to the container's content-box width.
     /// </summary>
-    private static float? ResolveColumnGap(Dictionary<string, string> styleMap, float contentWidth) =>
+    private static float? ResolveColumnGap(StyleMap styleMap, float contentWidth) =>
         ParseGridGap(styleMap, "column-gap", contentWidth, 0) ?? ParseGridGap(styleMap, "gap", contentWidth, 1);
 
     /// <summary>
     /// <c>row-gap</c>, else the first value of the <c>gap</c> shorthand. Percentages refer to the
     /// container's content-box height, and to zero while that height is indefinite.
     /// </summary>
-    private static float? ResolveRowGap(Dictionary<string, string> styleMap, float definiteContentHeight) =>
+    private static float? ResolveRowGap(StyleMap styleMap, float definiteContentHeight) =>
         ParseGridGap(styleMap, "row-gap", definiteContentHeight, 0) ?? ParseGridGap(styleMap, "gap", definiteContentHeight, 0);
 
-    private static float ResolveGapHeightReference(Dictionary<string, string> styleMap, float containingWidth, float verticalBorderAndPadding)
+    private static float ResolveGapHeightReference(StyleMap styleMap, float containingWidth, float verticalBorderAndPadding)
     {
         var height = ResolveDefiniteContentHeight(styleMap, containingWidth, verticalBorderAndPadding);
         return float.IsNaN(height) ? 0f : height;
@@ -5907,13 +5910,13 @@ public sealed partial class HtmlRenderer
         public static readonly GridLines None = new(new Dictionary<string, List<int>>(StringComparer.Ordinal), 0);
     }
 
-    private static GridPlacement ResolveGridPlacementFromMap(Dictionary<string, string> childStyleMap, string propertyName, int fallbackIndex, GridLines? lines = null)
+    private static GridPlacement ResolveGridPlacementFromMap(StyleMap childStyleMap, string propertyName, int fallbackIndex, GridLines? lines = null)
     {
         var (start, span) = ParseGridLinePlacement(childStyleMap.GetValueOrDefault(propertyName), lines ?? GridLines.None);
         return new GridPlacement(start ?? Math.Max(0, fallbackIndex), Math.Max(1, span));
     }
 
-    private static bool HasGridPlacement(Dictionary<string, string> styleMap, string propertyName, GridLines? lines = null) =>
+    private static bool HasGridPlacement(StyleMap styleMap, string propertyName, GridLines? lines = null) =>
         ParseGridLinePlacement(styleMap.GetValueOrDefault(propertyName), lines ?? GridLines.None).Start is not null;
 
     /// <summary>
@@ -6033,7 +6036,7 @@ public sealed partial class HtmlRenderer
     /// <c>justify-items</c>/<c>align-items</c>; <c>normal</c> stretches, except a replaced item,
     /// which has a natural size, where it is <c>start</c> (CSS Grid 1 §6.2).
     /// </summary>
-    private static GridSelfAlignment ResolveGridSelfAlignment(Dictionary<string, string> itemStyle, string selfProperty, Dictionary<string, string> containerStyle, string itemsProperty, bool normalIsStart)
+    private static GridSelfAlignment ResolveGridSelfAlignment(StyleMap itemStyle, string selfProperty, StyleMap containerStyle, string itemsProperty, bool normalIsStart)
     {
         var value = itemStyle.GetValueOrDefault(selfProperty)?.Trim().ToLowerInvariant();
 
@@ -6105,7 +6108,7 @@ public sealed partial class HtmlRenderer
     /// An authored height that is definite for layout purposes: percentages have no definite
     /// base here and count as auto.
     /// </summary>
-    private static float ResolveDefiniteContentHeight(Dictionary<string, string> styleMap, float containingWidth, float verticalBorderAndPadding) =>
+    private static float ResolveDefiniteContentHeight(StyleMap styleMap, float containingWidth, float verticalBorderAndPadding) =>
         styleMap.TryGetValue("height", out var rawHeight) && IsPercentageValue(rawHeight)
             ? float.NaN
             : ResolveAuthoredDimension(styleMap, "height", containingWidth, float.NaN, verticalBorderAndPadding);
@@ -6114,7 +6117,7 @@ public sealed partial class HtmlRenderer
     /// The item's authored <c>height</c> (at least its <c>min-height</c>), which sizes its Auto row
     /// up front; items without one are measured once the column widths are known.
     /// </summary>
-    private static float ResolveGridItemAuthoredHeight(Dictionary<string, string> styleMap, float fallbackSize)
+    private static float ResolveGridItemAuthoredHeight(StyleMap styleMap, float fallbackSize)
     {
         var height = styleMap.TryGetValue("height", out var value) && !string.IsNullOrWhiteSpace(value)
             ? ParseLengthValue(value, fallbackSize, allowAuto: false)
@@ -6423,7 +6426,7 @@ public sealed partial class HtmlRenderer
     /// The width a box with a formatting context of its own needs beside floats: its margin box
     /// when its width (or its minimum width) is definite, else 0, as an auto width fits any band.
     /// </summary>
-    private static float ResolveRequiredWidthBesideFloats(Dictionary<string, string> styleMap, BoxStyle box, float containingWidth)
+    private static float ResolveRequiredWidthBesideFloats(StyleMap styleMap, BoxStyle box, float containingWidth)
     {
         var horizontalExtras = box.BorderWidth.Left + box.BorderWidth.Right +
                                ParseLength(styleMap, "padding-left", containingWidth, box.Padding.Left, allowAuto: false) +
@@ -6695,7 +6698,7 @@ public sealed partial class HtmlRenderer
                 ? (lineMaxWidth - lineWidth) / spaceCount
                 : 0f;
             var lineX = x + (index == 0 ? firstLineIndent : 0f) + (justifyExtra > 0f ? 0f : ResolveTextAlignmentOffset(ResolveStartIfJustify(lineAlign, textStyle.Direction), lineMaxWidth, lineWidth));
-            var baselineY = cursorY - lineHeight + ResolveLineHeightBox(textStyle with { LineHeightMultiplier = lineHeight / Math.Max(textStyle.FontSize, 0.01f) }, context).Above;
+            var baselineY = cursorY - lineHeight + ResolveLineHeightBox(textStyle, lineHeight / Math.Max(textStyle.FontSize, 0.01f), context).Above;
             RecordTextBaseline(baselineY);
 
             // Lines with right-to-left text are painted as runs in visual order (UAX #9).
@@ -6862,38 +6865,38 @@ public sealed partial class HtmlRenderer
         }
     }
 
-    private static string? GetDisplay(Dictionary<string, string> styleMap)
+    private static string? GetDisplay(StyleMap styleMap)
     {
         return styleMap.TryGetValue("display", out var display) ? display : null;
     }
 
-    private static bool IsFlexContainer(Dictionary<string, string> styleMap)
+    private static bool IsFlexContainer(StyleMap styleMap)
     {
         var display = GetDisplay(styleMap);
         return string.Equals(display, "flex", StringComparison.OrdinalIgnoreCase) || string.Equals(display, "inline-flex", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static bool IsGridContainer(Dictionary<string, string> styleMap)
+    private static bool IsGridContainer(StyleMap styleMap)
     {
         var display = GetDisplay(styleMap);
         return string.Equals(display, "grid", StringComparison.OrdinalIgnoreCase) || string.Equals(display, "inline-grid", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static string GetFlexDirection(Dictionary<string, string> styleMap)
+    private static string GetFlexDirection(StyleMap styleMap)
     {
         return styleMap.TryGetValue("flex-direction", out var direction) && !string.IsNullOrWhiteSpace(direction)
             ? direction.Trim().ToLowerInvariant()
             : "row";
     }
 
-    private static string GetJustifyContent(Dictionary<string, string> styleMap)
+    private static string GetJustifyContent(StyleMap styleMap)
     {
         return styleMap.TryGetValue("justify-content", out var value) && !string.IsNullOrWhiteSpace(value)
             ? NormalizeFlexAlignment(value, "flex-start")
             : "flex-start";
     }
 
-    private static string GetAlignItems(Dictionary<string, string> styleMap)
+    private static string GetAlignItems(StyleMap styleMap)
     {
         return styleMap.TryGetValue("align-items", out var value) && !string.IsNullOrWhiteSpace(value)
             ? NormalizeFlexAlignment(value, "stretch")
@@ -6922,14 +6925,14 @@ public sealed partial class HtmlRenderer
         };
     }
 
-    private static string GetFlexWrap(Dictionary<string, string> styleMap)
+    private static string GetFlexWrap(StyleMap styleMap)
     {
         return styleMap.TryGetValue("flex-wrap", out var value) && !string.IsNullOrWhiteSpace(value)
             ? value.Trim().ToLowerInvariant()
             : "nowrap";
     }
 
-    private static string GetAlignContent(Dictionary<string, string> styleMap)
+    private static string GetAlignContent(StyleMap styleMap)
     {
         return styleMap.TryGetValue("align-content", out var value) && !string.IsNullOrWhiteSpace(value)
             ? NormalizeFlexAlignment(value, "stretch")
@@ -6938,24 +6941,24 @@ public sealed partial class HtmlRenderer
 
     // Only the longhands are read: AngleSharp.Css serializes the `flex` shorthand lossily (a lone
     // `flex-basis: 40px` reads back as `flex: 40px`, which would mean `1 1 40px`).
-    private static float GetFlexGrow(Dictionary<string, string> styleMap) =>
+    private static float GetFlexGrow(StyleMap styleMap) =>
         styleMap.TryGetValue("flex-grow", out var value) && !string.IsNullOrWhiteSpace(value)
             ? Math.Max(0f, ParseLengthValue(value.Trim(), 0f, allowAuto: false))
             : 0f;
 
-    private static float GetFlexShrink(Dictionary<string, string> styleMap) =>
+    private static float GetFlexShrink(StyleMap styleMap) =>
         styleMap.TryGetValue("flex-shrink", out var value) && !string.IsNullOrWhiteSpace(value)
             ? Math.Max(0f, ParseLengthValue(value.Trim(), 1f, allowAuto: false))
             : 1f;
 
-    private static float GetFlexOrder(Dictionary<string, string> styleMap)
+    private static float GetFlexOrder(StyleMap styleMap)
     {
         return styleMap.TryGetValue("order", out var value) && !string.IsNullOrWhiteSpace(value)
             ? ParseLengthValue(value.Trim(), 0f, allowAuto: false)
             : 0f;
     }
 
-    private static string GetAlignSelf(Dictionary<string, string> styleMap, string fallback)
+    private static string GetAlignSelf(StyleMap styleMap, string fallback)
     {
         if (!styleMap.TryGetValue("align-self", out var value) || string.IsNullOrWhiteSpace(value))
         {
@@ -6975,12 +6978,12 @@ public sealed partial class HtmlRenderer
             var textMainSize = isRowDirection ? ComputeTextIntrinsicWidths(text, inheritedTextStyle, context, out _) : default;
             var textBaseSize = isRowDirection ? textMainSize.Max : MeasureFlexItemTextHeight(text, relativeTo, inheritedTextStyle, context);
             var textMinSize = isRowDirection ? textMainSize.Min : textBaseSize;
-            return new FlexItemLayoutInfo(child, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), 0f, 0f, 1f, textBaseSize, 0f, "auto", textMinSize);
+            return new FlexItemLayoutInfo(child, new StyleMap(), 0f, 0f, 1f, textBaseSize, 0f, "auto", textMinSize);
         }
 
         if (child is not ElementRenderNode elementChild)
         {
-            return new FlexItemLayoutInfo(child, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), 0f, 0f, 1f, 0f, 0f, "auto");
+            return new FlexItemLayoutInfo(child, new StyleMap(), 0f, 0f, 1f, 0f, 0f, "auto");
         }
 
         var childStyle = GetOrCreateStyleMap(context, elementChild.Ref, elementChild.ComputedStyle);
@@ -7200,7 +7203,7 @@ public sealed partial class HtmlRenderer
     /// </summary>
     private static bool CanDeferFlexItemHeight(
         ElementRenderNode item,
-        Dictionary<string, string> style,
+        StyleMap style,
         float specifiedHeight,
         float heightRelativeTo,
         float verticalBorderAndPadding,
@@ -7245,7 +7248,7 @@ public sealed partial class HtmlRenderer
         var style = GetOrCreateStyleMap(context, element.Ref, element.ComputedStyle);
         var isGrid = IsGridContainer(style);
         var passesHeight = isGrid || IsFlexContainer(style);
-        var result = isGrid && Array.Exists(s_trackPercentageProperties, property => HasPercentage(style, property));
+        var result = isGrid && HasAnyPercentage(style, s_trackPercentageProperties);
 
         foreach (var child in element.Children)
         {
@@ -7260,7 +7263,7 @@ public sealed partial class HtmlRenderer
 
                 if (!IsOutOfFlowPositioned(childStyle))
                 {
-                    result = Array.Exists(s_heightPercentageProperties, property => HasPercentage(childStyle, property)) ||
+                    result = HasAnyPercentage(childStyle, s_heightPercentageProperties) ||
                         passesHeight && (HasPercentage(childStyle, "flex-basis") || HasPercentageHeights(childElement, context));
                 }
             }
@@ -7270,13 +7273,27 @@ public sealed partial class HtmlRenderer
         return result;
     }
 
-    private static bool HasPercentage(Dictionary<string, string> style, string property) =>
+    private static bool HasPercentage(StyleMap style, string property) =>
         style.TryGetValue(property, out var value) && value.Contains('%');
+
+    // a loop rather than Array.Exists, whose lambda would capture the style for every child
+    private static bool HasAnyPercentage(StyleMap style, string[] properties)
+    {
+        foreach (var property in properties)
+        {
+            if (HasPercentage(style, property))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// The definite flex basis (content-box), or NaN for <c>auto</c>/<c>content</c>.
     /// </summary>
-    private static float ResolveFlexBaseSize(Dictionary<string, string> styleMap, float relativeTo, float mainAxisBorderAndPadding)
+    private static float ResolveFlexBaseSize(StyleMap styleMap, float relativeTo, float mainAxisBorderAndPadding)
     {
         var flexBasisValue = styleMap.TryGetValue("flex-basis", out var longhand) && !string.IsNullOrWhiteSpace(longhand)
             ? longhand
@@ -7287,7 +7304,7 @@ public sealed partial class HtmlRenderer
             return float.NaN;
         }
 
-        var flexBasisMap = new Dictionary<string, string>(styleMap, StringComparer.OrdinalIgnoreCase)
+        var flexBasisMap = new StyleMap(styleMap)
         {
             ["flex-basis"] = flexBasisValue,
         };
@@ -7373,7 +7390,7 @@ public sealed partial class HtmlRenderer
         return targets;
     }
 
-    private static float ResolveFlexCrossSize(Dictionary<string, string> styleMap, bool isRowDirection, float relativeTo, float crossAxisBorderAndPadding)
+    private static float ResolveFlexCrossSize(StyleMap styleMap, bool isRowDirection, float relativeTo, float crossAxisBorderAndPadding)
     {
         var crossSize = isRowDirection
             ? ResolveAuthoredDimension(styleMap, "height", relativeTo, float.NaN, crossAxisBorderAndPadding)
@@ -7551,7 +7568,7 @@ public sealed partial class HtmlRenderer
     /// <c>visibility</c> (inherited): <c>hidden</c>, and <c>collapse</c> outside tables, keep the
     /// box in layout but paint nothing of it; a descendant may become visible again.
     /// </summary>
-    private static bool ResolveIsHidden(Dictionary<string, string> styleMap, bool inherited) =>
+    private static bool ResolveIsHidden(StyleMap styleMap, bool inherited) =>
         styleMap.TryGetValue("visibility", out var visibility) && !string.IsNullOrWhiteSpace(visibility)
             ? visibility.Trim().ToLowerInvariant() is "hidden" or "collapse"
             : inherited;
@@ -7599,7 +7616,24 @@ public sealed partial class HtmlRenderer
     /// inherited instance, so the last result is kept with the map. A changed style gets a new map,
     /// and a changed parent a new inherited instance, so neither can reuse a stale result.
     /// </summary>
-    private static RenderTextStyle ResolveTextStyle(Dictionary<string, string> styleMap, RenderTextStyle inherited, LayoutContext context)
+    private static RenderTextStyle ResolveTextStyle(StyleMap styleMap, RenderTextStyle inherited, LayoutContext context) =>
+        ResolveTextStyleEntry(styleMap, inherited, context).Resolved;
+
+    /// <summary>
+    /// <see cref="ResolveTextStyle"/> without the `vertical-align` shift (see
+    /// <see cref="WithoutVerticalAlign"/>), kept with the resolved style: table rows and cells
+    /// (`middle` by default) are asked for it in every pass, and the children of a cell only
+    /// reuse their own text styles while they inherit from one instance.
+    /// </summary>
+    private static RenderTextStyle ResolveTextStyleWithoutVerticalAlign(StyleMap styleMap, RenderTextStyle inherited, LayoutContext context)
+    {
+        var entry = ResolveTextStyleEntry(styleMap, inherited, context);
+
+        // two threads may each make one, which only costs the second instance
+        return entry.WithoutVerticalAlign ??= WithoutVerticalAlign(entry.Resolved);
+    }
+
+    private static TextStyleMemo.Entry ResolveTextStyleEntry(StyleMap styleMap, RenderTextStyle inherited, LayoutContext context)
     {
         // A style map of an element keeps its memo itself, which spares a weak table entry per
         // element and layout (a lock and a dependent handle each); it can outlive the layout (see
@@ -7612,12 +7646,12 @@ public sealed partial class HtmlRenderer
         // one read of the entry, so a thread never takes the result of another inherited style
         if (Volatile.Read(ref memo.Last) is { } last && ReferenceEquals(last.Inherited, inherited) && ReferenceEquals(last.Layout, layout))
         {
-            return last.Resolved;
+            return last;
         }
 
-        var resolved = ResolveTextStyleCore(styleMap, inherited, context);
-        Volatile.Write(ref memo.Last, new TextStyleMemo.Entry(layout, inherited, resolved));
-        return resolved;
+        var entry = new TextStyleMemo.Entry(layout, inherited, ResolveTextStyleCore(styleMap, inherited, context));
+        Volatile.Write(ref memo.Last, entry);
+        return entry;
     }
 
     /// <summary>
@@ -7632,10 +7666,20 @@ public sealed partial class HtmlRenderer
     {
         public Entry? Last;
 
-        public sealed record Entry(object Layout, RenderTextStyle Inherited, RenderTextStyle Resolved);
+        public sealed class Entry(object layout, RenderTextStyle inherited, RenderTextStyle resolved)
+        {
+            public object Layout { get; } = layout;
+
+            public RenderTextStyle Inherited { get; } = inherited;
+
+            public RenderTextStyle Resolved { get; } = resolved;
+
+            /// <summary>See <see cref="ResolveTextStyleWithoutVerticalAlign"/>.</summary>
+            public RenderTextStyle? WithoutVerticalAlign;
+        }
     }
 
-    private static RenderTextStyle ResolveTextStyleCore(Dictionary<string, string> styleMap, RenderTextStyle inherited, LayoutContext context)
+    private static RenderTextStyle ResolveTextStyleCore(StyleMap styleMap, RenderTextStyle inherited, LayoutContext context)
     {
         var inheritedUnscaledFontSize = float.IsNaN(inherited.UnscaledFontSize) ? inherited.FontSize : inherited.UnscaledFontSize;
         var unscaledFontSize = ParseLength(styleMap, "font-size", inheritedUnscaledFontSize, inheritedUnscaledFontSize, allowAuto: false);
@@ -7728,7 +7772,7 @@ public sealed partial class HtmlRenderer
     /// Whether the font size still derives from the <c>medium</c> keyword: not specified (inherited),
     /// a size keyword, or a relative size (<c>em</c>, <c>%</c>, <c>larger</c>) of such a size.
     /// </summary>
-    private static bool IsKeywordDerivedFontSize(Dictionary<string, string> styleMap, bool inherited)
+    private static bool IsKeywordDerivedFontSize(StyleMap styleMap, bool inherited)
     {
         if (!styleMap.TryGetValue(SpecifiedFontSizeKey, out var specified))
         {
@@ -7755,7 +7799,7 @@ public sealed partial class HtmlRenderer
     /// the paragraph level for <see cref="BidiAlgorithm"/> and resolves `start`/`end` alignment;
     /// `unicode-bidi` on inline boxes is handled by <c>GetBidiControls</c>.
     /// </summary>
-    private static TextDirection ParseTextDirection(Dictionary<string, string> styleMap, TextDirection inherited)
+    private static TextDirection ParseTextDirection(StyleMap styleMap, TextDirection inherited)
     {
         if (!styleMap.TryGetValue("direction", out var value) || string.IsNullOrWhiteSpace(value))
         {
@@ -7768,7 +7812,7 @@ public sealed partial class HtmlRenderer
     /// <summary>
     /// <c>word-break</c> is inherited, the same as <c>white-space</c> above.
     /// </summary>
-    private static WordBreakMode ParseWordBreak(Dictionary<string, string> styleMap, WordBreakMode inherited)
+    private static WordBreakMode ParseWordBreak(StyleMap styleMap, WordBreakMode inherited)
     {
         if (!styleMap.TryGetValue("word-break", out var value) || string.IsNullOrWhiteSpace(value))
         {
@@ -7784,7 +7828,7 @@ public sealed partial class HtmlRenderer
     /// <c>overflow-wrap</c>, falling back to its legacy <c>word-wrap</c> alias when the modern
     /// property was not itself authored - both are inherited, the same as <c>white-space</c> above.
     /// </summary>
-    private static OverflowWrapMode ParseOverflowWrap(Dictionary<string, string> styleMap, OverflowWrapMode inherited)
+    private static OverflowWrapMode ParseOverflowWrap(StyleMap styleMap, OverflowWrapMode inherited)
     {
         var raw = styleMap.TryGetValue("overflow-wrap", out var value) ? value : null;
         var legacyRaw = styleMap.TryGetValue("word-wrap", out var legacyValue) ? legacyValue : null;
@@ -7814,7 +7858,7 @@ public sealed partial class HtmlRenderer
     /// simplification) - `ellipsis` on a box that does not clip is simply ignored, same as a real
     /// browser.
     /// </summary>
-    private static TextOverflowMode ParseTextOverflow(Dictionary<string, string> styleMap)
+    private static TextOverflowMode ParseTextOverflow(StyleMap styleMap)
     {
         if (!ShouldClipOverflow(styleMap))
         {
@@ -7839,7 +7883,7 @@ public sealed partial class HtmlRenderer
     /// hidden` plus a positive integer is treated as sufficient signal on its own. Returns 0
     /// (unclamped) when unset, non-positive, or not a plain integer.
     /// </summary>
-    private static int ParseLineClamp(Dictionary<string, string> styleMap)
+    private static int ParseLineClamp(StyleMap styleMap)
     {
         if (!ShouldClipOverflow(styleMap))
         {
@@ -7862,7 +7906,7 @@ public sealed partial class HtmlRenderer
     /// cascade set it explicitly" behavior already documented for <c>list-style-type</c> - so
     /// <paramref name="inherited"/> is the correct fallback, not a hardcoded <c>Normal</c>).
     /// </summary>
-    private static WhiteSpaceMode ParseWhiteSpace(Dictionary<string, string> styleMap, WhiteSpaceMode inherited)
+    private static WhiteSpaceMode ParseWhiteSpace(StyleMap styleMap, WhiteSpaceMode inherited)
     {
         if (!styleMap.TryGetValue("white-space", out var value) || string.IsNullOrWhiteSpace(value))
         {
@@ -7880,7 +7924,7 @@ public sealed partial class HtmlRenderer
         };
     }
 
-    private static float ParseVerticalAlign(Dictionary<string, string> styleMap, float fontSize)
+    private static float ParseVerticalAlign(StyleMap styleMap, float fontSize)
     {
         if (!styleMap.TryGetValue("vertical-align", out var value) || string.IsNullOrWhiteSpace(value))
         {
@@ -7901,7 +7945,7 @@ public sealed partial class HtmlRenderer
         };
     }
 
-    private static global::TervForge.HtmlRenderer.Rendering.RenderTextDecorationStyle ParseTextDecorationStyle(Dictionary<string, string> styleMap, global::TervForge.HtmlRenderer.Rendering.RenderTextDecorationStyle defaultValue)
+    private static global::TervForge.HtmlRenderer.Rendering.RenderTextDecorationStyle ParseTextDecorationStyle(StyleMap styleMap, global::TervForge.HtmlRenderer.Rendering.RenderTextDecorationStyle defaultValue)
     {
         if (!styleMap.TryGetValue("text-decoration-style", out var value) || string.IsNullOrWhiteSpace(value))
         {
@@ -7923,7 +7967,7 @@ public sealed partial class HtmlRenderer
     /// How a `-webkit-*` value of `text-align` moves the block-level boxes in the box it is set on
     /// (or inherited by): by this share of the space their margin boxes leave over.
     /// </summary>
-    private static float ParseBlockAlignShare(Dictionary<string, string> styleMap, float inherited, string? ignored) =>
+    private static float ParseBlockAlignShare(StyleMap styleMap, float inherited, string? ignored) =>
         styleMap.GetValueOrDefault("text-align")?.Trim().ToLowerInvariant() switch
         {
             null or "" => inherited,
@@ -7933,7 +7977,7 @@ public sealed partial class HtmlRenderer
             _ => 0f,
         };
 
-    private static TextAlign ParseTextAlign(Dictionary<string, string> styleMap, TextAlign defaultValue, TextDirection direction, string? ignored = null)
+    private static TextAlign ParseTextAlign(StyleMap styleMap, TextAlign defaultValue, TextDirection direction, string? ignored = null)
     {
         var startAlign = direction == TextDirection.Rtl ? TextAlign.Right : TextAlign.Left;
         var endAlign = direction == TextDirection.Rtl ? TextAlign.Left : TextAlign.Right;
@@ -7971,7 +8015,7 @@ public sealed partial class HtmlRenderer
     /// `text-align-last` (inherited; `auto` = null, i.e. follow `text-align`, with `justify`
     /// falling back to start alignment). See <see cref="ResolveLineAlign"/>.
     /// </summary>
-    private static TextAlign? ParseTextAlignLast(Dictionary<string, string> styleMap, TextAlign? inherited, TextDirection direction)
+    private static TextAlign? ParseTextAlignLast(StyleMap styleMap, TextAlign? inherited, TextDirection direction)
     {
         if (!styleMap.TryGetValue("text-align-last", out var value) || string.IsNullOrWhiteSpace(value))
         {
@@ -8009,7 +8053,7 @@ public sealed partial class HtmlRenderer
         return ResolveStartIfJustify(style.TextAlign, style.Direction);
     }
 
-    private static float ParseFontWeight(Dictionary<string, string> styleMap, float defaultValue)
+    private static float ParseFontWeight(StyleMap styleMap, float defaultValue)
     {
         if (!styleMap.TryGetValue("font-weight", out var value) || string.IsNullOrWhiteSpace(value))
         {
@@ -8030,7 +8074,7 @@ public sealed partial class HtmlRenderer
         };
     }
 
-    private static bool ParseFontStyle(Dictionary<string, string> styleMap, bool defaultValue)
+    private static bool ParseFontStyle(StyleMap styleMap, bool defaultValue)
     {
         if (!styleMap.TryGetValue("font-style", out var value) || string.IsNullOrWhiteSpace(value))
         {
@@ -8041,7 +8085,7 @@ public sealed partial class HtmlRenderer
         return normalized is "italic" or "oblique";
     }
 
-    private static bool HasOwnTextDecorationLines(Dictionary<string, string> styleMap)
+    private static bool HasOwnTextDecorationLines(StyleMap styleMap)
     {
         if (!styleMap.TryGetValue("text-decoration-line", out var lineValue) && !styleMap.TryGetValue("text-decoration", out lineValue))
         {
@@ -8051,7 +8095,7 @@ public sealed partial class HtmlRenderer
         return lineValue.Split(' ', StringSplitOptions.RemoveEmptyEntries).Any(static token => token.ToLowerInvariant() is "underline" or "overline" or "line-through" or "strikethrough");
     }
 
-    private static (bool Underline, bool Overline, bool StrikeThrough) ParseTextDecoration(Dictionary<string, string> styleMap, bool defaultUnderline, bool defaultOverline, bool defaultStrikeThrough)
+    private static (bool Underline, bool Overline, bool StrikeThrough) ParseTextDecoration(StyleMap styleMap, bool defaultUnderline, bool defaultOverline, bool defaultStrikeThrough)
     {
         var underline = defaultUnderline;
         var overline = defaultOverline;
@@ -8093,7 +8137,7 @@ public sealed partial class HtmlRenderer
     /// If the used line height is `normal`, which depends on the font of each element, instead of
     /// a value inherited as it is.
     /// </summary>
-    private static bool IsNormalLineHeight(Dictionary<string, string> styleMap, bool inherited) =>
+    private static bool IsNormalLineHeight(StyleMap styleMap, bool inherited) =>
         !styleMap.TryGetValue("line-height", out var value) || string.IsNullOrWhiteSpace(value)
             ? inherited
             : string.Equals(value.Trim(), "normal", StringComparison.OrdinalIgnoreCase);
@@ -8113,7 +8157,7 @@ public sealed partial class HtmlRenderer
     /// The line height as a multiple of <paramref name="fontSize"/>. A length (the computed value
     /// of e.g. `line-height: 1rem` or `150%`) is absolute, so it becomes the ratio to the font size.
     /// </summary>
-    private static float ParseLineHeight(Dictionary<string, string> styleMap, float fontSize, float defaultValue)
+    private static float ParseLineHeight(StyleMap styleMap, float fontSize, float defaultValue)
     {
         if (!styleMap.TryGetValue("line-height", out var value) || string.IsNullOrWhiteSpace(value))
         {
@@ -8325,7 +8369,7 @@ public sealed partial class HtmlRenderer
     /// every single call - never reusing one from a previous call - so this cache's own lifetime
     /// is never longer than the styles it caches remain valid for.
     /// </summary>
-    private static Dictionary<string, string> GetOrCreateStyleMap(LayoutContext context, IElement? element, ICssStyleDeclaration style)
+    private static StyleMap GetOrCreateStyleMap(LayoutContext context, IElement? element, ICssStyleDeclaration style)
     {
         if (element is null)
         {
@@ -8356,9 +8400,9 @@ public sealed partial class HtmlRenderer
     /// Adds the transitions and animations running to the style map of the element's computed
     /// style, and keeps it for the layout pass.
     /// </summary>
-    private static Dictionary<string, string> CompleteStyleMap(LayoutContext context, IElement element, ICssStyleDeclaration style, Dictionary<string, string> map)
+    private static StyleMap CompleteStyleMap(LayoutContext context, IElement element, ICssStyleDeclaration style, StyleMap map)
     {
-        ApplyActiveTransitionAndAnimationOverrides(map, style, element);
+        ApplyActiveTransitionAndAnimationOverrides(map, style, element, context.StyleSharing?.GetMotionFacts(element, style));
 
         if (s_layoutPass.Value is { } pass)
         {
@@ -8400,9 +8444,9 @@ public sealed partial class HtmlRenderer
             return null;
         }
 
-        if (context.SpecifiedStyles.TryGetValue(element, out var specifiedStyle))
+        if (context.SpecifiedStyles.TryGetValue(element, out var node))
         {
-            return specifiedStyle;
+            return node.SpecifiedStyle;
         }
 
         return context.StyleCollection?.GetDeclarations(element);
@@ -8423,7 +8467,9 @@ public sealed partial class HtmlRenderer
 
     private static void CollectSpecifiedStyle(ElementRenderNode element, LayoutContext context)
     {
-        context.SpecifiedStyles[element.Ref] = element.SpecifiedStyle;
+        // the specified style is built when it is read: the elements whose map is a copy of
+        // another's never need it
+        context.SpecifiedStyles[element.Ref] = element;
 
         if (s_layoutPass.Value is { } pass)
         {
@@ -8594,17 +8640,15 @@ public sealed partial class HtmlRenderer
         !string.IsNullOrWhiteSpace(explicitValue) && explicitValue.IndexOf("var(", StringComparison.OrdinalIgnoreCase) < 0;
 
     /// <summary>
-    /// Backs every element's style map. Behaves exactly like a plain
-    /// <see cref="Dictionary{TKey, TValue}"/> of string to string for every existing consumer -
-    /// it *is* one, via inheritance, so no call site anywhere else in this file needs to change -
-    /// but additionally carries, for a handful of length-typed properties, the already-parsed
+    /// Backs every element's style map (its storage is in HtmlRenderer.StyleMap.cs). Besides the
+    /// values as strings it carries, for a handful of length-typed properties, the already-parsed
     /// <see cref="CssLengthValue"/> straight from AngleSharp.Css, letting <see cref="ParseLength"/>
     /// skip its own string tokenizing/re-parsing entirely for the common case. See
     /// <see cref="ParseLength"/>'s own remarks for why this is safe - the two code paths are
     /// provably computing the same thing from the same underlying value, just skipping the
     /// string round-trip in the middle for the fast one.
     /// </summary>
-    internal sealed class StyleMap : Dictionary<string, string>
+    internal sealed partial class StyleMap
     {
         // a few lengths per element, kept for every element of the page: an array is a third of a dictionary
         private (string Name, CssLengthValue Value)[]? _rawLengths;
@@ -8700,11 +8744,6 @@ public sealed partial class HtmlRenderer
             }
 
             return (first, second);
-        }
-
-        public StyleMap()
-            : base(StringComparer.OrdinalIgnoreCase)
-        {
         }
 
         public void SetRawLength(string propertyName, CssLengthValue value)
@@ -8821,12 +8860,7 @@ public sealed partial class HtmlRenderer
         public StyleMap Copy(bool shareRawLengths = true)
         {
             var copy = new StyleMap();
-            copy.EnsureCapacity(Count);
-
-            foreach (var (name, value) in this)
-            {
-                copy[name] = value;
-            }
+            copy.CopyEntriesFrom(this);
 
             if (_rawLengthCount == 0)
             {
@@ -8933,7 +8967,7 @@ public sealed partial class HtmlRenderer
         }
     }
 
-    private static Dictionary<string, string> CreateStyleMap(ICssStyleDeclaration style, IElement? element = null, LayoutContext? context = null)
+    private static StyleMap CreateStyleMap(ICssStyleDeclaration style, IElement? element = null, LayoutContext? context = null)
     {
         var map = CreateComputedStyleMap(style, element, context);
         ApplyActiveTransitionAndAnimationOverrides(map, style, element);
@@ -8949,7 +8983,7 @@ public sealed partial class HtmlRenderer
     [ThreadStatic]
     private static StyleMap? t_computedStyleMap;
 
-    private static Dictionary<string, string> CreateComputedStyleMap(ICssStyleDeclaration style, IElement? element, LayoutContext? context)
+    private static StyleMap CreateComputedStyleMap(ICssStyleDeclaration style, IElement? element, LayoutContext? context)
     {
         // taken out, as a style read on the way may create another map
         var map = t_computedStyleMap ?? new StyleMap();
@@ -9346,7 +9380,7 @@ public sealed partial class HtmlRenderer
             GetAuthoredRules(document, "overflow-wrap");
         }
 
-        var maps = new Dictionary<string, string>?[nodes.Count];
+        var maps = new StyleMap?[nodes.Count];
         // the maps of an earlier layout that are taken as they were (see StyleReuse)
         var taken = new StyleMap?[nodes.Count];
         // of the elements styled alike, the first is created on the threads and the others copy it after
@@ -9382,7 +9416,7 @@ public sealed partial class HtmlRenderer
 
         for (var i = 0; i < nodes.Count; i++)
         {
-            Dictionary<string, string>? map = taken[i] ?? maps[i];
+            StyleMap? map = taken[i] ?? maps[i];
             var owned = taken[i] is null && map is not null;
 
             if (map is null)
@@ -9424,7 +9458,7 @@ public sealed partial class HtmlRenderer
     [ThreadStatic]
     private static List<KeyValuePair<string, string>>? t_currentColorEntries;
 
-    private static void ResolveCurrentColor(Dictionary<string, string> map)
+    private static void ResolveCurrentColor(StyleMap map)
     {
         // a page that sets no color has black text
         if (!map.TryGetValue("color", out var color) || string.IsNullOrWhiteSpace(color))
@@ -9493,6 +9527,26 @@ public sealed partial class HtmlRenderer
             position >= 0 && position < text.Length && (char.IsLetterOrDigit(text[position]) || text[position] is '-' or '_');
     }
 
+    /// <summary>
+    /// What a computed style declares of animations and transitions, which is all that is read of
+    /// them for the many elements that have none.
+    /// </summary>
+    /// <param name="IsAnimated">If it names an animation.</param>
+    /// <param name="IsRendered">If its <c>display</c> is not <c>none</c>.</param>
+    /// <param name="HasTransition">If a transition of it has a duration.</param>
+    internal sealed record MotionFacts(bool IsAnimated, bool IsRendered, bool HasTransition)
+    {
+        public static MotionFacts Read(ICssStyleDeclaration style) =>
+            new(DeclaresAnimation(style), style.GetPropertyValue("display") is not "none", CssTransitionTracker.HasTransition(style));
+
+        public static bool DeclaresAnimation(ICssStyleDeclaration style)
+        {
+            var animationNames = style.GetPropertyValue("animation-name");
+            return !string.IsNullOrWhiteSpace(animationNames) && !animationNames.Trim().Equals("none", StringComparison.OrdinalIgnoreCase) &&
+                SplitTopLevelCommaList(animationNames).Any(name => !string.IsNullOrWhiteSpace(name) && !name.Trim().Equals("none", StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
     // Overrides every style-map entry that is currently mid-`transition` or mid-`animation` with
     // its interpolated value, so the rest of this renderer's normal per-property parsing
     // (ParseLength, ParseColor, ...) never has to know either is even happening - it just sees
@@ -9503,7 +9557,7 @@ public sealed partial class HtmlRenderer
     // property both are currently affecting - a reasonable simplification of the CSS cascade's own
     // "animations, then transitions" ordering (transitions technically animate on top of whatever
     // the animation produces, which this renderer does not attempt to layer precisely).
-    private static void ApplyActiveTransitionAndAnimationOverrides(Dictionary<string, string> map, ICssStyleDeclaration style, IElement? element)
+    private static void ApplyActiveTransitionAndAnimationOverrides(StyleMap map, ICssStyleDeclaration style, IElement? element, MotionFacts? facts = null)
     {
         if (element?.Owner is null || !element.Owner.Context.TryGetDomHarness(out var harness) || harness is null)
         {
@@ -9512,15 +9566,13 @@ public sealed partial class HtmlRenderer
 
         // Looking up an animated value runs the element's cascade again (per property), so it is
         // only done for elements whose computed style declares an animation at all.
-        var animationNames = style.GetPropertyValue("animation-name");
-        var isAnimated = !string.IsNullOrWhiteSpace(animationNames) && !animationNames.Trim().Equals("none", StringComparison.OrdinalIgnoreCase) &&
-            SplitTopLevelCommaList(animationNames).Any(name => !string.IsNullOrWhiteSpace(name) && !name.Trim().Equals("none", StringComparison.OrdinalIgnoreCase));
+        var isAnimated = facts?.IsAnimated ?? MotionFacts.DeclaresAnimation(style);
 
         if (harness is InteractiveHtmlRendererState observer)
         {
             observer.ObserveAnimations(element, style, isAnimated);
             // the map has the authored transform, without running the cascade again
-            observer.ObserveTransitions(element, style, map.GetValueOrDefault("transform"));
+            observer.ObserveTransitions(element, style, map.GetValueOrDefault("transform"), facts);
         }
 
         // nothing to look up for each property of the element, as for most: a page may always have a
@@ -9612,7 +9664,7 @@ public sealed partial class HtmlRenderer
         }
     }
 
-    private static void AddIfPresent(Dictionary<string, string> map, string property, string? value)
+    private static void AddIfPresent(StyleMap map, string property, string? value)
     {
         if (!string.IsNullOrWhiteSpace(value))
         {
@@ -9664,7 +9716,7 @@ public sealed partial class HtmlRenderer
 
         if (parsed is null || !string.Equals(parsed.Value.Source, styleAttribute, StringComparison.Ordinal))
         {
-            var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var values = new StyleMap();
 
             foreach (var declaration in styleAttribute.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
@@ -9685,7 +9737,7 @@ public sealed partial class HtmlRenderer
     }
 
     [ThreadStatic]
-    private static (string Source, Dictionary<string, string> Values)? t_parsedStyleAttribute;
+    private static (string Source, StyleMap Values)? t_parsedStyleAttribute;
 
     private static string? ResolveRawAuthoredPropertyValue(IElement? element, string? inlineStyle, string propertyName)
     {
@@ -9883,12 +9935,12 @@ public sealed partial class HtmlRenderer
         return element.Children.All(child => HasNoInFlowContent(child, styleMap, context));
     }
 
-    private static bool IsFlowBlockDisplay(Dictionary<string, string> styleMap) =>
+    private static bool IsFlowBlockDisplay(StyleMap styleMap) =>
         GetDisplay(styleMap)?.Trim().ToLowerInvariant() is "block" or null or "" ||
         (string.Equals(GetDisplay(styleMap)?.Trim(), "list-item", StringComparison.OrdinalIgnoreCase) &&
          string.Equals(styleMap.GetValueOrDefault("list-style-type")?.Trim(), "none", StringComparison.OrdinalIgnoreCase));
 
-    private static bool HasNoInFlowContent(IRenderNode node, Dictionary<string, string> parentStyle, LayoutContext context)
+    private static bool HasNoInFlowContent(IRenderNode node, StyleMap parentStyle, LayoutContext context)
     {
         if (node is TextRenderNode text)
         {
@@ -9914,7 +9966,7 @@ public sealed partial class HtmlRenderer
     }
 
     // an inline box giving no reason for a line box (CSS 2.1 §9.4.2)
-    private static bool IsEmptyInline(ElementRenderNode element, Dictionary<string, string> styleMap, LayoutContext context)
+    private static bool IsEmptyInline(ElementRenderNode element, StyleMap styleMap, LayoutContext context)
     {
         if (IsAtomicInlineElement(element, styleMap) || string.Equals(element.Ref.LocalName, "br", StringComparison.OrdinalIgnoreCase))
         {
@@ -10244,21 +10296,21 @@ public sealed partial class HtmlRenderer
     /// which paints with the positioned boxes of z-index 0, above the in-flow blocks and floats
     /// (CSS 2.2 Appendix E, CSS Color 4 opacity).
     /// </summary>
-    private static bool IsStackingContextInFlow(Dictionary<string, string> styleMap) =>
+    private static bool IsStackingContextInFlow(StyleMap styleMap) =>
         ParseCssOpacity(styleMap) < 1f || HasTransformLikeEffect(styleMap);
 
-    private static bool PaintsAboveFlow(Dictionary<string, string> styleMap) =>
+    private static bool PaintsAboveFlow(StyleMap styleMap) =>
         IsOutOfFlowPositioned(styleMap) || HasExplicitZIndex(styleMap) ||
         string.Equals(GetPosition(styleMap), "relative", StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsOutOfFlowPositioned(Dictionary<string, string> styleMap)
+    private static bool IsOutOfFlowPositioned(StyleMap styleMap)
     {
         var position = GetPosition(styleMap);
         return string.Equals(position, "absolute", StringComparison.OrdinalIgnoreCase) ||
                string.Equals(position, "fixed", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static bool HasExplicitZIndex(Dictionary<string, string> styleMap)
+    private static bool HasExplicitZIndex(StyleMap styleMap)
     {
         if (!styleMap.TryGetValue("z-index", out var value) || string.IsNullOrWhiteSpace(value))
         {
@@ -10280,10 +10332,10 @@ public sealed partial class HtmlRenderer
         return HasExplicitZIndex(styleMap) && ParseZIndex(styleMap) < 0;
     }
 
-    private static bool IsStickyPositioned(Dictionary<string, string> styleMap) =>
+    private static bool IsStickyPositioned(StyleMap styleMap) =>
         string.Equals(GetPosition(styleMap), "sticky", StringComparison.OrdinalIgnoreCase);
 
-    private static int ParseZIndex(Dictionary<string, string> styleMap)
+    private static int ParseZIndex(StyleMap styleMap)
     {
         if (!styleMap.TryGetValue("z-index", out var value) || string.IsNullOrWhiteSpace(value))
         {
@@ -10305,7 +10357,7 @@ public sealed partial class HtmlRenderer
     /// <param name="styleMap">The styles of the box.</param>
     /// <param name="element">The element of the box.</param>
     /// <param name="paddingBase">The width paddings in percent (all four of them) refer to.</param>
-    private static BoxStyle ResolveBoxStyle(Dictionary<string, string> styleMap, IElement element, float paddingBase = 0f)
+    private static BoxStyle ResolveBoxStyle(StyleMap styleMap, IElement element, float paddingBase = 0f)
     {
         var margin = new EdgeSizes(
             Top: ParseLength(styleMap, "margin-top", 0f, 0f, allowAuto: false),
@@ -10313,30 +10365,13 @@ public sealed partial class HtmlRenderer
             Bottom: ParseLength(styleMap, "margin-bottom", 0f, 0f, allowAuto: false),
             Left: ParseLength(styleMap, "margin-left", 0f, 0f, allowAuto: true));
 
-        var padding = new EdgeSizes(
-            Top: ParseLength(styleMap, "padding-top", paddingBase, 0f, allowAuto: false),
-            Right: ParseLength(styleMap, "padding-right", paddingBase, 0f, allowAuto: false),
-            Bottom: ParseLength(styleMap, "padding-bottom", paddingBase, 0f, allowAuto: false),
-            Left: ParseLength(styleMap, "padding-left", paddingBase, 0f, allowAuto: false));
-
-        var borderWidth = new EdgeSizes(
-            Top: ParseLength(styleMap, "border-top-width", 0f, 0f, allowAuto: false),
-            Right: ParseLength(styleMap, "border-right-width", 0f, 0f, allowAuto: false),
-            Bottom: ParseLength(styleMap, "border-bottom-width", 0f, 0f, allowAuto: false),
-            Left: ParseLength(styleMap, "border-left-width", 0f, 0f, allowAuto: false));
-
-        var borderStyle = ResolveBorderStyles(styleMap);
-
-        borderWidth = ApplyBorderStyleToWidths(borderWidth, borderStyle, snap: !styleMap.ContainsKey(CollapsedBordersMarker));
+        var padding = ResolvePaddings(styleMap, paddingBase);
+        var (borderWidth, borderStyle) = ResolveBorderWidths(styleMap);
 
         var backgroundColor = ParseColor(styleMap.TryGetValue("background-color", out var background) ? background : null, RenderColor.Transparent);
         var backgroundLayers = ParseBackgroundLayers(styleMap, element);
         RenderPaint backgroundPaint = backgroundLayers.Count > 0 ? backgroundLayers[0].Paint : new RenderColorPaint(backgroundColor);
-        var borderColor = new EdgeBorderColor(
-            Top: ParseColor(styleMap.TryGetValue("border-top-color", out var topColor) ? topColor : null, RenderColor.Black),
-            Right: ParseColor(styleMap.TryGetValue("border-right-color", out var rightColor) ? rightColor : null, RenderColor.Black),
-            Bottom: ParseColor(styleMap.TryGetValue("border-bottom-color", out var bottomColor) ? bottomColor : null, RenderColor.Black),
-            Left: ParseColor(styleMap.TryGetValue("border-left-color", out var leftColor) ? leftColor : null, RenderColor.Black));
+        var borderColor = ResolveBorderColors(styleMap);
 
         var borderRadius = ResolveBorderRadii(styleMap, float.NaN, float.NaN);
 
@@ -10344,6 +10379,38 @@ public sealed partial class HtmlRenderer
 
         return new BoxStyle(margin, padding, borderWidth, borderStyle, backgroundPaint, borderColor, borderRadius, boxShadows, backgroundColor, backgroundLayers);
     }
+
+    /// <summary>The paddings of <see cref="ResolveBoxStyle"/>, for what needs no more of the box.</summary>
+    private static EdgeSizes ResolvePaddings(StyleMap styleMap, float paddingBase = 0f) =>
+        new(
+            Top: ParseLength(styleMap, "padding-top", paddingBase, 0f, allowAuto: false),
+            Right: ParseLength(styleMap, "padding-right", paddingBase, 0f, allowAuto: false),
+            Bottom: ParseLength(styleMap, "padding-bottom", paddingBase, 0f, allowAuto: false),
+            Left: ParseLength(styleMap, "padding-left", paddingBase, 0f, allowAuto: false));
+
+    /// <summary>
+    /// The border widths and styles of <see cref="ResolveBoxStyle"/>, for what needs no more of the
+    /// box (an intrinsic width, a collapsed grid line): a width is 0 without a painted style.
+    /// </summary>
+    private static (EdgeSizes Widths, EdgeBorderStyle Styles) ResolveBorderWidths(StyleMap styleMap)
+    {
+        var borderWidth = new EdgeSizes(
+            Top: ParseLength(styleMap, "border-top-width", 0f, 0f, allowAuto: false),
+            Right: ParseLength(styleMap, "border-right-width", 0f, 0f, allowAuto: false),
+            Bottom: ParseLength(styleMap, "border-bottom-width", 0f, 0f, allowAuto: false),
+            Left: ParseLength(styleMap, "border-left-width", 0f, 0f, allowAuto: false));
+
+        var borderStyle = ResolveBorderStyles(styleMap);
+        return (ApplyBorderStyleToWidths(borderWidth, borderStyle, snap: !styleMap.ContainsKey(CollapsedBordersMarker)), borderStyle);
+    }
+
+    /// <summary>The border colors of <see cref="ResolveBoxStyle"/>.</summary>
+    private static EdgeBorderColor ResolveBorderColors(StyleMap styleMap) =>
+        new(
+            Top: ParseColor(styleMap.TryGetValue("border-top-color", out var topColor) ? topColor : null, RenderColor.Black),
+            Right: ParseColor(styleMap.TryGetValue("border-right-color", out var rightColor) ? rightColor : null, RenderColor.Black),
+            Bottom: ParseColor(styleMap.TryGetValue("border-bottom-color", out var bottomColor) ? bottomColor : null, RenderColor.Black),
+            Left: ParseColor(styleMap.TryGetValue("border-left-color", out var leftColor) ? leftColor : null, RenderColor.Black));
 
     /// <summary>
     /// Parses a `box-shadow` value into its comma-separated layers, in CSS authoring order
@@ -10492,7 +10559,7 @@ public sealed partial class HtmlRenderer
     /// its width, vertical against its height), so it only resolves once the box size is known;
     /// before that (<see cref="float.NaN"/> sizes) it counts as zero.
     /// </summary>
-    private static RenderCornerRadii ResolveBorderRadii(Dictionary<string, string> styleMap, float borderBoxWidth, float borderBoxHeight)
+    private static RenderCornerRadii ResolveBorderRadii(StyleMap styleMap, float borderBoxWidth, float borderBoxHeight)
     {
         var (topLeftX, topLeftY) = ParseCornerRadius(styleMap, "border-top-left-radius", borderBoxWidth, borderBoxHeight);
         var (topRightX, topRightY) = ParseCornerRadius(styleMap, "border-top-right-radius", borderBoxWidth, borderBoxHeight);
@@ -10510,7 +10577,7 @@ public sealed partial class HtmlRenderer
     /// Parses one corner's computed radius: one value (circular) or two (horizontal, then
     /// vertical, for an elliptical corner).
     /// </summary>
-    private static (float X, float Y) ParseCornerRadius(Dictionary<string, string> styleMap, string propertyName, float borderBoxWidth, float borderBoxHeight)
+    private static (float X, float Y) ParseCornerRadius(StyleMap styleMap, string propertyName, float borderBoxWidth, float borderBoxHeight)
     {
         if (!styleMap.TryGetValue(propertyName, out var value) || string.IsNullOrWhiteSpace(value))
         {
@@ -10542,7 +10609,7 @@ public sealed partial class HtmlRenderer
         return Math.Max(0f, ParseLengthValue(token, 0f, allowAuto: false));
     }
 
-    private static EdgeBorderStyle ResolveBorderStyles(Dictionary<string, string> styleMap)
+    private static EdgeBorderStyle ResolveBorderStyles(StyleMap styleMap)
     {
         var top = styleMap.TryGetValue("border-top-style", out var topStyle)
             ? ParseBorderStyleToken(topStyle)
@@ -10613,21 +10680,21 @@ public sealed partial class HtmlRenderer
 
     
 
-    private static string GetPosition(Dictionary<string, string> styleMap)
+    private static string GetPosition(StyleMap styleMap)
     {
         return styleMap.TryGetValue("position", out var position)
             ? position.Trim().ToLowerInvariant()
             : string.Empty;
     }
 
-    private static string GetFloat(Dictionary<string, string> styleMap)
+    private static string GetFloat(StyleMap styleMap)
     {
         return styleMap.TryGetValue("float", out var value)
             ? value.Trim().ToLowerInvariant()
             : string.Empty;
     }
 
-    private static string GetClear(Dictionary<string, string> styleMap)
+    private static string GetClear(StyleMap styleMap)
     {
         return styleMap.TryGetValue("clear", out var value)
             ? value.Trim().ToLowerInvariant()
@@ -10641,7 +10708,7 @@ public sealed partial class HtmlRenderer
     /// </summary>
     private static float ResolveOutOfFlowAutoContentWidth(
         ElementRenderNode node,
-        Dictionary<string, string> styleMap,
+        StyleMap styleMap,
         bool isFixed,
         bool isAbsolute,
         float flowContainingWidth,
@@ -10679,13 +10746,13 @@ public sealed partial class HtmlRenderer
         string.Equals(element.LocalName, "button", StringComparison.OrdinalIgnoreCase) &&
         string.Equals(element.NamespaceUri, "http://www.w3.org/1999/xhtml", StringComparison.Ordinal);
 
-    private static bool IsBorderBox(Dictionary<string, string> styleMap)
+    private static bool IsBorderBox(StyleMap styleMap)
     {
         return styleMap.TryGetValue("box-sizing", out var value) &&
             string.Equals(value.Trim(), "border-box", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static void PaintOutline(DisplayList displayList, Dictionary<string, string> styleMap, float x, float y, float width, float height)
+    private static void PaintOutline(DisplayList displayList, StyleMap styleMap, float x, float y, float width, float height)
     {
         if (!styleMap.TryGetValue("outline-width", out var outlineWidthRaw) ||
             !styleMap.TryGetValue("outline-style", out var outlineStyleRaw))
@@ -10783,11 +10850,11 @@ public sealed partial class HtmlRenderer
         string.Equals(element.LocalName, "input", StringComparison.OrdinalIgnoreCase) &&
         string.Equals(element.GetAttribute("type")?.Trim(), "image", StringComparison.OrdinalIgnoreCase);
 
-    private static bool TryResolveReplacedElementImage(ElementRenderNode node, Dictionary<string, string> styleMap, float containingWidth, float x, float y, LayoutContext context, out RenderedImage? image, out RenderRect rect, out RenderRect? clipRect, float heightReference = float.NaN, (float Width, float Height)? usedSize = null) =>
+    private static bool TryResolveReplacedElementImage(ElementRenderNode node, StyleMap styleMap, float containingWidth, float x, float y, LayoutContext context, out RenderedImage? image, out RenderRect rect, out RenderRect? clipRect, float heightReference = float.NaN, (float Width, float Height)? usedSize = null) =>
         TryResolveImage(node, styleMap, containingWidth, x, y, context, heightReference, usedSize, out image, out rect, out clipRect) ||
         TryResolveInlineSvg(node, styleMap, containingWidth, x, y, heightReference, usedSize, out image, out rect, out clipRect);
 
-    private static bool TryResolveImage(ElementRenderNode node, Dictionary<string, string> styleMap, float containingWidth, float x, float y, LayoutContext context, float heightReference, (float Width, float Height)? usedSize, out RenderedImage? image, out RenderRect rect, out RenderRect? clipRect)
+    private static bool TryResolveImage(ElementRenderNode node, StyleMap styleMap, float containingWidth, float x, float y, LayoutContext context, float heightReference, (float Width, float Height)? usedSize, out RenderedImage? image, out RenderRect rect, out RenderRect? clipRect)
     {
         image = null;
         rect = default;
@@ -10864,7 +10931,7 @@ public sealed partial class HtmlRenderer
         element is ILoadableElement { CurrentDownload.Target: { } target } && element.Owner is { } document &&
         string.Equals(new Url(document.BaseUrl, url).Href, target.Href, StringComparison.Ordinal);
 
-    private static bool TryResolveInlineSvg(ElementRenderNode node, Dictionary<string, string> styleMap, float containingWidth, float x, float y, float heightReference, (float Width, float Height)? usedSize, out RenderedImage? image, out RenderRect rect, out RenderRect? clipRect)
+    private static bool TryResolveInlineSvg(ElementRenderNode node, StyleMap styleMap, float containingWidth, float x, float y, float heightReference, (float Width, float Height)? usedSize, out RenderedImage? image, out RenderRect rect, out RenderRect? clipRect)
     {
         image = null;
         rect = default;
@@ -10910,7 +10977,7 @@ public sealed partial class HtmlRenderer
     /// of an element that is laid out already, or else in the size its styles and image give it.
     /// A percentage height is of <paramref name="heightReference"/>, and is auto without one.
     /// </summary>
-    private static bool TryResolveReplacedElementRect(CachedImageResource imageResource, Dictionary<string, string> styleMap, float containingWidth, float x, float y, float heightReference, (float Width, float Height)? usedSize, out RenderedImage? image, out RenderRect rect, out RenderRect? clipRect, string? initialFit = null)
+    private static bool TryResolveReplacedElementRect(CachedImageResource imageResource, StyleMap styleMap, float containingWidth, float x, float y, float heightReference, (float Width, float Height)? usedSize, out RenderedImage? image, out RenderRect rect, out RenderRect? clipRect, string? initialFit = null)
     {
         image = null;
         rect = default;
@@ -10981,10 +11048,10 @@ public sealed partial class HtmlRenderer
     /// The min/max sizes of a replaced element; a percentage height has no definite reference
     /// here, so it does not constrain.
     /// </summary>
-    private static (float MinWidth, float MaxWidth, float MinHeight, float MaxHeight) ResolveReplacedSizeConstraints(Dictionary<string, string> styleMap, float containingWidth)
+    private static (float MinWidth, float MaxWidth, float MinHeight, float MaxHeight) ResolveReplacedSizeConstraints(StyleMap styleMap, float containingWidth)
     {
         static float OrDefault(float value, float fallback) => float.IsNaN(value) ? fallback : value;
-        static bool IsPercentage(Dictionary<string, string> styleMap, string property) =>
+        static bool IsPercentage(StyleMap styleMap, string property) =>
             styleMap.TryGetValue(property, out var value) && IsPercentageValue(value);
 
         var minWidth = OrDefault(ParseLength(styleMap, "min-width", containingWidth, float.NaN, allowAuto: true), 0f);
@@ -11072,7 +11139,7 @@ public sealed partial class HtmlRenderer
     /// existing `PushClip`/`PopClip` display-list primitives as the single place clip painting
     /// itself is implemented.
     /// </summary>
-    private static (RenderRect PaintRect, bool NeedsClip) ResolveObjectFitRect(RenderRect box, float naturalWidth, float naturalHeight, Dictionary<string, string> styleMap, string initialFit)
+    private static (RenderRect PaintRect, bool NeedsClip) ResolveObjectFitRect(RenderRect box, float naturalWidth, float naturalHeight, StyleMap styleMap, string initialFit)
     {
         var objectFit = styleMap.TryGetValue("object-fit", out var fitValue) ? fitValue.Trim().ToLowerInvariant() : initialFit;
 
@@ -11117,7 +11184,7 @@ public sealed partial class HtmlRenderer
     /// an identical grammar, differing only in their CSS initial value: `background-position`
     /// defaults to `0% 0%` (top-left) while `object-position` defaults to `50% 50%` (centered).
     /// </summary>
-    private static (float PositionXFraction, float PositionXOffset, float PositionYFraction, float PositionYOffset) ParseObjectPosition(Dictionary<string, string> styleMap)
+    private static (float PositionXFraction, float PositionXOffset, float PositionYFraction, float PositionYOffset) ParseObjectPosition(StyleMap styleMap)
     {
         var center = new RenderBackgroundPositionComponent(0.5f, 0f);
 
@@ -11214,7 +11281,7 @@ public sealed partial class HtmlRenderer
         var styleCollection = GetSvgStyleCollection(window);
         // the same as ComputeCurrentStyle, which would gather (and index) all style rules once more
         var rootStyle = ComputeStyle(styleCollection, svgRoot);
-        var inherited = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var inherited = new StyleMap();
 
         foreach (var property in SvgPresentationProperties)
         {
@@ -11233,7 +11300,7 @@ public sealed partial class HtmlRenderer
             // Only what the page declares on the element itself: inherited values must not beat
             // the element's own presentation attributes (GetDeclarations merges in the ancestors).
             var cascaded = styleCollection.ComputeExplicitStyle(element);
-            Dictionary<string, string>? values = null;
+            StyleMap? values = null;
 
             foreach (var property in SvgPresentationProperties)
             {
@@ -11247,7 +11314,7 @@ public sealed partial class HtmlRenderer
 
                 if (!string.IsNullOrWhiteSpace(value))
                 {
-                    (values ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase))[property] = value;
+                    (values ??= new StyleMap())[property] = value;
                 }
             }
 
@@ -11634,7 +11701,7 @@ public sealed partial class HtmlRenderer
             }
         }
 
-        void AddLayerUrls(Dictionary<string, string> styleMap, string property)
+        void AddLayerUrls(StyleMap styleMap, string property)
         {
             if (!styleMap.TryGetValue(property, out var value) || !value.Contains("url(", StringComparison.OrdinalIgnoreCase))
             {
@@ -11816,7 +11883,7 @@ public sealed partial class HtmlRenderer
     private static readonly RenderColor FormControlAccentColor = new(26, 115, 232, 255);
 
     /// <summary>The element's `accent-color` (inherited), or the default for `auto`/unset.</summary>
-    private static RenderColor ResolveAccentColor(Dictionary<string, string> styleMap) =>
+    private static RenderColor ResolveAccentColor(StyleMap styleMap) =>
         styleMap.TryGetValue("accent-color", out var value) && !string.IsNullOrWhiteSpace(value) &&
         !value.Trim().Equals("auto", StringComparison.OrdinalIgnoreCase)
             ? ParseColor(value, FormControlAccentColor)
@@ -11976,7 +12043,7 @@ public sealed partial class HtmlRenderer
     /// for wider characters (the difference to the widest one) and a text area for its scrollbar,
     /// which stays part of the content box as long as no scrollbar is shown.
     /// </summary>
-    private static float ResolveTextControlWidth(FormControlKind kind, IElement element, Dictionary<string, string> styleMap, RenderTextStyle textStyle, LayoutContext context)
+    private static float ResolveTextControlWidth(FormControlKind kind, IElement element, StyleMap styleMap, RenderTextStyle textStyle, LayoutContext context)
     {
         if (context.TextMeasurer is not IFontMetricsMeasurer measurer)
         {
@@ -11993,7 +12060,7 @@ public sealed partial class HtmlRenderer
     /// <summary>
     /// The room a text area reserves for its vertical scrollbar: none if it can't get one.
     /// </summary>
-    private static float ResolveTextAreaScrollbarWidth(Dictionary<string, string> styleMap)
+    private static float ResolveTextAreaScrollbarWidth(StyleMap styleMap)
     {
         if (ResolveOverflowAxis(styleMap, "overflow-y") == "hidden")
         {
@@ -12027,7 +12094,7 @@ public sealed partial class HtmlRenderer
     private static void ApplyFormControlDefaults(
         FormControlKind kind,
         IElement element,
-        Dictionary<string, string> styleMap,
+        StyleMap styleMap,
         RenderTextStyle textStyle,
         LayoutContext context)
     {
@@ -12217,7 +12284,7 @@ public sealed partial class HtmlRenderer
     /// <summary>
     /// If `appearance: none` makes a control an ordinary box.
     /// </summary>
-    private static bool HasNoNativeAppearance(Dictionary<string, string> styleMap) =>
+    private static bool HasNoNativeAppearance(StyleMap styleMap) =>
         string.Equals(styleMap.GetValueOrDefault("appearance")?.Trim(), "none", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
@@ -13104,7 +13171,7 @@ public sealed partial class HtmlRenderer
     private static RenderTextStyle PaintListItemMarker(
         DisplayList displayList,
         IElement element,
-        Dictionary<string, string> styleMap,
+        StyleMap styleMap,
         RenderTextStyle textStyle,
         LayoutContext context,
         float borderBoxX,
@@ -13191,7 +13258,7 @@ public sealed partial class HtmlRenderer
     /// `hidden`. The longhand can always be read directly: AngleSharp.Css's `overflow` shorthand
     /// decomposes into `overflow-x`/`overflow-y` in its own computed style.
     /// </summary>
-    internal static (bool X, bool Y) ResolveOverflowClipAxes(Dictionary<string, string> styleMap) =>
+    internal static (bool X, bool Y) ResolveOverflowClipAxes(StyleMap styleMap) =>
         (IsClippingOverflowValue(ResolveOverflowAxis(styleMap, "overflow-x")),
          IsClippingOverflowValue(ResolveOverflowAxis(styleMap, "overflow-y")));
 
@@ -13199,7 +13266,7 @@ public sealed partial class HtmlRenderer
     /// Whether an element's `overflow` clips its content in any axis (see
     /// <see cref="ResolveOverflowClipAxes"/>).
     /// </summary>
-    private static bool ShouldClipOverflow(Dictionary<string, string> styleMap)
+    private static bool ShouldClipOverflow(StyleMap styleMap)
     {
         var (clipsX, clipsY) = ResolveOverflowClipAxes(styleMap);
         return clipsX || clipsY;
@@ -13225,7 +13292,7 @@ public sealed partial class HtmlRenderer
     /// `overflow-x`/`overflow-y` in its own computed style, so the longhand can always be
     /// read directly.
     /// </summary>
-    private static string ResolveOverflowAxis(Dictionary<string, string> styleMap, string longhandProperty) =>
+    private static string ResolveOverflowAxis(StyleMap styleMap, string longhandProperty) =>
         styleMap.TryGetValue(longhandProperty, out var axisValue) && !string.IsNullOrWhiteSpace(axisValue)
             ? axisValue.Trim().ToLowerInvariant()
             : "visible";
@@ -13238,7 +13305,7 @@ public sealed partial class HtmlRenderer
     // still correct, for an element given `display: list-item` explicitly (any other tag), which
     // that UA rule does not cover and which still computes an empty list-style-type - confirmed
     // empirically, not assumed.
-    private static string ResolveListStyleType(Dictionary<string, string> styleMap) =>
+    private static string ResolveListStyleType(StyleMap styleMap) =>
         styleMap.TryGetValue("list-style-type", out var value) && !string.IsNullOrWhiteSpace(value)
             ? value.Trim().ToLowerInvariant()
             : "disc";
@@ -13426,7 +13493,7 @@ public sealed partial class HtmlRenderer
     /// instance anywhere both create one too (per spec), which is also tracked here so it gets
     /// popped at the same point - otherwise it would permanently leak into every following sibling.
     /// </summary>
-    private static List<string> ApplyCounterDeclarations(Dictionary<string, string> styleMap, Dictionary<string, Stack<int>> counters)
+    private static List<string> ApplyCounterDeclarations(StyleMap styleMap, Dictionary<string, Stack<int>> counters)
     {
         var introduced = new List<string>();
 
@@ -13978,7 +14045,7 @@ public sealed partial class HtmlRenderer
     /// that a change of their style only paints them again (see LayoutSnapshot.TryRepaint). A
     /// transparent background still fills the box of flex and grid containers.
     /// </summary>
-    private static void PaintBoxDecorations(DisplayList displayList, LayoutContext context, Dictionary<string, string> styleMap, ElementRenderNode node, BoxStyle box, RenderRect borderBox, EdgeSizes border, EdgeSizes padding, bool fillsTransparentBackground, IReadOnlyList<DrawTextCommand>? textMask = null, (float Left, float Right)? borderGap = null) =>
+    private static void PaintBoxDecorations(DisplayList displayList, LayoutContext context, StyleMap styleMap, ElementRenderNode node, BoxStyle box, RenderRect borderBox, EdgeSizes border, EdgeSizes padding, bool fillsTransparentBackground, IReadOnlyList<DrawTextCommand>? textMask = null, (float Left, float Right)? borderGap = null) =>
         PaintBoxDecorations(displayList, context, styleMap, node.Ref, GetPaintKey(node), box, borderBox, border, padding, fillsTransparentBackground, HasNativeControlLook(styleMap, node, box), textMask, borderGap);
 
     /// <summary>
@@ -13988,7 +14055,7 @@ public sealed partial class HtmlRenderer
     internal static object GetPaintKey(ElementRenderNode node) =>
         node.Ref is IPseudoElement pseudo && node.Parent is { } host ? (host.Ref, pseudo.PseudoName) : node.Ref;
 
-    private static void PaintBoxDecorations(DisplayList displayList, LayoutContext context, Dictionary<string, string> styleMap, IElement element, object key, BoxStyle box, RenderRect borderBox, EdgeSizes border, EdgeSizes padding, bool fillsTransparentBackground, bool nativeControlLook = false, IReadOnlyList<DrawTextCommand>? textMask = null, (float Left, float Right)? borderGap = null)
+    private static void PaintBoxDecorations(DisplayList displayList, LayoutContext context, StyleMap styleMap, IElement element, object key, BoxStyle box, RenderRect borderBox, EdgeSizes border, EdgeSizes padding, bool fillsTransparentBackground, bool nativeControlLook = false, IReadOnlyList<DrawTextCommand>? textMask = null, (float Left, float Right)? borderGap = null)
     {
         var isAnchored = context.RecordsPaintAnchors && s_trialDepth == 0;
 
@@ -14084,7 +14151,7 @@ public sealed partial class HtmlRenderer
     /// runs of the box in <paramref name="textMask"/> the background shows only through their
     /// glyphs; without them it paints like `border-box`.
     /// </summary>
-    private static void PaintBoxBackground(DisplayList displayList, Dictionary<string, string> styleMap, BoxStyle box, float x, float y, float width, float height, EdgeSizes border, EdgeSizes padding, IReadOnlyList<DrawTextCommand>? textMask = null)
+    private static void PaintBoxBackground(DisplayList displayList, StyleMap styleMap, BoxStyle box, float x, float y, float width, float height, EdgeSizes border, EdgeSizes padding, IReadOnlyList<DrawTextCommand>? textMask = null)
     {
         var layers = box.BackgroundLayers ?? [];
 
@@ -14181,7 +14248,7 @@ public sealed partial class HtmlRenderer
     /// The text runs painted from <paramref name="start"/> on, which mask a background clipped to
     /// the text, or null when the box's background isn't.
     /// </summary>
-    private static List<DrawTextCommand>? CollectTextMask(Dictionary<string, string> styleMap, DisplayList displayList, int start)
+    private static List<DrawTextCommand>? CollectTextMask(StyleMap styleMap, DisplayList displayList, int start)
     {
         if (styleMap.GetValueOrDefault("background-clip")?.Contains("text", StringComparison.OrdinalIgnoreCase) != true)
         {
@@ -14227,7 +14294,7 @@ public sealed partial class HtmlRenderer
     /// The CSS mask layers of a box (`mask-image` with its companion properties), topmost first.
     /// Unlike backgrounds, masks are clipped to and positioned in the border box by default.
     /// </summary>
-    private static List<RenderMaskLayer> ResolveMaskLayers(Dictionary<string, string> styleMap, IElement element, float x, float y, float width, float height, EdgeSizes border, EdgeSizes padding, RenderCornerRadii radii)
+    private static List<RenderMaskLayer> ResolveMaskLayers(StyleMap styleMap, IElement element, float x, float y, float width, float height, EdgeSizes border, EdgeSizes padding, RenderCornerRadii radii)
     {
         var result = new List<RenderMaskLayer>();
 
@@ -14263,7 +14330,7 @@ public sealed partial class HtmlRenderer
     /// the look of the theme. Any other border or background, or `appearance: none`, makes it an
     /// ordinary box painted with its CSS border.
     /// </summary>
-    private static bool HasNativeControlLook(Dictionary<string, string> styleMap, ElementRenderNode node, BoxStyle box)
+    private static bool HasNativeControlLook(StyleMap styleMap, ElementRenderNode node, BoxStyle box)
     {
         // most boxes have no such border
         if (box.BorderWidth.Top != 2f || box.BorderStyle.Top is not (BorderStyleKind.Inset or BorderStyleKind.Outset))
@@ -14297,7 +14364,7 @@ public sealed partial class HtmlRenderer
     /// <summary>
     /// Paints a box's border: its `border-image` when it has one, else the styled border.
     /// </summary>
-    private static void PaintBoxBorder(DisplayList displayList, Dictionary<string, string> styleMap, IElement element, BoxStyle box, float x, float y, float width, float height)
+    private static void PaintBoxBorder(DisplayList displayList, StyleMap styleMap, IElement element, BoxStyle box, float x, float y, float width, float height)
     {
         if (ResolveBorderImage(styleMap, element, box.BorderWidth, width, height) is { } borderImage)
         {
@@ -14315,7 +14382,7 @@ public sealed partial class HtmlRenderer
     /// Resolves `border-image` (source, slice, width and repeat) for a box of the given size, or
     /// returns <see langword="null"/> when there is no usable source image.
     /// </summary>
-    private static RenderBorderImage? ResolveBorderImage(Dictionary<string, string> styleMap, IElement element, EdgeSizes borderWidths, float width, float height)
+    private static RenderBorderImage? ResolveBorderImage(StyleMap styleMap, IElement element, EdgeSizes borderWidths, float width, float height)
     {
         if (!styleMap.TryGetValue("border-image-source", out var source) || string.IsNullOrWhiteSpace(source))
         {
@@ -14370,7 +14437,7 @@ public sealed partial class HtmlRenderer
     /// of that side's border width), a length, a percentage of the box (width for left/right,
     /// height for top/bottom) or `auto` (the border width).
     /// </summary>
-    private static EdgeSizes ParseBorderImageEdges(Dictionary<string, string> styleMap, string propertyName, string initialValue, EdgeSizes borderWidths, float width, float height)
+    private static EdgeSizes ParseBorderImageEdges(StyleMap styleMap, string propertyName, string initialValue, EdgeSizes borderWidths, float width, float height)
     {
         var tokens = ExpandEdges(
             (styleMap.TryGetValue(propertyName, out var value) && !string.IsNullOrWhiteSpace(value) ? value : initialValue).Split(' ', StringSplitOptions.RemoveEmptyEntries),
@@ -14422,7 +14489,7 @@ public sealed partial class HtmlRenderer
         _ => RenderBorderImageRepeat.Stretch,
     };
 
-    private static RenderBlendMode ParseBlendMode(Dictionary<string, string> styleMap, string propertyName) =>
+    private static RenderBlendMode ParseBlendMode(StyleMap styleMap, string propertyName) =>
         ParseBlendModeKeyword(styleMap.TryGetValue(propertyName, out var value) ? value : null);
 
     private static RenderBlendMode ParseBlendModeKeyword(string? value)
@@ -14963,7 +15030,7 @@ public sealed partial class HtmlRenderer
     /// the one place that distinction gets resolved, so every other computation can stay unaware
     /// of `box-sizing` entirely, exactly as before.
     /// </summary>
-    private static float ResolveAuthoredDimension(Dictionary<string, string> styleMap, string propertyName, float relativeTo, float defaultValue, float borderAndPaddingSum)
+    private static float ResolveAuthoredDimension(StyleMap styleMap, string propertyName, float relativeTo, float defaultValue, float borderAndPaddingSum)
     {
         var specified = ParseLength(styleMap, propertyName, relativeTo, float.NaN, allowAuto: true);
 
@@ -14985,11 +15052,11 @@ public sealed partial class HtmlRenderer
     /// takes the given one only for an image that has none.
     /// </summary>
     // shortcut: assumes the replaced element's image has a ratio; an image still loading takes the given one in Chrome
-    private static bool KeepsNaturalRatio(IElement element, Dictionary<string, string> styleMap) =>
+    private static bool KeepsNaturalRatio(IElement element, StyleMap styleMap) =>
         IsReplacedElement(element) && styleMap.GetValueOrDefault("aspect-ratio")?.TrimStart().StartsWith("auto", StringComparison.OrdinalIgnoreCase) == true;
 
     private static float ResolveAspectRatioContentHeight(
-        Dictionary<string, string> styleMap,
+        StyleMap styleMap,
         float contentWidth,
         float horizontalBorderAndPadding,
         float verticalBorderAndPadding)
@@ -15017,7 +15084,7 @@ public sealed partial class HtmlRenderer
     /// authored at all). Shares the exact same ratio parsing as the height direction.
     /// </summary>
     private static float ResolveAspectRatioContentWidth(
-        Dictionary<string, string> styleMap,
+        StyleMap styleMap,
         float contentHeight,
         float horizontalBorderAndPadding,
         float verticalBorderAndPadding)
@@ -15046,7 +15113,7 @@ public sealed partial class HtmlRenderer
     /// here). Returns NaN when unset or malformed, the same "no override" signal every other
     /// aspect-ratio consumer already expects.
     /// </summary>
-    private static float ParseAspectRatio(Dictionary<string, string> styleMap)
+    private static float ParseAspectRatio(StyleMap styleMap)
     {
         if (!styleMap.TryGetValue("aspect-ratio", out var value) || string.IsNullOrWhiteSpace(value))
         {
@@ -15101,10 +15168,10 @@ public sealed partial class HtmlRenderer
     /// <summary>
     /// If an offset is `auto`, whether authored as such (e.g. through `inset: auto 0 0`) or not at all.
     /// </summary>
-    private static bool IsAutoOffset(Dictionary<string, string> styleMap, string propertyName) =>
+    private static bool IsAutoOffset(StyleMap styleMap, string propertyName) =>
         float.IsNaN(ParseLength(styleMap, propertyName, 0f, float.NaN, allowAuto: true));
 
-    private static float ParseLength(Dictionary<string, string> styleMap, string propertyName, float relativeTo, float defaultValue, bool allowAuto)
+    private static float ParseLength(StyleMap styleMap, string propertyName, float relativeTo, float defaultValue, bool allowAuto)
     {
         if (styleMap is StyleMap fastMap && fastMap.TryGetRawLength(propertyName, out var raw))
         {
@@ -15198,7 +15265,7 @@ public sealed partial class HtmlRenderer
     /// The value of a comma-separated layer property for layer <paramref name="index"/>; a list
     /// shorter than the number of layers repeats, as CSS specifies.
     /// </summary>
-    private static string? GetLayerValue(Dictionary<string, string> styleMap, string propertyName, int index)
+    private static string? GetLayerValue(StyleMap styleMap, string propertyName, int index)
     {
         if (!styleMap.TryGetValue(propertyName, out var value) || string.IsNullOrWhiteSpace(value))
         {
@@ -15213,7 +15280,7 @@ public sealed partial class HtmlRenderer
     /// The `background-image` layers, topmost first. A layer that is `none`, or whose image fails
     /// to load, paints nothing.
     /// </summary>
-    private static List<BackgroundLayer> ParseBackgroundLayers(Dictionary<string, string> styleMap, IElement element) =>
+    private static List<BackgroundLayer> ParseBackgroundLayers(StyleMap styleMap, IElement element) =>
         // nearly every box has no background image, and is asked for its box style several times a layout
         HasNoImageLayers(styleMap, "background-image")
             ? []
@@ -15224,7 +15291,7 @@ public sealed partial class HtmlRenderer
     /// unset or `none`. AngleSharp.Css computes the longhand of a `background: #fafafa` shorthand
     /// as `initial`, which is `none` too (and so is `unset`, as neither is inherited).
     /// </summary>
-    private static bool HasNoImageLayers(Dictionary<string, string> styleMap, string property) =>
+    private static bool HasNoImageLayers(StyleMap styleMap, string property) =>
         !styleMap.TryGetValue(property, out var images) ||
         string.IsNullOrWhiteSpace(images) ||
         IsNoImageKeyword(images.AsSpan().Trim());
@@ -15239,7 +15306,7 @@ public sealed partial class HtmlRenderer
     /// its own `-size`, `-position`, `-repeat`, `-clip`, `-origin` and (backgrounds only)
     /// `-blend-mode` taken from the matching item of those lists.
     /// </summary>
-    private static List<BackgroundLayer> ParseImageLayers(Dictionary<string, string> styleMap, IElement element, string prefix, Func<string, CachedImageResource?> loadImage)
+    private static List<BackgroundLayer> ParseImageLayers(StyleMap styleMap, IElement element, string prefix, Func<string, CachedImageResource?> loadImage)
     {
         var layers = new List<BackgroundLayer>();
 
@@ -15523,7 +15590,7 @@ public sealed partial class HtmlRenderer
     /// cut already established for SVG filter primitives and 3D transform functions elsewhere in
     /// this renderer.
     /// </summary>
-    private static RenderClipShape? ParseClipPath(Dictionary<string, string> styleMap, float boxWidth, float boxHeight)
+    private static RenderClipShape? ParseClipPath(StyleMap styleMap, float boxWidth, float boxHeight)
     {
         if (!styleMap.TryGetValue("clip-path", out var value) || string.IsNullOrWhiteSpace(value))
         {
@@ -15792,7 +15859,7 @@ public sealed partial class HtmlRenderer
     /// a deliberate, permanent scope cut, unrelated to any upstream bug.
     /// </summary>
     // `min-content`, `max-content` or `fit-content` as a size
-    private static string? GetContentSizeKeyword(Dictionary<string, string> styleMap, string property) =>
+    private static string? GetContentSizeKeyword(StyleMap styleMap, string property) =>
         styleMap.GetValueOrDefault(property)?.Trim().ToLowerInvariant() switch
         {
             "min-content" => "min-content",
@@ -15801,13 +15868,13 @@ public sealed partial class HtmlRenderer
             _ => null,
         };
 
-    internal static bool HasTransform(Dictionary<string, string> styleMap) =>
+    internal static bool HasTransform(StyleMap styleMap) =>
         styleMap.ContainsKey("transform") || styleMap.ContainsKey("translate") || styleMap.ContainsKey("rotate") || styleMap.ContainsKey("scale");
 
-    internal static RenderTransform2D ResolveTransform(Dictionary<string, string> styleMap, ElementLayoutMetrics metrics) =>
+    internal static RenderTransform2D ResolveTransform(StyleMap styleMap, ElementLayoutMetrics metrics) =>
         ParseCssTransform(styleMap, metrics.BorderBoxX, metrics.BorderBoxY, metrics.BorderBoxWidth, metrics.BorderBoxHeight, ParseLength(styleMap, "font-size", 16f, 16f, allowAuto: false));
 
-    private static RenderTransform2D ParseCssTransform(Dictionary<string, string> styleMap, float borderBoxX, float borderBoxY, float borderBoxWidth, float borderBoxHeight, float fontSize)
+    private static RenderTransform2D ParseCssTransform(StyleMap styleMap, float borderBoxX, float borderBoxY, float borderBoxWidth, float borderBoxHeight, float fontSize)
     {
         // The individual transform properties apply before `transform`, in the order translate,
         // rotate, scale (CSS Transforms 2), all around the same `transform-origin`.
@@ -15921,13 +15988,13 @@ public sealed partial class HtmlRenderer
         return any ? matrix : null;
     }
 
-    private static string[] GetIndividualTransformParts(Dictionary<string, string> styleMap, string propertyName) =>
+    private static string[] GetIndividualTransformParts(StyleMap styleMap, string propertyName) =>
         styleMap.TryGetValue(propertyName, out var value) && !string.IsNullOrWhiteSpace(value) && !string.Equals(value.Trim(), "none", StringComparison.OrdinalIgnoreCase)
             ? value.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries)
             : [];
 
     /// <summary>`translate: x [y [z]]` as the equivalent transform function.</summary>
-    private static string? ToTranslateFunction(Dictionary<string, string> styleMap)
+    private static string? ToTranslateFunction(StyleMap styleMap)
     {
         var parts = GetIndividualTransformParts(styleMap, "translate");
 
@@ -15941,7 +16008,7 @@ public sealed partial class HtmlRenderer
     }
 
     /// <summary>`rotate: [x | y | z | &lt;vector&gt;] angle` as the equivalent transform function.</summary>
-    private static string? ToRotateFunction(Dictionary<string, string> styleMap)
+    private static string? ToRotateFunction(StyleMap styleMap)
     {
         var parts = GetIndividualTransformParts(styleMap, "rotate");
 
@@ -15962,7 +16029,7 @@ public sealed partial class HtmlRenderer
     }
 
     /// <summary>`scale: x [y [z]]` as the equivalent transform function.</summary>
-    private static string? ToScaleFunction(Dictionary<string, string> styleMap)
+    private static string? ToScaleFunction(StyleMap styleMap)
     {
         var parts = GetIndividualTransformParts(styleMap, "scale");
 
@@ -16026,7 +16093,7 @@ public sealed partial class HtmlRenderer
     /// `background-position`'s (a position within the *remaining* space after subtracting the
     /// image's own size) - the two properties share a grammar but not a resolution formula.
     /// </summary>
-    private static (float X, float Y) ParseTransformOrigin(Dictionary<string, string> styleMap, float borderBoxWidth, float borderBoxHeight)
+    private static (float X, float Y) ParseTransformOrigin(StyleMap styleMap, float borderBoxWidth, float borderBoxHeight)
     {
         var xComponent = new RenderBackgroundPositionComponent(0.5f, 0f);
         var yComponent = new RenderBackgroundPositionComponent(0.5f, 0f);
@@ -16066,7 +16133,7 @@ public sealed partial class HtmlRenderer
     /// AngleSharp.Css computes it normally with nothing for this renderer to work around. The CSS
     /// initial value is `1` (fully opaque); a value outside `0..1` is clamped, per spec.
     /// </summary>
-    private static float ParseCssOpacity(Dictionary<string, string> styleMap)
+    private static float ParseCssOpacity(StyleMap styleMap)
     {
         if (!styleMap.TryGetValue("opacity", out var value) || string.IsNullOrWhiteSpace(value))
         {
@@ -16095,7 +16162,7 @@ public sealed partial class HtmlRenderer
     /// unsupported SVG `&lt;filter&gt;` primitive passes its input through unchanged in
     /// `SvgFilterBuilder` instead of breaking that chain.
     /// </summary>
-    private static IReadOnlyList<RenderFilterFunction> ParseCssFilter(Dictionary<string, string> styleMap, string propertyName = "filter")
+    private static IReadOnlyList<RenderFilterFunction> ParseCssFilter(StyleMap styleMap, string propertyName = "filter")
     {
         if (!styleMap.TryGetValue(propertyName, out var value) ||
             string.IsNullOrWhiteSpace(value) ||
@@ -17734,7 +17801,7 @@ public sealed partial class HtmlRenderer
         // `-webkit-text-fill-color` the glyphs are painted in; null for `currentcolor`, which is Color
         RenderColor? FillColor = null);
 
-    private static RenderColor? ResolveTextFillColor(Dictionary<string, string> styleMap, RenderColor? inherited) =>
+    private static RenderColor? ResolveTextFillColor(StyleMap styleMap, RenderColor? inherited) =>
         styleMap.GetValueOrDefault("-webkit-text-fill-color")?.Trim() is { Length: > 0 } fill
             ? fill.Equals("currentcolor", StringComparison.OrdinalIgnoreCase) ? null : ParseColor(fill, RenderColor.Black)
             : inherited;

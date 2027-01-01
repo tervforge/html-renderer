@@ -192,7 +192,7 @@ public sealed partial class HtmlRenderer
     /// multi-column pseudo-algorithm. Returns false when the box is not a multi-column container
     /// or ends up with a single column.
     /// </summary>
-    private static bool TryResolveColumnLayout(Dictionary<string, string> styleMap, float availableWidth, float fontSize, out ColumnLayout layout)
+    private static bool TryResolveColumnLayout(StyleMap styleMap, float availableWidth, float fontSize, out ColumnLayout layout)
     {
         layout = default;
 
@@ -249,7 +249,7 @@ public sealed partial class HtmlRenderer
     private static float LayoutMultiColumnChildren(
         IReadOnlyList<IRenderNode> children,
         ColumnLayout columns,
-        Dictionary<string, string> styleMap,
+        StyleMap styleMap,
         float contentX,
         float contentY,
         float specifiedContentHeight,
@@ -340,7 +340,7 @@ public sealed partial class HtmlRenderer
     private static float LayoutColumnSet(
         IReadOnlyList<IRenderNode> children,
         ColumnLayout columns,
-        Dictionary<string, string> styleMap,
+        StyleMap styleMap,
         float contentX,
         float top,
         float fillHeight,
@@ -796,7 +796,7 @@ public sealed partial class HtmlRenderer
         return segments;
     }
 
-    private static void PaintColumnRules(Dictionary<string, string> styleMap, int columnCount, ColumnLayout columns, float contentX, float contentY, float columnHeight, DisplayList displayList)
+    private static void PaintColumnRules(StyleMap styleMap, int columnCount, ColumnLayout columns, float contentX, float contentY, float columnHeight, DisplayList displayList)
     {
         if (columnCount <= 1 || columnHeight <= 0f ||
             !styleMap.TryGetValue("column-rule-style", out var ruleStyle) ||

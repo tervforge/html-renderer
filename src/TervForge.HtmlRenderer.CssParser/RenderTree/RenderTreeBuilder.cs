@@ -34,6 +34,7 @@ namespace TervForge.HtmlRenderer.CssParser.RenderTree
         // the explicit styles computed up front for RenderDocument (see ComputeExplicitStyles)
         private Dictionary<IElement, ICssStyleDeclaration>? _explicitStyles;
         private StyleCollection? _explicitStylesCollection;
+        private IPseudoElementFactory? _pseudoElementFactory;
 
         private RenderTreeBuilder(IWindow window)
         {
@@ -635,11 +636,25 @@ namespace TervForge.HtmlRenderer.CssParser.RenderTree
             Boolean partial,
             Action<ElementRenderNode, IList<IRenderNode>>? childrenBuilt = null)
         {
-            var pseudo = element.Pseudo(name);
-
             // Only a rule can declare `content`: without one that may match the pseudo-element
-            // (most elements have none) it has no box, and its style is not computed at all.
-            if (pseudo is null || !collection.GetIndex().MayDeclareContent(pseudo))
+            // (most elements have none) it has no box, and its style is not computed at all. The
+            // pseudo-elements of the default factory are matched by the rules of their host, so
+            // those are looked at before one is created.
+            var index = collection.GetIndex();
+            _pseudoElementFactory ??= _context.GetService<IPseudoElementFactory>();
+
+            // shortcut: a creator registered on the default factory is taken to make its pseudo-elements
+            // matched by their host's rules too, as all of its own do
+            var isDefault = _pseudoElementFactory?.GetType() == typeof(DefaultPseudoElementFactory);
+
+            if (isDefault && !index.MayDeclareContentOfHost(element))
+            {
+                return null;
+            }
+
+            var pseudo = _pseudoElementFactory?.Create(element, name);
+
+            if (pseudo is null || (!isDefault && !index.MayDeclareContent(pseudo)))
             {
                 return null;
             }

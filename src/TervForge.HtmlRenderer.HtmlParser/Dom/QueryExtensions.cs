@@ -304,9 +304,25 @@ public static class QueryExtensions
             {
                 if (rootElement.Owner is { } owner && owner.TryGetSubtree(rootElement, out var order, out var start, out var end))
                 {
+                    var localName = RequiredLocalName(selector);
+
+                    // the whole tree: only the elements of that name
+                    if (localName is not null && start == 0 && end == order.Length && owner.TryGetElementsByLocalName(localName) is { } named)
+                    {
+                        for (var j = 0; j < named.Length; j++)
+                        {
+                            if (selector.Match(named[j], scope))
+                            {
+                                result.Add(named[j]);
+                            }
+                        }
+
+                        continue;
+                    }
+
                     for (var j = start; j < end; j++)
                     {
-                        if (selector.Match(order[j], scope))
+                        if ((localName is null || localName.Isi(order[j].LocalName)) && selector.Match(order[j], scope))
                         {
                             result.Add(order[j]);
                         }
@@ -319,6 +335,15 @@ public static class QueryExtensions
             }
         }
     }
+
+    // The local name an element must have to match the selector: the type selector of its last compound, if any
+    private static String? RequiredLocalName(ISelector selector) => selector switch
+    {
+        TypeSelector type => type.TypeName,
+        CompoundSelector compound => compound.RequiredLocalName,
+        ComplexSelector { Length: > 0 } complex => RequiredLocalName(complex.GetSelector(complex.Length - 1)),
+        _ => null,
+    };
 
     // Pre-order over the child arrays themselves, which reads a node's children once instead of
     // finding each next sibling again from the parent as the tree enumerator does; recurses for

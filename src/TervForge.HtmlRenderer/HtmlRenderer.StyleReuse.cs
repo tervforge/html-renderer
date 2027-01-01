@@ -320,7 +320,7 @@ public sealed partial class HtmlRenderer
     /// copy of each was a large part of what a relayout allocated. A map taken from an earlier
     /// layout or shared with other elements is completed on a copy.
     /// </summary>
-    private static Dictionary<string, string> KeepCreatedStyleMap(LayoutContext context, IElement element, Dictionary<string, string> map, bool owned)
+    private static StyleMap KeepCreatedStyleMap(LayoutContext context, IElement element, StyleMap map, bool owned)
     {
         if (context.CreatedStyleMaps is not { } kept || map is not StyleMap created || element is IPseudoElement)
         {
@@ -345,5 +345,5 @@ public sealed partial class HtmlRenderer
     /// Keeps the map as it is for the later layout, if it is the one kept for it (see
     /// <see cref="KeepCreatedStyleMap"/>), before the map is changed in place.
     /// </summary>
-    private static void BeforeStyleMapChange(Dictionary<string, string> map) => (map as StyleMap)?.PreserveKept();
+    private static void BeforeStyleMapChange(StyleMap map) => (map as StyleMap)?.PreserveKept();
 }

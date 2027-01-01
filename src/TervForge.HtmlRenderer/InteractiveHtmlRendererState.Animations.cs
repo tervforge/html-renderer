@@ -33,15 +33,19 @@ internal sealed partial class InteractiveHtmlRendererState
     /// Follows the CSS transitions of an element whose style was computed for painting, to
     /// start the ones of properties whose values changed (e.g. by a script changing a class).
     /// </summary>
-    internal void ObserveTransitions(IElement element, ICssStyleDeclaration computedStyle, string? authoredTransform)
+    /// <param name="element">The element.</param>
+    /// <param name="computedStyle">Its computed style.</param>
+    /// <param name="authoredTransform">Its transform as authored.</param>
+    /// <param name="facts">What its style declares of transitions, if it was read already.</param>
+    internal void ObserveTransitions(IElement element, ICssStyleDeclaration computedStyle, string? authoredTransform, HtmlRenderer.MotionFacts? facts = null)
     {
         // what is not rendered has no transition, before or after (its values are forgotten)
-        if (element is IPseudoElement || IsNotRendered(computedStyle))
+        if (element is IPseudoElement || !(facts?.IsRendered ?? !IsNotRendered(computedStyle)))
         {
             return;
         }
 
-        if (CssTransitionTracker.HasTransition(computedStyle))
+        if (facts?.HasTransition ?? CssTransitionTracker.HasTransition(computedStyle))
         {
             var previousStyle = _lastFrameLayout?.GetComputedStyle(element);
             _transitionTracker.Observe(element, computedStyle, previousStyle is not null && !IsNotRendered(previousStyle) ? previousStyle : null, authoredTransform);

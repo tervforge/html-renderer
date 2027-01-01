@@ -23,6 +23,13 @@ namespace TervForge.HtmlRenderer.HtmlParser.Dom
         Url? BaseUrl { get; }
 
         /// <summary>
+        /// Gets or sets the object a script host keeps for this node, such as the node's wrapper in a JavaScript
+        /// engine, so that the host finds it without a table of its own. Nothing in the document reads it, and a
+        /// clone of the node starts without one.
+        /// </summary>
+        Object? ScriptWrapper { get; set; }
+
+        /// <summary>
         /// Gets a string containing the name of the Node. The structure of the
         /// name will differ with the name type. 
         /// </summary>

@@ -133,7 +133,7 @@ public sealed partial class HtmlRenderer
     /// The inline size of an orthogonal flow: the box's (logical) height when it has one, else
     /// shrink-to-fit against the viewport's extent along the flow's inline axis.
     /// </summary>
-    private static float ResolveOrthogonalInlineSize(ElementRenderNode node, Dictionary<string, string> styleMap, RenderTextStyle flowStyle, float specifiedHeight, float heightReference, float verticalBorderAndPadding, LayoutContext context)
+    private static float ResolveOrthogonalInlineSize(ElementRenderNode node, StyleMap styleMap, RenderTextStyle flowStyle, float specifiedHeight, float heightReference, float verticalBorderAndPadding, LayoutContext context)
     {
         var inlineSize = specifiedHeight;
 
@@ -182,7 +182,7 @@ public sealed partial class HtmlRenderer
         }
     }
 
-    private static bool IsItemContainer(Dictionary<string, string> styleMap) =>
+    private static bool IsItemContainer(StyleMap styleMap) =>
         IsFlexContainer(styleMap) || IsGridContainer(styleMap) ||
         GetDisplay(styleMap) is "table" or "inline-table";
 
@@ -269,7 +269,7 @@ public sealed partial class HtmlRenderer
     /// The block size of an orthogonal flow (its width, seen from the content around it), from a
     /// layout into a scratch list that records no metrics.
     /// </summary>
-    private static float MeasureOrthogonalBlockSize(ElementRenderNode element, Dictionary<string, string> styleMap, RenderTextStyle textStyle, float percentageBase, LayoutContext context)
+    private static float MeasureOrthogonalBlockSize(ElementRenderNode element, StyleMap styleMap, RenderTextStyle textStyle, float percentageBase, LayoutContext context)
     {
         var flowStyle = textStyle with { FlowMode = textStyle.WritingMode };
         var box = ResolveBoxStyle(styleMap, element.Ref);
@@ -299,7 +299,7 @@ public sealed partial class HtmlRenderer
     /// the logical ones the (always horizontal) layout reads: <c>width</c> is the block size,
     /// <c>margin-top</c> the block-start margin, and so on.
     /// </summary>
-    private static void RemapStyleMapToLogical(Dictionary<string, string> map, WritingModeKind system)
+    private static void RemapStyleMapToLogical(StyleMap map, WritingModeKind system)
     {
         BeforeStyleMapChange(map);
 

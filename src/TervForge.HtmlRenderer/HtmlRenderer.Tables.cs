@@ -38,11 +38,11 @@ public sealed partial class HtmlRenderer
 
     private sealed record TableColumnInfo(ElementRenderNode? Node, ElementRenderNode? Group);
 
-    private sealed class TableCellInfo(ElementRenderNode node, Dictionary<string, string> style, int row, int column, int rowSpan, int columnSpan)
+    private sealed class TableCellInfo(ElementRenderNode node, StyleMap style, int row, int column, int rowSpan, int columnSpan)
     {
         public ElementRenderNode Node { get; } = node;
 
-        public Dictionary<string, string> Style { get; } = style;
+        public StyleMap Style { get; } = style;
 
         public int Row { get; } = row;
 
@@ -86,7 +86,16 @@ public sealed partial class HtmlRenderer
         public required int ColumnCount { get; init; }
 
         public required bool CollapseBorders { get; init; }
+
+        /// <summary>
+        /// The backgrounds of the columns, column groups, rows and row groups, which every cell
+        /// in them paints (see <see cref="PaintTablePartBackgrounds"/>); null for a hidden part.
+        /// </summary>
+        public Dictionary<ElementRenderNode, PartBackground?> PartBackgrounds { get; } = new(ReferenceEqualityComparer.Instance);
     }
+
+    /// <summary>The background a table part paints behind each of its cells.</summary>
+    private sealed record PartBackground(RenderColor Color, IReadOnlyList<BackgroundLayer> Layers);
 
     /// <summary>
     /// The detached elements standing in for anonymous table boxes, so hit testing can skip them.
@@ -95,8 +104,32 @@ public sealed partial class HtmlRenderer
 
     private static bool IsAnonymousTableBox(IElement element) => s_anonymousTableBoxes.TryGetValue(element, out _);
 
-    private static string GetTableRole(IRenderNode node) =>
-        node is ElementRenderNode element ? element.ComputedStyle.GetDisplay()?.Trim().ToLowerInvariant() ?? string.Empty : string.Empty;
+    // the roles of the nodes while the anonymous boxes of a tree are built, which reads each node's
+    // as the box of its parent and as one of its own
+    [ThreadStatic]
+    private static Dictionary<IRenderNode, string>? t_tableRoles;
+
+    private static string GetTableRole(IRenderNode node)
+    {
+        if (node is not ElementRenderNode element)
+        {
+            return string.Empty;
+        }
+
+        if (t_tableRoles is { } roles)
+        {
+            if (!roles.TryGetValue(node, out var known))
+            {
+                roles[node] = known = ReadTableRole(element);
+            }
+
+            return known;
+        }
+
+        return ReadTableRole(element);
+
+        static string ReadTableRole(ElementRenderNode element) => element.ComputedStyle.GetDisplay()?.Trim().ToLowerInvariant() ?? string.Empty;
+    }
 
     private static bool IsRowGroupRole(string role) => role is "table-row-group" or "table-header-group" or "table-footer-group";
 
@@ -128,6 +161,26 @@ public sealed partial class HtmlRenderer
     /// </summary>
     private static void BuildAnonymousTableBoxes(IRenderNode node)
     {
+        if (t_tableRoles is not null)
+        {
+            BuildAnonymousTableBoxesUnder(node);
+            return;
+        }
+
+        t_tableRoles = new Dictionary<IRenderNode, string>(ReferenceEqualityComparer.Instance);
+
+        try
+        {
+            BuildAnonymousTableBoxesUnder(node);
+        }
+        finally
+        {
+            t_tableRoles = null;
+        }
+    }
+
+    private static void BuildAnonymousTableBoxesUnder(IRenderNode node)
+    {
         if (node is ElementRenderNode element && element.Children is List<IRenderNode> children)
         {
             BuildAnonymousTableBoxes(element, children);
@@ -135,7 +188,7 @@ public sealed partial class HtmlRenderer
 
         foreach (var child in node.Children)
         {
-            BuildAnonymousTableBoxes(child);
+            BuildAnonymousTableBoxesUnder(child);
         }
     }
 
@@ -184,11 +237,22 @@ public sealed partial class HtmlRenderer
     /// </summary>
     private static void WrapMissingChildren(ElementRenderNode parent, List<IRenderNode> children, Func<IRenderNode, bool> isMisplaced, string display)
     {
+        // most tables are well-formed already
+        if (!children.Any(isMisplaced))
+        {
+            return;
+        }
+
         var result = new List<IRenderNode>(children.Count);
         var run = new List<IRenderNode>();
 
         void Flush()
         {
+            if (run.Count == 0)
+            {
+                return;
+            }
+
             if (run.All(IsTableNeutral))
             {
                 result.AddRange(run.Where(node => node is not TextRenderNode));
@@ -290,7 +354,7 @@ public sealed partial class HtmlRenderer
     private static bool HasDisplay(ElementRenderNode node, string display) =>
         string.Equals(node.ComputedStyle.GetDisplay()?.Trim(), display, StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsTableDisplay(Dictionary<string, string> styleMap) =>
+    private static bool IsTableDisplay(StyleMap styleMap) =>
         GetDisplay(styleMap)?.Trim().ToLowerInvariant() is "table" or "inline-table";
 
     /// <summary>
@@ -488,16 +552,16 @@ public sealed partial class HtmlRenderer
     /// its outer lines, written straight into their style maps; the lines themselves are painted
     /// by <see cref="PaintCollapsedBorders"/>, so those borders are made transparent.
     /// </summary>
-    private static void ResolveCollapsedBorders(ElementRenderNode table, Dictionary<string, string> tableStyle, TableStructure structure, LayoutContext context)
+    private static void ResolveCollapsedBorders(ElementRenderNode table, StyleMap tableStyle, TableStructure structure, LayoutContext context)
     {
         var rowCount = structure.Rows.Count;
         var columnCount = structure.ColumnCount;
         var grid = new TableCellInfo?[rowCount, columnCount];
-        var boxes = new Dictionary<TableCellInfo, BoxStyle>(structure.Cells.Count, ReferenceEqualityComparer.Instance);
+        var boxes = new Dictionary<TableCellInfo, BorderSides>(structure.Cells.Count, ReferenceEqualityComparer.Instance);
 
         foreach (var cell in structure.Cells)
         {
-            boxes[cell] = ResolveBoxStyle(cell.Style, cell.Node.Ref);
+            boxes[cell] = ResolveBorderSides(cell.Style);
 
             for (var row = cell.Row; row < cell.Row + cell.RowSpan; row++)
             {
@@ -508,11 +572,27 @@ public sealed partial class HtmlRenderer
             }
         }
 
-        var tableBox = ResolveBoxStyle(tableStyle, table.Ref);
+        var tableBox = ResolveBorderSides(tableStyle);
         // a row's borders take part as well, after its cells' (CSS 2.1 17.6.2.1), e.g. Tailwind's `divide-y`
-        var rowBoxes = structure.Rows.Select(row => ResolveBoxStyle(GetOrCreateStyleMap(context, row.Node.Ref, row.Node.ComputedStyle), row.Node.Ref)).ToArray();
-        // then the row groups' and the columns' (and column groups'), e.g. Tailwind's `divide-y` on a thead
-        BoxStyle? PartBox(ElementRenderNode? node) => node is null ? null : ResolveBoxStyle(GetOrCreateStyleMap(context, node.Ref, node.ComputedStyle), node.Ref);
+        var rowBoxes = structure.Rows.Select(row => ResolveBorderSides(GetOrCreateStyleMap(context, row.Node.Ref, row.Node.ComputedStyle))).ToArray();
+        // then the row groups' and the columns' (and column groups'), e.g. Tailwind's `divide-y` on a thead;
+        // a group is asked for by each of its rows
+        var partBoxes = new Dictionary<ElementRenderNode, BorderSides>(ReferenceEqualityComparer.Instance);
+        BorderSides? PartBox(ElementRenderNode? node)
+        {
+            if (node is null)
+            {
+                return null;
+            }
+
+            if (!partBoxes.TryGetValue(node, out var sides))
+            {
+                sides = ResolveBorderSides(GetOrCreateStyleMap(context, node.Ref, node.ComputedStyle));
+                partBoxes[node] = sides;
+            }
+
+            return sides;
+        }
         var groupBoxes = structure.Rows.Select(row => PartBox(row.Group)).ToArray();
         var columnParts = Enumerable.Range(0, columnCount)
             .Select(column => column < structure.Columns.Count ? structure.Columns[column] : null)
@@ -520,7 +600,7 @@ public sealed partial class HtmlRenderer
         var columnBoxes = columnParts.Select(part => PartBox(part?.Node)).ToArray();
         var columnGroupBoxes = columnParts.Select(part => PartBox(part?.Group)).ToArray();
 
-        static void AddSide(List<(float Width, BorderStyleKind Style, RenderColor Color)> line, BoxStyle? part, int side)
+        static void AddSide(List<(float Width, BorderStyleKind Style, RenderColor Color)> line, BorderSides? part, int side)
         {
             if (part is { } box)
             {
@@ -757,6 +837,15 @@ public sealed partial class HtmlRenderer
         }
     }
 
+    /// <summary>The borders of a box that take part in the collapsed grid lines of its table.</summary>
+    private readonly record struct BorderSides(EdgeSizes BorderWidth, EdgeBorderStyle BorderStyle, EdgeBorderColor BorderColor);
+
+    private static BorderSides ResolveBorderSides(StyleMap styleMap)
+    {
+        var (widths, styles) = ResolveBorderWidths(styleMap);
+        return new BorderSides(widths, styles, ResolveBorderColors(styleMap));
+    }
+
     private static (float Width, RenderColor Color) ResolveCollapsedLine(List<(float Width, BorderStyleKind Style, RenderColor Color)> candidates)
     {
         var width = 0f;
@@ -791,7 +880,7 @@ public sealed partial class HtmlRenderer
     private static readonly string[] CollapsedColorNames = ["border-top-color", "border-right-color", "border-bottom-color", "border-left-color"];
     private static readonly string[] CollapsedPaddingNames = ["padding-top", "padding-right", "padding-bottom", "padding-left"];
 
-    private static void OverrideCollapsedBorder(Dictionary<string, string> styleMap, int side, float width, Dictionary<float, string> lengths)
+    private static void OverrideCollapsedBorder(StyleMap styleMap, int side, float width, Dictionary<float, string> lengths)
     {
         BeforeStyleMapChange(styleMap);
         styleMap[CollapsedBordersMarker] = "1";
@@ -808,7 +897,7 @@ public sealed partial class HtmlRenderer
         styleMap[CollapsedColorNames[side]] = "transparent";
     }
 
-    private static void OverrideStyleLength(Dictionary<string, string> styleMap, string propertyName, float pixels)
+    private static void OverrideStyleLength(StyleMap styleMap, string propertyName, float pixels)
     {
         BeforeStyleMapChange(styleMap);
         styleMap[propertyName] = FormatStyleLength(pixels);
@@ -821,7 +910,7 @@ public sealed partial class HtmlRenderer
     /// <c>border-spacing</c> (one value for both axes, or horizontal then vertical). It only
     /// applies in the separated border model.
     /// </summary>
-    private static (float Horizontal, float Vertical) ParseBorderSpacing(Dictionary<string, string> styleMap)
+    private static (float Horizontal, float Vertical) ParseBorderSpacing(StyleMap styleMap)
     {
         if (!styleMap.TryGetValue("border-spacing", out var value) || string.IsNullOrWhiteSpace(value))
         {
@@ -839,7 +928,7 @@ public sealed partial class HtmlRenderer
     /// table cell. On inline content the same property shifts the text instead, which is what
     /// <see cref="ParseVerticalAlign"/> handles. Unset is the initial value, <c>baseline</c>.
     /// </summary>
-    private static CellVerticalAlign ParseCellVerticalAlign(Dictionary<string, string> styleMap)
+    private static CellVerticalAlign ParseCellVerticalAlign(StyleMap styleMap)
     {
         if (!styleMap.TryGetValue("vertical-align", out var value) || string.IsNullOrWhiteSpace(value))
         {
@@ -864,8 +953,7 @@ public sealed partial class HtmlRenderer
             style = ResolveTextStyle(GetOrCreateStyleMap(context, group.Ref, group.ComputedStyle), style, context);
         }
 
-        style = ResolveTextStyle(GetOrCreateStyleMap(context, row.Node.Ref, row.Node.ComputedStyle), style, context);
-        return WithoutVerticalAlign(style);
+        return ResolveTextStyleWithoutVerticalAlign(GetOrCreateStyleMap(context, row.Node.Ref, row.Node.ComputedStyle), style, context);
     }
 
     /// <summary>
@@ -875,11 +963,12 @@ public sealed partial class HtmlRenderer
     private static IntrinsicWidths ComputeCellIntrinsicWidths(TableCellInfo cell, RenderTextStyle rowTextStyle, float percentageBase, LayoutContext context)
     {
         var style = cell.Style;
-        var textStyle = WithoutVerticalAlign(ResolveTextStyle(style, rowTextStyle, context));
-        var box = ResolveBoxStyle(style, cell.Node.Ref);
-        var extras = box.BorderWidth.Left + box.BorderWidth.Right +
-                     ParseLength(style, "padding-left", percentageBase, box.Padding.Left, allowAuto: false) +
-                     ParseLength(style, "padding-right", percentageBase, box.Padding.Right, allowAuto: false);
+        var textStyle = ResolveTextStyleWithoutVerticalAlign(style, rowTextStyle, context);
+        var borderWidth = ResolveBorderWidths(style).Widths;
+        var padding = ResolvePaddings(style);
+        var extras = borderWidth.Left + borderWidth.Right +
+                     ParseLength(style, "padding-left", percentageBase, padding.Left, allowAuto: false) +
+                     ParseLength(style, "padding-right", percentageBase, padding.Right, allowAuto: false);
         var content = ComputeContentIntrinsicWidths(cell.Node, textStyle, percentageBase, context);
         var min = content.Min + extras;
         var max = Math.Max(min, content.Max + extras);
@@ -1128,10 +1217,11 @@ public sealed partial class HtmlRenderer
 
         foreach (var cell in structure.Cells.Where(cell => cell.Row == 0))
         {
-            var box = ResolveBoxStyle(cell.Style, cell.Node.Ref);
-            var extras = box.BorderWidth.Left + box.BorderWidth.Right +
-                         ParseLength(cell.Style, "padding-left", percentageBase, box.Padding.Left, allowAuto: false) +
-                         ParseLength(cell.Style, "padding-right", percentageBase, box.Padding.Right, allowAuto: false);
+            var borderWidth = ResolveBorderWidths(cell.Style).Widths;
+            var padding = ResolvePaddings(cell.Style);
+            var extras = borderWidth.Left + borderWidth.Right +
+                         ParseLength(cell.Style, "padding-left", percentageBase, padding.Left, allowAuto: false) +
+                         ParseLength(cell.Style, "padding-right", percentageBase, padding.Right, allowAuto: false);
             var authored = ResolveAuthoredDimension(cell.Style, "width", percentageBase, float.NaN, extras);
 
             if (float.IsNaN(authored))
@@ -1173,7 +1263,7 @@ public sealed partial class HtmlRenderer
     /// The intrinsic widths of a table's content box: its columns plus the spacing between them,
     /// and at least as wide as its widest caption needs.
     /// </summary>
-    private static IntrinsicWidths ComputeTableIntrinsicWidths(ElementRenderNode table, Dictionary<string, string> styleMap, RenderTextStyle textStyle, float percentageBase, LayoutContext context)
+    private static IntrinsicWidths ComputeTableIntrinsicWidths(ElementRenderNode table, StyleMap styleMap, RenderTextStyle textStyle, float percentageBase, LayoutContext context)
     {
         var structure = GetTableStructure(table, context);
         var horizontalSpacing = structure.CollapseBorders ? 0f : ParseBorderSpacing(styleMap).Horizontal;
@@ -1211,7 +1301,7 @@ public sealed partial class HtmlRenderer
     {
         var structure = GetTableStructure(tableNode, context);
         var styleMap = GetOrCreateStyleMap(context, tableNode.Ref, tableNode.ComputedStyle);
-        var textStyle = WithoutVerticalAlign(ResolveTextStyle(styleMap, inheritedTextStyle, context));
+        var textStyle = ResolveTextStyleWithoutVerticalAlign(styleMap, inheritedTextStyle, context);
 
         // tables keep none of the `-webkit-*` values of `text-align`, as in browsers
         if (styleMap.GetValueOrDefault("text-align")?.Trim().ToLowerInvariant() is { } align && align.StartsWith("-webkit-", StringComparison.Ordinal))
@@ -2095,7 +2185,7 @@ public sealed partial class HtmlRenderer
     /// A table out of the flow: measured first, as what places it depends on its size, then laid
     /// out where it ends up (static position for auto offsets, auto margins are zero).
     /// </summary>
-    private static void LayoutPositionedTable(ElementRenderNode node, Dictionary<string, string> styleMap, bool isFixed, float containingX, float containingWidth, float containingHeight, float staticY, RenderTextStyle inheritedTextStyle, LayoutContext context, DisplayList displayList, float maxY, float positionedContainingX, float positionedContainingY, float positionedContainingWidth, float positionedContainingHeight)
+    private static void LayoutPositionedTable(ElementRenderNode node, StyleMap styleMap, bool isFixed, float containingX, float containingWidth, float containingHeight, float staticY, RenderTextStyle inheritedTextStyle, LayoutContext context, DisplayList displayList, float maxY, float positionedContainingX, float positionedContainingY, float positionedContainingWidth, float positionedContainingHeight)
     {
         var blockX = isFixed ? context.Padding : float.IsNaN(positionedContainingX) ? containingX : positionedContainingX;
         var blockY = isFixed ? context.Padding : float.IsNaN(positionedContainingY) ? staticY : positionedContainingY;
@@ -2181,33 +2271,46 @@ public sealed partial class HtmlRenderer
         var column = cell.Column < structure.Columns.Count ? structure.Columns[cell.Column] : null;
         var row = structure.Rows[cell.Row];
 
-        foreach (var part in new[] { column?.Group, column?.Node, row.Group, row.Node })
+        Paint(column?.Group);
+        Paint(column?.Node);
+        Paint(row.Group);
+        Paint(row.Node);
+
+        void Paint(ElementRenderNode? part)
         {
             if (part is null)
             {
-                continue;
+                return;
             }
 
-            var partStyle = GetOrCreateStyleMap(context, part.Ref, part.ComputedStyle);
-
-            if (ResolveIsHidden(partStyle, inherited: false))
+            if (!structure.PartBackgrounds.TryGetValue(part, out var background))
             {
-                continue;
-            }
+                var partStyle = GetOrCreateStyleMap(context, part.Ref, part.ComputedStyle);
 
-            var partBox = ResolveBoxStyle(partStyle, part.Ref);
-
-            if (partBox.BackgroundColor.A > 0)
-            {
-                displayList.FillRect(rect, partBox.BackgroundColor);
-            }
-
-            if (partBox.BackgroundLayers is { Count: > 0 } layers)
-            {
-                for (var index = layers.Count - 1; index >= 0; index--)
+                if (!ResolveIsHidden(partStyle, inherited: false))
                 {
-                    PaintBackground(displayList, layers[index].Paint, rect.X, rect.Y, rect.Width, rect.Height);
+                    var partBox = ResolveBoxStyle(partStyle, part.Ref);
+                    background = new PartBackground(partBox.BackgroundColor, partBox.BackgroundLayers ?? []);
                 }
+
+                structure.PartBackgrounds[part] = background;
+            }
+
+            if (background is null)
+            {
+                return;
+            }
+
+            if (background.Color.A > 0)
+            {
+                displayList.FillRect(rect, background.Color);
+            }
+
+            var layers = background.Layers;
+
+            for (var index = layers.Count - 1; index >= 0; index--)
+            {
+                PaintBackground(displayList, layers[index].Paint, rect.X, rect.Y, rect.Width, rect.Height);
             }
         }
     }

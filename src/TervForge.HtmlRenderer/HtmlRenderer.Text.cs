@@ -37,7 +37,7 @@ public sealed partial class HtmlRenderer
         Unicase,
     }
 
-    private static HyphensMode ParseHyphens(Dictionary<string, string> styleMap, HyphensMode inherited)
+    private static HyphensMode ParseHyphens(StyleMap styleMap, HyphensMode inherited)
     {
         if (!styleMap.TryGetValue("hyphens", out var value) || string.IsNullOrWhiteSpace(value))
         {
@@ -57,7 +57,7 @@ public sealed partial class HtmlRenderer
     /// CSS <c>tab-size</c> (inherited): a number of space advances, or a length when
     /// <paramref name="isLength"/> is set.
     /// </summary>
-    private static float ParseTabSize(Dictionary<string, string> styleMap, float fontSize, float inherited, bool inheritedIsLength, out bool isLength)
+    private static float ParseTabSize(StyleMap styleMap, float fontSize, float inherited, bool inheritedIsLength, out bool isLength)
     {
         isLength = inheritedIsLength;
 
@@ -149,7 +149,7 @@ public sealed partial class HtmlRenderer
     /// <summary>
     /// <c>font-variant-caps</c> (inherited; also set by the <c>font-variant</c> shorthand).
     /// </summary>
-    private static FontVariantCapsMode ParseFontVariantCaps(Dictionary<string, string> styleMap, FontVariantCapsMode inherited)
+    private static FontVariantCapsMode ParseFontVariantCaps(StyleMap styleMap, FontVariantCapsMode inherited)
     {
         if (!styleMap.TryGetValue("font-variant-caps", out var value) || string.IsNullOrWhiteSpace(value))
         {
@@ -183,7 +183,7 @@ public sealed partial class HtmlRenderer
     /// <summary>
     /// <c>font-stretch</c> as a percentage (inherited); keywords map to their CSS percentages.
     /// </summary>
-    private static float ParseFontStretch(Dictionary<string, string> styleMap, float inherited)
+    private static float ParseFontStretch(StyleMap styleMap, float inherited)
     {
         if (!styleMap.TryGetValue("font-stretch", out var value) || string.IsNullOrWhiteSpace(value))
         {
@@ -281,7 +281,7 @@ public sealed partial class HtmlRenderer
     /// </summary>
     private readonly record struct FontFeatureProperties(string? Settings, string? Kerning, string? Ligatures, string? Numeric, string? EastAsian);
 
-    private static FontFeatureProperties ParseFontFeatureProperties(Dictionary<string, string> styleMap, FontFeatureProperties inherited)
+    private static FontFeatureProperties ParseFontFeatureProperties(StyleMap styleMap, FontFeatureProperties inherited)
     {
         return new FontFeatureProperties(
             Read("font-feature-settings", inherited.Settings),
