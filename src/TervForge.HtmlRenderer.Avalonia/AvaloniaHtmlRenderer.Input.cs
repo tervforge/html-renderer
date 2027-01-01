@@ -244,7 +244,7 @@ public sealed partial class AvaloniaHtmlRenderer
 
     // does not wait for the page: its scripts may be busy for seconds, and the pointer moves on
     private void RaiseMouseEvent(IElement element, string type, Point? clientPoint, Action<bool>? completed = null) =>
-        RaiseLater(element, type, cancelable: type is not ("mouseenter" or "mouseleave"), clientPoint, completed);
+        RaiseLater(element, type, cancelable: type is not ("mouseenter" or "mouseleave" or "pointercancel"), clientPoint, completed);
 
     private void RaiseLater(IElement element, string type, bool cancelable = false, Point? clientPoint = null, Action<bool>? completed = null)
     {
@@ -384,11 +384,17 @@ public sealed partial class AvaloniaHtmlRenderer
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
         base.OnPointerCaptureLost(e);
-        var wasPressed = _pressedAt is not null;
+        var pressedAt = _pressedAt;
         _pressedAt = null;
-        // a page that drags something would otherwise never hear of the end
-        if (wasPressed && _hoverPoint is { } point)
-            RaiseMouseEvent("mouseup", point);
+        if (pressedAt is { } start)
+        {
+            ++_press;
+            _pressPending = false;
+            _selectionSteps.Clear();
+            _selectionEnd = null;
+            _selectionQueued = false;
+            RaiseMouseEvent("pointercancel", _hoverPoint ?? start);
+        }
         EndSlider();
         EndSelection();
     }
