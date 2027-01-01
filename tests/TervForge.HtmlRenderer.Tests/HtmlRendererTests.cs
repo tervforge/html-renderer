@@ -540,6 +540,17 @@ public sealed class HtmlRendererTests
         Assert.Equal(4, requester.MaxConcurrent);
     }
 
+    [Fact]
+    public async Task BuildDisplayList_CurrentColorOfAPageWithoutColors_IsBlack()
+    {
+        var document = await ParseAsync("<html><body><div style='width: 24px; height: 24px; background-color: currentcolor'></div></body></html>");
+
+        var displayList = new HtmlRenderer().BuildDisplayList(document, new DefaultRenderDevice { ViewPortWidth = 240, ViewPortHeight = 160 });
+
+        var fill = Assert.Single(displayList.Commands.OfType<FillRectCommand>(), command => command.Rect is { Width: 24f, Height: 24f });
+        Assert.Equal(RenderColor.Black, Assert.IsType<RenderColorPaint>(fill.Paint).Color);
+    }
+
     // icons of YouTube, whose logo starts with a comment
     [Theory]
     [InlineData("%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Crect width='24' height='12'/%3E%3C/svg%3E", true)]

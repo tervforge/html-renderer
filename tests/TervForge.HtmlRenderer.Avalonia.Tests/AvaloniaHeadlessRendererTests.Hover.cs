@@ -42,7 +42,7 @@ public sealed partial class AvaloniaHeadlessRendererTests
                 Assert.Equal(StandardCursorType.Hand, CursorType(renderer));
                 Assert.Equal("Box tip", ToolTip.GetTip(renderer));
                 // entering from outside the page enters html and body too
-                Assert.Equal(["mouseover:link", "mouseenter:", "mouseenter:", "mouseenter:box", "mouseenter:link"], events);
+                Assert.Equal(["mouseover:link", "mouseenter:", "mouseenter:", "mouseenter:box", "mouseenter:link", "mousemove:link"], events);
 
                 events.Clear();
                 Move(window, renderer, new Point(20, 60));
@@ -51,7 +51,67 @@ public sealed partial class AvaloniaHeadlessRendererTests
                 Assert.Equal(StandardCursorType.Arrow, CursorType(renderer));
                 // an empty title hides the one around it
                 Assert.Null(ToolTip.GetTip(renderer));
-                Assert.Equal(["mouseout:link", "mouseleave:link", "mouseover:plain", "mouseenter:plain"], events);
+                Assert.Equal(["mouseout:link", "mouseleave:link", "mouseover:plain", "mouseenter:plain", "mousemove:plain"], events);
+            }
+            finally
+            {
+                window.Close();
+            }
+
+            return 0;
+        }, timeout.Token);
+    }
+
+    // as a slider is dragged, whose script cancels the press so that no text is selected
+    [Theory]
+    [InlineData(false, false, "Hello wide world")]
+    [InlineData(true, false, "")]
+    [InlineData(false, true, "Hello wide world")]
+    [InlineData(true, true, "")]
+    public async Task APressAndADrag_ReachThePage_WhichMayCancelTheSelection(bool cancel, bool later, string selected)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var session = HeadlessUnitTestSession.StartNew(typeof(HeadlessTestApplication));
+        await session.Dispatch<int>(async () =>
+        {
+            var renderer = new AvaloniaHtmlRenderer();
+            var window = new Window { Width = 400, Height = 300, Content = new ScrollViewer { Content = renderer } };
+            var events = new List<string>();
+            Action<bool>? answer = null;
+            renderer.DocumentEvent += (_, args) =>
+            {
+                if (args.Type is not ("mousedown" or "mousemove" or "mouseup"))
+                    return;
+
+                events.Add($"{args.Type}:{args.Element.LocalName}:{args.Buttons}:{args.ClientPoint}");
+                if (args.Type != "mousedown")
+                    return;
+
+                args.IsDeferred = later;
+                args.Handled = cancel;
+                answer = args.Completed;
+            };
+            var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            renderer.DocumentRendered += (_, _) => ready.TrySetResult();
+            window.Show();
+            try
+            {
+                renderer.LoadHtml("<style>body{margin:0}</style><p style='margin:0'>Hello wide world</p>", "https://example.test/");
+                await ready.Task.WaitAsync(timeout.Token);
+                window.UpdateLayout();
+
+                var (start, end) = (renderer.TranslatePoint(new Point(0, 8), window)!.Value, renderer.TranslatePoint(new Point(390, 8), window)!.Value);
+                window.MouseDown(start, MouseButton.Left, RawInputModifiers.None);
+                window.MouseMove(end, RawInputModifiers.LeftMouseButton);
+                window.MouseUp(end, MouseButton.Left, RawInputModifiers.None);
+                if (later)
+                {
+                    Assert.Equal("", renderer.SelectedText);
+                    answer!(!cancel);
+                }
+
+                Assert.Equal(selected, renderer.SelectedText);
+                Assert.Equal(["mousedown:p:1:0, 8", "mousemove:p:1:390, 8", "mouseup:p:0:390, 8"], events);
             }
             finally
             {

@@ -23,6 +23,7 @@ public sealed partial class AvaloniaHeadlessRendererTests
     [InlineData("drag", true)]
     [InlineData("image", true)]
     [InlineData("resize", true)]
+    [InlineData("hover", false)]
     public async Task AScriptTurnOnItsOwnThread_DoesNotHoldTheWindowUp(string action, bool inBackground)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
@@ -82,6 +83,12 @@ public sealed partial class AvaloniaHeadlessRendererTests
                         window.MouseMove(renderer.TranslatePoint(new Point(390, 8), window)!.Value, RawInputModifiers.LeftMouseButton);
                         window.MouseUp(renderer.TranslatePoint(new Point(390, 8), window)!.Value, MouseButton.Left, RawInputModifiers.None);
                         break;
+                    case "hover":
+                        var heard = false;
+                        renderer.DocumentEvent += (_, args) => heard |= args.Type == "mouseover";
+                        window.MouseMove(point, RawInputModifiers.None);
+                        Assert.True(heard);
+                        break;
                     case "image":
                         images.Release();
                         await Task.Delay(300, timeout.Token);
@@ -105,6 +112,7 @@ public sealed partial class AvaloniaHeadlessRendererTests
                 {
                     "select" => renderer.SelectedText == "Hello",
                     "drag" => renderer.SelectedText == "Hello wide world",
+                    "hover" => page.QuerySelector("#text")!.Matches(":hover"),
                     "image" => renderer.InspectElement(image)?.Bounds is { Width: 10 },
                     _ => renderer.InspectElement(div)?.Bounds is { Width: 250 },
                 };

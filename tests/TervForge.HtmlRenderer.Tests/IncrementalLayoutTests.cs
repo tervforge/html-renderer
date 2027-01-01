@@ -607,20 +607,18 @@ public sealed class IncrementalLayoutTests
     {
         string[] ids = ["intro", "outer", "first", "second", "word", "box", "boxed", "hidden", "floats", "float", "after"];
         var (document, harness) = await ParseAsync(FlowPage);
-        harness.PrepareFrame();
+        var frame = harness.PrepareFrame();
 
         apply(document);
 
         var incremental = ids.Select(id => Describe(document.GetElementById(id)!)).ToList();
         var patched = harness.UpdateFrame();
-        Assert.True(isPatched == patched is not null, change);
+        // what could not be patched was laid out whole by reading the geometry, and the frame shows that layout
+        Assert.NotNull(patched);
+        Assert.True(isPatched == (patched.Metrics.IsIncremental || ReferenceEquals(frame, patched)), change);
         var expected = harness.PrepareFrame();
         Assert.Equal(ids.Select(id => Describe(document.GetElementById(id)!)), incremental);
-
-        if (patched is not null)
-        {
-            Assert.Equal(expected.Rasterize().Data, patched.Rasterize().Data);
-        }
+        Assert.Equal(expected.Rasterize().Data, patched.Rasterize().Data);
     }
 
     // what only paints differently is painted again, without laying out anything
@@ -659,7 +657,7 @@ public sealed class IncrementalLayoutTests
         document.GetElementById("p10")!.TextContent = "Changed";
 
         var incremental = Describe(document.GetElementById("after")!);
-        Assert.Null(harness.UpdateFrame());
+        Assert.False(harness.UpdateFrame()!.Metrics.IsIncremental);
         harness.PrepareFrame();
         Assert.Equal(Describe(document.GetElementById("after")!), incremental);
     }
@@ -719,14 +717,12 @@ public sealed class IncrementalLayoutTests
 
         var incremental = ids.Select(id => Describe(document.GetElementById(id)!)).ToList();
         var patched = harness.UpdateFrame();
-        Assert.Equal(isPatched, patched is not null);
+        // what could not be patched was laid out whole by reading the geometry, and the frame shows that layout
+        Assert.NotNull(patched);
+        Assert.Equal(isPatched, patched.Metrics.IsIncremental);
         var expected = harness.PrepareFrame();
         Assert.Equal(ids.Select(id => Describe(document.GetElementById(id)!)), incremental);
-
-        if (patched is not null)
-        {
-            Assert.Equal(expected.Rasterize().Data, patched.Rasterize().Data);
-        }
+        Assert.Equal(expected.Rasterize().Data, patched.Rasterize().Data);
     }
 
     private const string ItemsPage = """

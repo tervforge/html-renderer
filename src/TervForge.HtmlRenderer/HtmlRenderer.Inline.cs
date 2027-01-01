@@ -3152,6 +3152,10 @@ public sealed partial class HtmlRenderer
             // default size (compressible replaced elements, CSS Sizing 3 §5.2.2)
             content = new IntrinsicWidths(0f, ResolveTextControlWidth(formControlKind, element.Ref, styleMap, textStyle, context));
         }
+        else if (formControlKind is FormControlKind.Range && IsPercentageValue(rawWidth))
+        {
+            content = new IntrinsicWidths(0f, DefaultRangeWidth);
+        }
         else
         {
             content = ComputeContentIntrinsicWidths(element, textStyle, percentageBase, context);

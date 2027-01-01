@@ -55,6 +55,58 @@ public sealed class StyleReuseTests
         AssertStylesAsLaidOutAnew(document, device, layout);
     }
 
+    // more comments of a page leave the ones before them as they are, unless a rule looks at what comes after
+    [Theory]
+    [InlineData("li { color: red }", true)]
+    [InlineData("li:last-child { color: red } li:last-of-type b { color: blue } li:only-child { margin-left: 9px }", true)]
+    [InlineData("li:first-child + li ~ li { color: red } ul::before { content: 'a' } ul::after { content: 'z' }", true)]
+    [InlineData("p:nth-last-child(2) { color: red } p:has(+ p) { color: blue }", true)]
+    [InlineData("li:nth-last-child(2) { color: red }", false)]
+    [InlineData("li:not([title='a:(b']):nth-last-of-type(3) { color: red }", false)]
+    [InlineData("li:has(+ .new) { color: red }", false)]
+    [InlineData("ul:has(.new) li { color: red }", false)]
+    [InlineData("li { &:nth-last-child(2) { color: red } }", false)]
+    public async Task ChildrenBeforeAChangeKeepTheirStyles(string rules, bool areTaken)
+    {
+        foreach (var (atEnd, change) in new (bool, Action<IDocument, IElement>)[]
+        {
+            (true, (document, list) => list.AppendChild(NewItem(document))),
+            (true, (document, list) => list.InsertBefore(NewItem(document), list.LastElementChild)),
+            (true, (document, list) => { list.RemoveChild(list.LastElementChild!); list.AppendChild(NewItem(document)); list.AppendChild(document.CreateTextNode("text")); }),
+            // one that was there moves behind the new one
+            (false, (document, list) => { list.AppendChild(NewItem(document)); list.AppendChild(list.Children[1]); }),
+            (true, (document, list) => { var item = NewItem(document); list.AppendChild(item); list.AppendChild(NewItem(document)); list.RemoveChild(item); }),
+            (false, (document, list) => list.RemoveChild(list.FirstElementChild!)),
+            (false, (document, list) => list.InnerHtml = "<li>only</li>"),
+        })
+        {
+            var (document, device, state) = await OpenAsync(rules);
+            var list = document.QuerySelector("ul")!;
+            list.InnerHtml = string.Concat(Enumerable.Range(0, 12).Select(index => $"<li>{index} <b>bold</b></li>"));
+            state.PrepareFrame();
+
+            change(document, list);
+            var layout = Frame(state, document);
+
+            AssertStylesAsLaidOutAnew(document, device, layout);
+            var expected = new HtmlRenderer().PrepareFrame(document, device, 0, 0, out _);
+            Assert.Equal(Describe(expected.DisplayList), Describe(state.PrepareFrame().DisplayList));
+
+            if (atEnd && areTaken)
+            {
+                Assert.True(layout.NodesTaken > 25, $"{layout.NodesTaken} taken");
+            }
+        }
+
+        static IElement NewItem(IDocument document)
+        {
+            var item = document.CreateElement("li");
+            item.ClassName = "new";
+            item.InnerHtml = "new <b>item</b>";
+            return item;
+        }
+    }
+
     [Fact]
     public async Task GeneratedContentOfAnElementTakenStays()
     {

@@ -25,6 +25,10 @@ public sealed partial class AvaloniaHtmlRenderer
     private Point? _hoverPoint;
     // a hover change waits for a turn of the page's scripts to end (see DocumentLock)
     private bool _hoverQueued;
+    // what is to be hovered then, read by the thread that waits
+    private volatile IElement? _hoverTarget;
+    // the element the page last heard the pointer is over, and the document it heard that in
+    private (IDomHarness Harness, IElement? Element)? _hoverRaised;
     private StandardCursorType _cursorType = StandardCursorType.Arrow;
 
     /// <summary>The cursor the element under the pointer asks for.</summary>
@@ -41,43 +45,65 @@ public sealed partial class AvaloniaHtmlRenderer
     private void UpdateHover(Point? point)
     {
         _hoverPoint = point;
-        if (!_hoverQueued)
-            ApplyHover();
+        ApplyHover();
     }
 
     private void ApplyHover()
     {
-        _hoverQueued = false;
         var hit = _hoverPoint is { } point && _hitTestFrame is not null ? HitAt(point) : null;
         var element = hit?.Element;
         SetCursor(hit);
         ShowToolTip(element is null ? null : FindTitle(element));
 
-        if (_interaction is not { } harness || (Document?.Dom ?? _parsedDocument) is not { } document ||
-            ReferenceEquals(harness.HoveredElement, element))
+        if (_interaction is not { } harness || (Document?.Dom ?? _parsedDocument) is not { } document)
+            return;
+
+        // the page hears of it at once, its styles follow once its scripts let go of the page
+        var previous = _hoverRaised is { } raised && ReferenceEquals(raised.Harness, harness) ? raised.Element : null;
+        if (!ReferenceEquals(previous, element))
+        {
+            _hoverRaised = (harness, element);
+            RaiseHoverEvents(previous, element, _hoverPoint is { } at ? new Point(at.X, at.Y - PageScrollY) : null);
+        }
+
+        _hoverTarget = element;
+        if (_hoverQueued || ReferenceEquals(harness.HoveredElement, element))
             return;
 
         // the hovered chain is restyled by the page's state, which a turn of its scripts may be reading
         var pageLock = document.Context.GetDocumentLock();
-        if (!pageLock.TryEnter())
+        if (pageLock.TryEnter())
         {
-            _hoverQueued = true;
-            DispatcherTimer.RunOnce(ApplyHover, BusyPageInterval);
+            try
+            {
+                harness.SetHoveredElement(element);
+            }
+            finally
+            {
+                pageLock.Exit();
+            }
+
+            QueueDocumentRefresh();
             return;
         }
 
-        var previous = harness.HoveredElement;
-        try
+        // waits in line: one turn follows another on a busy page, so trying now and then may take seconds
+        _hoverQueued = true;
+        Task.Run(() =>
         {
-            harness.SetHoveredElement(element);
-        }
-        finally
-        {
-            pageLock.Exit();
-        }
+            lock (pageLock)
+                harness.SetHoveredElement(_hoverTarget);
 
-        QueueDocumentRefresh();
-        RaiseHoverEvents(previous, element, _hoverPoint is { } at ? new Point(at.X, at.Y - PageScrollY) : null);
+            Dispatcher.UIThread.Post(() =>
+            {
+                _hoverQueued = false;
+                if (!ReferenceEquals(_interaction, harness))
+                    return;
+
+                QueueDocumentRefresh();
+                ApplyHover();
+            }, DispatcherPriority.Input);
+        });
     }
 
     /// <summary>Gets what is hit at the point of the control in the frame shown.</summary>
@@ -96,20 +122,20 @@ public sealed partial class AvaloniaHtmlRenderer
     {
         if (previous is not null && previous.IsConnected())
         {
-            RaiseDocumentEvent(previous, "mouseout", cancelable: true, clientPoint: clientPoint);
+            RaiseMouseEvent(previous, "mouseout", clientPoint);
             for (var element = previous; element is not null && !IsInclusiveAncestor(element, current); element = element.ParentElement)
-                RaiseDocumentEvent(element, "mouseleave", cancelable: false, clientPoint: clientPoint);
+                RaiseMouseEvent(element, "mouseleave", clientPoint);
         }
 
         if (current is null)
             return;
 
-        RaiseDocumentEvent(current, "mouseover", cancelable: true, clientPoint: clientPoint);
+        RaiseMouseEvent(current, "mouseover", clientPoint);
         var entered = new List<IElement>();
         for (var element = current; element is not null && !IsInclusiveAncestor(element, previous); element = element.ParentElement)
             entered.Add(element);
         for (var i = entered.Count - 1; i >= 0; i--)
-            RaiseDocumentEvent(entered[i], "mouseenter", cancelable: false, clientPoint: clientPoint);
+            RaiseMouseEvent(entered[i], "mouseenter", clientPoint);
 
         static bool IsInclusiveAncestor(IElement element, IElement? of) => of is not null && (ReferenceEquals(element, of) || element.Contains(of));
     }
@@ -200,7 +226,9 @@ public sealed partial class AvaloniaHtmlRenderer
             };
         }
 
-        _toolTipTimer.Start();
+        // not while a button is held, as in browsers
+        if (_pressedAt is null)
+            _toolTipTimer.Start();
     }
 
     private void HideToolTip()

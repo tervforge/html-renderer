@@ -740,6 +740,29 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
         var targetDocument = Context.Active
             ?? throw new InvalidOperationException("No active document is available for painting.");
 
+        try
+        {
+            using (_pageLock.EnterScope())
+            {
+                var frame = LayOutFrame(targetDocument, overscan, viewportOnly);
+
+                if (!frame.IsPartial)
+                {
+                    FrameUpdated?.Invoke(this, EventArgs.Empty);
+                }
+
+                return ShowSelection(frame);
+            }
+        }
+        finally
+        {
+            DispatchAnimationEvents();
+        }
+    }
+
+    // lays the document out for a frame, which becomes the last one and answers the geometry reads
+    private RenderedFrame LayOutFrame(IDocument targetDocument, int overscan, bool viewportOnly)
+    {
         // Overscan is only right for pages scrolling as a whole: boxes attached to the viewport
         // would be painted relative to the surface instead. Whether a page has any is only known
         // once it is laid out, so the previous frame decides and a wrong guess is laid out again.
@@ -759,7 +782,6 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
 
         try
         {
-        using (_pageLock.EnterScope())
         using (_animationTracker.BeginFrame(targetDocument))
         {
             _transitionTracker.BeginFrame();
@@ -790,18 +812,12 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
             _isFrameScrollShiftable = frame.IsScrollShiftable;
             frame.IsAnimating = frame.IsPartial || _animationTracker.IsAnimating || _transitionTracker.HasRunningTransitions || HasRunningScriptAnimations || snapshot.Subframes.Values.Any(static entry => entry.Frame?.IsAnimating == true);
 
-            if (!frame.IsPartial)
-            {
-                FrameUpdated?.Invoke(this, EventArgs.Empty);
-            }
-
-            return ShowSelection(frame);
+            return frame;
         }
         }
         finally
         {
             _isPreparingFrame = false;
-            DispatchAnimationEvents();
         }
     }
 
@@ -836,6 +852,11 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
         }
     }
 
+    // the document of an iframe is not: the page would take it for unchanged since its own frame
+    private bool ShowsFramesOf(IDocument document) =>
+        !_isPreparingFrame && Context.Parent is null && ReferenceEquals(document, Context.Active) &&
+        ReferenceEquals(document, _frameDocument) && _lastFrame is { IsPartial: false, OverscanTop: 0 };
+
     private HtmlRenderer.LayoutSnapshot GetLayoutSnapshotCore(IDocument document)
     {
         var viewport = (RenderDevice.ViewPortWidth, RenderDevice.ViewPortHeight);
@@ -853,6 +874,13 @@ internal sealed partial class InteractiveHtmlRendererState : IDomHarness
         if ((_pendingMutations.Count > 0 || _pendingRestyles.Count > 0) && metrics is not null && (_metricsViewport != viewport || !TryUpdateLayout(metrics)))
         {
             metrics = null;
+        }
+
+        if ((metrics is null || _metricsViewport != viewport) && ShowsFramesOf(document))
+        {
+            // what the page shows next: the host gets this layout (see UpdateFrame) instead of making its own
+            LayOutFrame(document, overscan: 0, viewportOnly: false);
+            return _metrics!;
         }
 
         var isNew = false;

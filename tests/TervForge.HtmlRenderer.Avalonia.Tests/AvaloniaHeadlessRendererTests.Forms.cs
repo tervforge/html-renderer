@@ -12,6 +12,78 @@ namespace TervForge.HtmlRenderer.Avalonia.Tests;
 public sealed partial class AvaloniaHeadlessRendererTests
 {
     [Theory]
+    [InlineData(0.5, null, null, null, "50")]
+    [InlineData(1, "0", "1", "0.1", "1")]
+    [InlineData(0.31, "0", "1", "0.1", "0.3")]
+    [InlineData(1, "0", "10", "4", "8")]
+    [InlineData(0.25, "-10", "10", null, "-5")]
+    [InlineData(0.125, "0", "1", "any", "0.125")]
+    [InlineData(0.5, "7", "3", null, "7")]
+    public void SliderValue_StaysOnAStepInTheRange(double fraction, string? min, string? max, string? step, string expected) =>
+        Assert.Equal(expected, AvaloniaHtmlRenderer.SliderValue((decimal)fraction, min, max, step));
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    // the page lets the press through only after the release
+    [InlineData(false, true)]
+    public async Task Slider_FollowsThePointer(bool cancel, bool later)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var session = HeadlessUnitTestSession.StartNew(typeof(HeadlessTestApplication));
+        await session.Dispatch<int>(async () =>
+        {
+            var renderer = new AvaloniaHtmlRenderer();
+            var window = new Window { Width = 500, Height = 300, Content = new ScrollViewer { Content = renderer } };
+            var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            renderer.DocumentRendered += (_, _) => ready.TrySetResult();
+            var events = new List<string>();
+            Action<bool>? answer = null;
+            renderer.DocumentEvent += (_, args) =>
+            {
+                if (args.Type == "mousedown")
+                {
+                    args.Handled = cancel;
+                    args.IsDeferred = later;
+                    answer = args.Completed;
+                }
+                else if (args.Type is "input" or "change")
+                {
+                    events.Add($"{args.Type}:{((IHtmlInputElement)args.Element).Value}");
+                }
+            };
+            window.Show();
+            try
+            {
+                renderer.LoadHtml("<style>body{margin:0} input{display:block;width:200px;margin:0}</style><input type='range' value='10'><p>text</p>", "https://example.test/");
+                await ready.Task.WaitAsync(timeout.Token);
+                window.UpdateLayout();
+                Point At(double x) => renderer.TranslatePoint(new Point(x, 8), window)!.Value;
+
+                window.MouseDown(At(100), MouseButton.Left, RawInputModifiers.None);
+                window.MouseMove(At(150), RawInputModifiers.LeftMouseButton);
+                // further moves past its end leave it there
+                window.MouseMove(At(300), RawInputModifiers.LeftMouseButton);
+                window.MouseMove(At(60), RawInputModifiers.LeftMouseButton);
+                window.MouseUp(At(60), MouseButton.Left, RawInputModifiers.None);
+                if (later)
+                    answer!(true);
+                window.MouseMove(At(20), RawInputModifiers.None);
+
+                Assert.Equal(cancel ? [] : later ? ["input:30", "change:30"]
+                    : ["input:50", "input:75", "input:100", "input:30", "change:30"], events);
+                Assert.Equal("", renderer.SelectedText);
+            }
+            finally
+            {
+                window.Close();
+            }
+
+            return 0;
+        }, timeout.Token);
+    }
+
+    [Theory]
     [InlineData(false, false, false, false)]
     [InlineData(true, false, false, false)]
     [InlineData(false, true, false, false)]
@@ -29,7 +101,7 @@ public sealed partial class AvaloniaHeadlessRendererTests
             var events = new List<(string Type, bool Checked)>();
             renderer.DocumentEvent += (_, args) =>
             {
-                if (args.Element is IHtmlInputElement input)
+                if (args.Completed is null && args.Element is IHtmlInputElement input)
                 {
                     events.Add((args.Type, input.IsChecked));
                     if (args.Type == "click" && cancel)
@@ -90,7 +162,7 @@ public sealed partial class AvaloniaHeadlessRendererTests
             var events = new List<string>();
             renderer.DocumentEvent += (_, args) =>
             {
-                if (args.Element is IHtmlInputElement input)
+                if (args.Completed is null && args.Element is IHtmlInputElement input)
                 {
                     events.Add($"{args.Type}:{input.Id}:{input.IsChecked}");
                     args.Handled = cancel && args.Type == "click";

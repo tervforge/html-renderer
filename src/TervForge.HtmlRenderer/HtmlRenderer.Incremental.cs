@@ -1406,6 +1406,9 @@ public sealed partial class HtmlRenderer
             }
 
             var subtrees = new HashSet<IElement>(ReferenceEqualityComparer.Instance);
+            // the nodes the changes of an element's children came after
+            var changedAfter = new Dictionary<IElement, HashSet<INode?>>(ReferenceEqualityComparer.Instance);
+            var removed = new HashSet<INode>(ReferenceEqualityComparer.Instance);
             _relationallyKept.Clear();
 
             foreach (var record in records)
@@ -1420,7 +1423,38 @@ public sealed partial class HtmlRenderer
                     return null;
                 }
 
-                subtrees.Add(changed);
+                if (record.Type == "childList" && changed == record.Target)
+                {
+                    if (!changedAfter.TryGetValue(changed, out var previous))
+                    {
+                        changedAfter[changed] = previous = new HashSet<INode?>(ReferenceEqualityComparer.Instance);
+                    }
+
+                    previous.Add(record.PreviousSibling);
+                    removed.UnionWith(record.Removed ?? Enumerable.Empty<INode>());
+                }
+                else
+                {
+                    subtrees.Add(changed);
+                }
+            }
+
+            var extended = new HashSet<IElement>(ReferenceEqualityComparer.Instance);
+
+            foreach (var (parent, previous) in changedAfter)
+            {
+                // one taken out since is not needed: what it came after tells an earlier place
+                previous.RemoveWhere(node => node is not null && node.Parent != parent && removed.Contains(node));
+
+                if (GetRestyledChildren(parent, previous) is { } children)
+                {
+                    subtrees.UnionWith(children);
+                    extended.Add(parent);
+                }
+                else
+                {
+                    subtrees.Add(parent);
+                }
             }
 
             // an element styled anew only for itself still has its descendants inherit from it
@@ -1442,7 +1476,69 @@ public sealed partial class HtmlRenderer
                 }
             }
 
-            return new StyleReuse(maps, subtrees, _context.KeptRenderTree?.Value);
+            return new StyleReuse(maps, subtrees, extended, _context.KeptRenderTree?.Value);
+        }
+
+        // the kinds of elements styled by what comes after them (see SiblingSelectors.FollowingCompounds)
+        private List<ISelector?>? _followingSelectors;
+
+        /// <summary>
+        /// Gets the children of an element to style anew after its children changed: all from the first
+        /// change on, and of those before (which stay as they are, e.g. the comments a page appends more
+        /// to) the ones that may have been the last. Null if any child may be styled differently.
+        /// </summary>
+        /// <param name="parent">The element.</param>
+        /// <param name="previous">The nodes the changes came after.</param>
+        private List<IElement>? GetRestyledChildren(IElement parent, HashSet<INode?> previous)
+        {
+            // a closed one shows its summary only, a slot is filled by a shadow tree, and a first letter splits a text
+            if (previous.Contains(null) || parent is IHtmlDetailsElement || GetSiblingSelectors().HasFirstFormatted)
+            {
+                return null;
+            }
+
+            var before = new List<IElement>();
+            var restyled = new List<IElement>();
+            var hasChanged = false;
+            var found = 0;
+
+            foreach (var child in parent.ChildNodes)
+            {
+                if (child is IHtmlSlotElement)
+                {
+                    return null;
+                }
+
+                if (child is IElement element)
+                {
+                    (hasChanged ? restyled : before).Add(element);
+                }
+
+                // (each has its place, so none before the first of them has moved)
+                if (previous.Contains(child))
+                {
+                    hasChanged = true;
+                    found++;
+                }
+            }
+
+            // an element that was empty may be styled by that
+            if (found != previous.Count || before.Count == 0)
+            {
+                return null;
+            }
+
+            var parser = _document.Context.GetService<ICssSelectorParser>();
+            _followingSelectors ??= GetSiblingSelectors().FollowingCompounds.Select(compound => parser?.ParseSelector(compound)).ToList();
+
+            if (_followingSelectors.Any(selector => selector is null || before.Any(element => selector.Match(element, element))))
+            {
+                return null;
+            }
+
+            // the last child, and the last one of each type
+            restyled.AddRange(before.GroupBy(static element => element.LocalName).Select(static elements => elements.Last()));
+            return restyled;
         }
 
         // the pseudo-classes of states that change with no change of the DOM and are not looked at
@@ -1886,6 +1982,21 @@ public sealed partial class HtmlRenderer
 
                     var current = _enclosingRoots.TryGetValue(root, out var known) && known.Contains(root) && _entries.ContainsKey(known) ? known : root;
 
+                    // a list getting longer (e.g. of comments) is laid out with the first box around it that can
+                    // stay as it is: each one before would be laid out for nothing
+                    if (GetsChildren(current) && CountElements(current) > MinElementsLaidOutAnyway)
+                    {
+                        while (GrowsInVain(current))
+                        {
+                            if (current.ParentElement is not { } parentElement || FindLayoutRoot(parentElement) is not { } enclosing)
+                            {
+                                return false;
+                            }
+
+                            current = enclosing;
+                        }
+                    }
+
                     // a root holding most of the document is laid out faster with the rest of it, whose
                     // full layout reuses the styles of the elements that did not change
                     if (!IsWorthwhile(current))
@@ -1918,6 +2029,15 @@ public sealed partial class HtmlRenderer
                     laidOut.Add(current);
                     UpdateRelationalMatches(current);
                 }
+
+                bool GetsChildren(IElement element) =>
+                    records.Any(record => record.Type == "childList" && record.Target == element && record.Added?.OfType<IElement>().Any() == true);
+
+                // a box as tall as its content, in a flow or a column that would have to be laid out again if it grew
+                bool GrowsInVain(IElement element) =>
+                    _entries.TryGetValue(element, out var entry) && (entry.IsInFlow || entry.Item is { IsRowDirection: false, Flex: not null }) &&
+                    _context.StyleMapCache.TryGetValue(element, out var styleMap) && IsAuto(styleMap, "height") && IsNone(styleMap.GetValueOrDefault("max-height")) &&
+                    !(entry.IsInFlow && TryMoveFollowing(element, 0f, onlyAsks: true));
 
                 static int CountElements(IElement element) => element.DescendantsAndSelf<IElement>().Count();
 
@@ -3283,6 +3403,13 @@ public sealed partial class HtmlRenderer
         /// </summary>
         public HashSet<string> FollowingSiblingSelectors { get; } = new(StringComparer.Ordinal);
 
+        /// <summary>
+        /// Gets what the elements are (their tag, id, classes and attributes) that a selector styles by any
+        /// of the siblings after them, not only by being the last: e.g. <c>li</c> of <c>li:nth-last-child(2)</c>
+        /// or of <c>li:has(+ .on)</c>.
+        /// </summary>
+        public HashSet<string> FollowingCompounds { get; } = new(StringComparer.Ordinal);
+
         // the structural pseudo-classes that do
         private static readonly string[] s_followingSiblingPseudoClasses =
             [":last-child", ":only-child", ":nth-last-child", ":last-of-type", ":only-of-type", ":nth-last-of-type"];
@@ -3393,7 +3520,65 @@ public sealed partial class HtmlRenderer
         /// <param name="Text">The selector, if it has <c>:has()</c> or sibling combinators, else null.</param>
         /// <param name="States">The compounds with a pseudo-class of an element's state (e.g. <c>:hover</c>), if any.</param>
         /// <param name="FollowingSiblings">The selectors up to a compound looking at the siblings after an element, if any.</param>
-        private sealed record SelectorKind(bool FirstFormatted, string? Text, List<StateCompound>? States = null, List<string>? FollowingSiblings = null);
+        /// <param name="FollowingCompounds">See <see cref="SiblingSelectors.FollowingCompounds"/>.</param>
+        private sealed record SelectorKind(bool FirstFormatted, string? Text, List<StateCompound>? States = null, List<string>? FollowingSiblings = null, List<string>? FollowingCompounds = null);
+
+        private static bool LooksAtAnyFollowing(string text) =>
+            text.Contains(":nth-last-", StringComparison.OrdinalIgnoreCase) ||
+            (text.Contains(":has(", StringComparison.OrdinalIgnoreCase) && text.AsSpan().ContainsAny('+', '~'));
+
+        // the compound without its pseudo-classes, which matches at least what the compound does
+        private static string WithoutPseudoClasses(string compound)
+        {
+            if (compound.Contains('&'))
+            {
+                return "*";
+            }
+
+            var result = new StringBuilder();
+            var depth = 0;
+            var isPseudoClass = false;
+            var quote = '\0';
+
+            for (var index = 0; index < compound.Length; index++)
+            {
+                var c = compound[index];
+
+                if (quote != '\0')
+                {
+                    quote = c == quote ? '\0' : quote;
+                }
+                else if (c is '"' or '\'')
+                {
+                    quote = c;
+                }
+                else if (depth == 0 && c is (':' or '.' or '#' or '['))
+                {
+                    isPseudoClass = c == ':';
+                }
+
+                if (!isPseudoClass)
+                {
+                    result.Append(c);
+                }
+
+                if (c == '\\' && index + 1 < compound.Length)
+                {
+                    index++;
+
+                    if (!isPseudoClass)
+                    {
+                        result.Append(compound[index]);
+                    }
+                }
+                else if (quote == '\0')
+                {
+                    depth += c is '(' or '[' ? 1 : c is ')' or ']' ? -1 : 0;
+                }
+            }
+
+            return result.Length == 0 ? "*" : result.ToString();
+        }
 
         // the compounds of each pseudo-class of state, by a key an element needs to match them
         private readonly Dictionary<string, StateCompoundIndex> _states = new(StringComparer.Ordinal);
@@ -3460,6 +3645,7 @@ public sealed partial class HtmlRenderer
             }
 
             FollowingSiblingSelectors.UnionWith(kind.FollowingSiblings ?? []);
+            FollowingCompounds.UnionWith(kind.FollowingCompounds ?? []);
 
             if (kind.States is { } states)
             {
@@ -3487,7 +3673,8 @@ public sealed partial class HtmlRenderer
             // a '+' in an argument (e.g. :nth-child(2n+1)) is taken for a combinator, which only costs a full layout
             var isRelevant = selector.Contains(":has(", StringComparison.OrdinalIgnoreCase) || selector.Contains('+') || selector.Contains('~');
             var followingSiblings = LooksAtFollowingSiblings(selector) ? SplitCompounds(selector, withAncestors: true).Where(LooksAtFollowingSiblings).ToList() : null;
-            return new SelectorKind(isFirstFormatted, isRelevant ? selector : null, StateCompound.Find(selector, rule), followingSiblings);
+            return new SelectorKind(isFirstFormatted, isRelevant ? selector : null, StateCompound.Find(selector, rule), followingSiblings,
+                LooksAtAnyFollowing(selector) ? SplitCompounds(selector).Where(LooksAtAnyFollowing).Select(WithoutPseudoClasses).ToList() : null);
 
             static bool LooksAtFollowingSiblings(string text) => s_followingSiblingPseudoClasses.Any(pseudoClass => text.Contains(pseudoClass, StringComparison.OrdinalIgnoreCase));
         }

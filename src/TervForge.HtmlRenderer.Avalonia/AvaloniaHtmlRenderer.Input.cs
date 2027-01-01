@@ -60,13 +60,39 @@ public sealed partial class AvaloniaHtmlRenderer
         // a press starts anew what is selected
         _selectionSteps.Clear();
         _selectionEnd = null;
-        Select(harness, () => harness.BeginTextSelection(point.X, point.Y, clickCount, extend));
+        // selecting waits for the page, which may cancel it
+        _selectionQueued = true;
+        var press = ++_press;
+        _pressPending = true;
+        _sliderPoint = point;
+        var slider = SliderAt(point);
+        if (slider is null)
+            Select(harness, () => harness.BeginTextSelection(point.X, point.Y, clickCount, extend));
         e.Pointer.Capture(this);
+        RaiseMouseEvent("mousedown", point, proceed =>
+        {
+            if (press != _press)
+                return;
+
+            _pressPending = false;
+            if (!proceed || slider is not null)
+            {
+                _selectionSteps.Clear();
+                _selectionEnd = null;
+            }
+
+            ApplySelection();
+            if (proceed && slider is not null)
+                BeginSlider(slider);
+        });
     }
 
     // what the pointer selects waits for a turn of the page's scripts to end (see DocumentLock)
     private readonly Queue<Action> _selectionSteps = new();
     private bool _selectionQueued;
+    // counts the presses, and if the page has yet to say whether the last one may select text
+    private int _press;
+    private bool _pressPending;
     // where a drag that waits is by now
     private Point? _selectionEnd;
 
@@ -83,6 +109,9 @@ public sealed partial class AvaloniaHtmlRenderer
 
     private void ApplySelection()
     {
+        if (_pressPending)
+            return;
+
         _selectionQueued = false;
         if ((Document?.Dom ?? _parsedDocument) is not { } document)
         {
@@ -113,13 +142,14 @@ public sealed partial class AvaloniaHtmlRenderer
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        if (_pressedAt is not { } start || _interaction is not { } harness)
-        {
-            UpdateHover(e.GetPosition(this));
-            return;
-        }
-
         var point = e.GetPosition(this);
+        UpdateHover(point);
+        RaiseMouseEvent("mousemove", point);
+        if (_pressedAt is not { } start || _interaction is not { } harness)
+            return;
+
+        _sliderPoint = point;
+        MoveSlider();
         _dragged |= Math.Abs(point.X - start.X) > 3 || Math.Abs(point.Y - start.Y) > 3;
         if (!_dragged || !(harness.IsSelectingText || _selectionQueued))
             return;
@@ -146,6 +176,10 @@ public sealed partial class AvaloniaHtmlRenderer
         _pressedAt = null;
         EndSelection();
         e.Pointer.Capture(null);
+        _sliderPoint = point;
+        MoveSlider();
+        RaiseMouseEvent("mouseup", point);
+        EndSlider();
         if (!activate)
             return;
 
@@ -197,6 +231,32 @@ public sealed partial class AvaloniaHtmlRenderer
                 break;
             }
         }
+    }
+
+    // at the element under the pointer, or at the root if there is none, as while a drag goes on outside
+    private void RaiseMouseEvent(string type, Point point, Action<bool>? completed = null)
+    {
+        if ((HitAt(point)?.Element ?? (Document?.Dom ?? _parsedDocument)?.DocumentElement) is { } element)
+            RaiseMouseEvent(element, type, new Point(point.X, point.Y - PageScrollY), completed);
+        else
+            completed?.Invoke(true);
+    }
+
+    // does not wait for the page: its scripts may be busy for seconds, and the pointer moves on
+    private void RaiseMouseEvent(IElement element, string type, Point? clientPoint, Action<bool>? completed = null) =>
+        RaiseLater(element, type, cancelable: type is not ("mouseenter" or "mouseleave"), clientPoint, completed);
+
+    private void RaiseLater(IElement element, string type, bool cancelable = false, Point? clientPoint = null, Action<bool>? completed = null)
+    {
+        var args = new HtmlDocumentEventArgs(element, type, cancelable)
+        {
+            ClientPoint = clientPoint,
+            Buttons = _pressedAt is null ? 0 : 1,
+            Completed = completed ?? (static _ => { }),
+        };
+        DocumentEvent?.Invoke(this, args);
+        if (!args.IsDeferred)
+            completed?.Invoke(!args.Cancelable || !args.Handled);
     }
 
     private bool RaiseDocumentEvent(IElement element, string type, bool cancelable, KeyEventArgs? keyboard = null,
@@ -324,7 +384,12 @@ public sealed partial class AvaloniaHtmlRenderer
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
         base.OnPointerCaptureLost(e);
+        var wasPressed = _pressedAt is not null;
         _pressedAt = null;
+        // a page that drags something would otherwise never hear of the end
+        if (wasPressed && _hoverPoint is { } point)
+            RaiseMouseEvent("mouseup", point);
+        EndSlider();
         EndSelection();
     }
 

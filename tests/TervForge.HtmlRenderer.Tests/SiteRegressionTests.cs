@@ -964,6 +964,19 @@ public sealed class SiteRegressionTests
         Assert.Equal(0, RectOf(document, "after").Top, precision: 0);
     }
 
+    // the volume slider of YouTube Shorts: sized in percent, it still has its natural width in a box as wide as its content
+    [Theory]
+    [InlineData("<div class='f'><div class='f' style='flex: 1 1 auto; max-width: 168px'><div style='flex: none; width: 48px'></div><div class='f' style='width: 100%'><input id='slider' type='range'></div></div></div>", 120)]
+    [InlineData("<div style='float: left'><input id='slider' type='range'></div>", 129)]
+    [InlineData("<div style='width: 60px'><input id='slider' type='range'></div>", 60)]
+    public async Task ASliderInPercent_KeepsItsNaturalWidthInAShrinkToFitBox(string html, double expected)
+    {
+        var document = await ParseDocumentAsync(
+            "<!doctype html><style>body { margin: 0; display: flex } .f { display: flex } input { display: block; min-width: 0; width: 100%; margin: 0 }</style>" + html);
+
+        Assert.Equal(expected, RectOf(document, "slider").Width, precision: 0);
+    }
+
     [Theory]
     [InlineData("", 300, 100)]
     [InlineData("min-width: 0", 200, 200)]

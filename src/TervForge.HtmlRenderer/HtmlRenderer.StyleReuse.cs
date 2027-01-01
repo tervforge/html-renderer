@@ -19,6 +19,8 @@ public sealed partial class HtmlRenderer
     {
         private readonly IReadOnlyDictionary<IElement, StyleMap> _maps;
         private readonly HashSet<IElement> _restyledSubtrees;
+        // the elements that got or lost children, whose other children may be taken
+        private readonly HashSet<IElement> _extended;
         // whether an element's subtree is in none of the subtrees restyled, by element
         private readonly Dictionary<IElement, bool> _isUntouched = new(ReferenceEqualityComparer.Instance);
         private readonly List<IElement> _chain = [];
@@ -27,10 +29,11 @@ public sealed partial class HtmlRenderer
 
         private readonly RenderTreeRecord? _tree;
 
-        public StyleReuse(IReadOnlyDictionary<IElement, StyleMap> maps, HashSet<IElement> restyledSubtrees, RenderTreeRecord? tree)
+        public StyleReuse(IReadOnlyDictionary<IElement, StyleMap> maps, HashSet<IElement> restyledSubtrees, HashSet<IElement> extended, RenderTreeRecord? tree)
         {
             _maps = maps;
             _restyledSubtrees = restyledSubtrees;
+            _extended = extended;
             _tree = tree;
         }
 
@@ -63,6 +66,17 @@ public sealed partial class HtmlRenderer
                     {
                         pending.Push((element, isRenewed || (element.Ref is not IPseudoElement && !IsTaken(element.Ref))));
                     }
+                }
+            }
+
+            // what an element got is not in the earlier tree
+            foreach (var element in _restyledSubtrees)
+            {
+                if (!_maps.ContainsKey(element) && element.ParentElement is { } parent && _extended.Contains(parent) && IsTaken(parent))
+                {
+                    var added = element.DescendantsAndSelf<IElement>().Count();
+                    total += added;
+                    renewed += added;
                 }
             }
 
@@ -100,6 +114,12 @@ public sealed partial class HtmlRenderer
                 var node = new ElementRenderNode(previous.Ref, parent, children, previous.SpecifiedStyle, previous.ComputedStyle);
                 NodesTaken++;
 
+                if (_extended.Contains(previous.Ref))
+                {
+                    TakeExtended(tree.Children[previous], node, children);
+                    return node;
+                }
+
                 foreach (var child in tree.Children[previous])
                 {
                     children.Add(child switch
@@ -114,6 +134,27 @@ public sealed partial class HtmlRenderer
                 }
 
                 return node;
+            }
+
+            // the children of an element that got or lost some, as it has them now
+            void TakeExtended(IRenderNode[] previous, ElementRenderNode node, List<IRenderNode> children)
+            {
+                var known = previous.OfType<ElementRenderNode>().ToDictionary(static child => child.Ref, ReferenceEqualityComparer.Instance);
+                children.AddRange(known.Values.Where(static child => child.Ref is IPseudoElement { PseudoName: "before" }).Select(child => Take(child, node)));
+
+                foreach (var child in node.Ref.ChildNodes)
+                {
+                    if (child is IText text)
+                    {
+                        children.Add(new TextRenderNode(text, node));
+                    }
+                    else if (child is IElement element)
+                    {
+                        children.Add(known.TryGetValue(element, out var taken) && IsTaken(element) ? Take(taken, node) : window.RenderPartial(element, node, styles));
+                    }
+                }
+
+                children.AddRange(known.Values.Where(static child => child.Ref is IPseudoElement { PseudoName: "after" }).Select(child => Take(child, node)));
             }
         }
 

@@ -9426,7 +9426,12 @@ public sealed partial class HtmlRenderer
 
     private static void ResolveCurrentColor(Dictionary<string, string> map)
     {
-        if (!map.TryGetValue("color", out var color) || string.IsNullOrWhiteSpace(color) || IndexOfCurrentColor(color, 0) >= 0)
+        // a page that sets no color has black text
+        if (!map.TryGetValue("color", out var color) || string.IsNullOrWhiteSpace(color))
+        {
+            color = "rgb(0, 0, 0)";
+        }
+        else if (IndexOfCurrentColor(color, 0) >= 0)
         {
             return;
         }
@@ -11822,6 +11827,8 @@ public sealed partial class HtmlRenderer
     /// </summary>
     private const float DefaultTextControlWidth = 150f;
 
+    private const float DefaultRangeWidth = 129f;
+
     /// <summary>
     /// The bundled sans-serif font's own ascent, as a fraction of font-size, measured empirically
     /// via <c>SKPaint.FontMetrics</c> (14.8515625px ascent at font-size 16 -> 0.928) - used to
@@ -12137,7 +12144,7 @@ public sealed partial class HtmlRenderer
                 break;
 
             case FormControlKind.Range:
-                SetDefaultWidth(129f);
+                SetDefaultWidth(DefaultRangeWidth);
                 SetDefaultHeight(16f);
                 break;
 

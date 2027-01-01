@@ -35,8 +35,9 @@ public sealed partial class HtmlRenderer
         /// </summary>
         /// <param name="root">The block laid out again.</param>
         /// <param name="deltaY">How much taller it got (negative if shorter).</param>
+        /// <param name="onlyAsks">If nothing is to be moved, but only whether the boxes around allow it.</param>
         /// <returns>True if everything after it moved, false (with nothing changed) if the enclosing box is to be laid out.</returns>
-        private bool TryMoveFollowing(IElement root, float deltaY)
+        private bool TryMoveFollowing(IElement root, float deltaY, bool onlyAsks = false)
         {
             // a frame moves the boxes after one block at a time (see TryPatch)
             if (_isFrameLayout && (_appended.Count > 0 || _moves.Count > 0 || _grown.Count > 0))
@@ -87,6 +88,11 @@ public sealed partial class HtmlRenderer
                 !GrowsWithContent(bodyStyle, mustBeTransparent: !IsTransparent(rootStyle)) || bodyBox.BorderBoxHeight + deltaY <= 0f)
             {
                 return false;
+            }
+
+            if (onlyAsks)
+            {
+                return true;
             }
 
             foreach (var moved in moves)

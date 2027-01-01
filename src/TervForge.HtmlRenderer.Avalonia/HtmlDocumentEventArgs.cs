@@ -21,6 +21,19 @@ public sealed class HtmlDocumentEventArgs(IElement element, string type, bool ca
     /// <summary>For an input event the user's editing fired, what the edit was.</summary>
     public HtmlTextInput? TextInput { get; init; }
 
+    /// <summary>The mouse buttons held, as in the buttons of a mouse event.</summary>
+    public int Buttons { get; init; }
+
+    /// <summary>
+    /// Not null for the mouse events other than click and for what dragging a slider fires: the control does not wait for them. A host that
+    /// dispatches the event later sets <see cref="IsDeferred"/> and calls this on the UI thread then,
+    /// with false to suppress the default action.
+    /// </summary>
+    public Action<bool>? Completed { get; init; }
+
+    /// <summary>Set to true by a host that calls <see cref="Completed"/> itself.</summary>
+    public bool IsDeferred { get; set; }
+
     /// <summary>Set to true to suppress the default action of a cancelable event.</summary>
     public bool Handled { get; set; }
 }

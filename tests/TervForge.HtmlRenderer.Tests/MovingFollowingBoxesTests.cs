@@ -79,6 +79,27 @@ public sealed class MovingFollowingBoxesTests
         AssertPatchedLikeFullLayout(document, harness, s_pageIds, expectPatched: true, change);
     }
 
+    // a long list getting longer is laid out with the box around it that can stay as it is, if there is one
+    [Theory]
+    [InlineData("height: 200px; overflow: auto", "", true)]
+    [InlineData("", "", true)]
+    [InlineData("display: flex; flex-direction: column", "", true)]
+    [InlineData("display: flex", "height: 300px; overflow: hidden", false)]
+    public async Task ALongListGettingLongerIsLaidOutLikeThePage(string box, string item, bool expectPatched)
+    {
+        var rows = string.Concat(Enumerable.Range(0, 260).Select(index => $"<p>{index}</p>"));
+        var (document, harness) = await ParseAsync(
+            $"<!doctype html><body><div id='page'>{string.Concat(Enumerable.Repeat("<p>x</p>", 700))}</div>" +
+            $"<div id='box' style='{box}'><div id='item' style='{item}'><div id='wrap'><div id='list'>{rows}</div></div></div></div><p id='after'>after</p>");
+        harness.PrepareFrame();
+
+        var row = document.CreateElement("p");
+        row.TextContent = "one more";
+        document.GetElementById("list")!.AppendChild(row);
+
+        AssertPatchedLikeFullLayout(document, harness, ["page", "box", "item", "wrap", "list", "after"], expectPatched, box + "|" + item);
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(120)]
@@ -231,15 +252,13 @@ public sealed class MovingFollowingBoxesTests
     {
         var incremental = Describe(document, ids);
         var patched = harness.UpdateFrame();
-        Assert.True(expectPatched == patched is not null, change);
+        // what could not be patched was laid out whole by reading the geometry, and the frame shows that layout
+        Assert.NotNull(patched);
+        Assert.True(expectPatched == patched.Metrics.IsIncremental, change);
         var expected = harness.PrepareFrame();
         Assert.False(expected.Metrics.IsIncremental);
         Assert.Equal(Describe(document, ids), incremental);
-
-        if (patched is not null)
-        {
-            Assert.Equal(expected.Rasterize().Data, patched.Rasterize().Data);
-        }
+        Assert.Equal(expected.Rasterize().Data, patched.Rasterize().Data);
     }
 
     // compared in thousandths, as two full layouts already differ in the last bits of a float

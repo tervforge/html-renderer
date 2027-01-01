@@ -38,6 +38,33 @@ public class CssTransitionEventTests
         Assert.Equal(["transitionrun opacity 0", "transitionstart opacity 0", "transitionend opacity 1"], events);
     }
 
+    // geometry read by a script lays the whole page out, which is then the frame to show
+    [Fact]
+    public async Task ATransitionStartedByReadingGeometry_TellsItsEventsWithTheFrameShowingIt()
+    {
+        var (document, harness) = await OpenAsync(Fade + """<div id="box" class="box"></div>""");
+        var box = document.GetElementById("box")!;
+        var events = Listen(box);
+        harness.PrepareFrame();
+
+        var style = document.CreateElement("style");
+        style.TextContent = "#box { margin-top: 30px }";
+        document.Head!.AppendChild(style);
+        box.ClassList.Add("on");
+        var top = box.GetBoundingClientRect().Top;
+
+        Assert.Empty(events);
+
+        var frame = harness.UpdateFrame();
+
+        Assert.NotNull(frame);
+        Assert.False(frame.Metrics.IsIncremental);
+        Assert.True(frame.IsAnimating);
+        Assert.Equal(["transitionrun opacity 0", "transitionstart opacity 0"], events);
+        Assert.Equal(frame.Rasterize().Data, harness.PrepareFrame().Rasterize().Data);
+        Assert.Equal(top, box.GetBoundingClientRect().Top);
+    }
+
     [Fact]
     public async Task TransitionWithDelay_StartsOnceTheDelayIsOver()
     {
